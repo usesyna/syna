@@ -33,9 +33,16 @@ async def send_notification_email(*, user_id: str, source_type: str, source_id: 
 
 
 @jobs.task(push.PUSH_TASK, retries=2)
-async def send_push(*, user_id: str, notification_ids: list[str]) -> None:
+async def send_push(
+    *,
+    user_id: str,
+    notification_ids: list[str],
+    subscription_id: str | None = None,
+    attempt: int = 0,
+) -> None:
     """Push to the devices of a person. A failure never reaches who caused it."""
-    await push.send_push(uuid.UUID(user_id), notification_ids)
+    device = uuid.UUID(subscription_id) if subscription_id else None
+    await push.send_push(uuid.UUID(user_id), notification_ids, device, attempt)
 
 
 @jobs.sweeper("notifications.sweep_emails")

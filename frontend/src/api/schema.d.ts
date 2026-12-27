@@ -36516,6 +36516,11 @@ export interface components {
        * @description For example: Firefox on a laptop.
        */
       label?: string
+      /**
+       * Replaces
+       * @description The Syna app, when it registers again: what this device was called. It keeps that id. Not found when the person removed the device in the meantime.
+       */
+      replaces?: string | null
     }
     /** SubscriptionKeys */
     SubscriptionKeys: {

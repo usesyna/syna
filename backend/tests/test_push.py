@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -11,7 +12,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli
@@ -106,10 +107,15 @@ class PushService:
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
         self.status = 201
+        self.headers: dict[str, str] = {}
+        # What happens at the relay of the app, when it is not like the others.
+        self.relay: Callable[[], Awaitable[httpx.Response]] | None = None
 
-    def handler(self, request: httpx.Request) -> httpx.Response:
+    async def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return httpx.Response(self.status)
+        if self.relay is not None and str(request.url).startswith(RELAY):
+            return await self.relay()
+        return httpx.Response(self.status, headers=self.headers)
 
 
 @pytest.fixture
@@ -120,6 +126,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> PushService:
     monkeypatch.setattr(settings, "vapid_private_key", type(settings.secret_key)(private))
     monkeypatch.setattr(settings, "vapid_subject", "mailto:ops@corp-mail.org")
     fake = PushService()
+    monkeypatch.setattr(push, "_relay", push._Relay())
     monkeypatch.setattr(
         push, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
     )
@@ -213,6 +220,7 @@ async def test_a_mention_is_pushed_without_its_text_and_decrypts(
     assert request.headers["content-encoding"] == "aes128gcm"
     assert request.headers["authorization"].startswith("vapid t=")
     assert len(request.headers["topic"]) <= 32
+    assert request.headers["ttl"] == str(4 * 3600)
     data = json.loads(decrypt(request.content, private, subscription["keys"]["auth"]))
     assert data["title"] == "Editor mentioned you in #launch"
     assert data["body"] == ""
@@ -708,9 +716,218 @@ async def test_the_mark_of_a_place_differs_on_every_device(
     for person in (world.admin, world.owner):
         await subscribe(person, phone()[0])
         await join(person, channel)
-    for text in ("one", "two"):
-        await post(world.editor, channel, f"{mention(world.admin)} {mention(world.owner)} {text}")
+    for words in ("one", "two"):
+        await post(world.editor, channel, f"{mention(world.admin)} {mention(world.owner)} {words}")
         for person in (world.admin, world.owner):
             assert await run_push(db, person) == 1
     marks = [request.headers["topic"] for request in service.requests]
     assert marks[0] == marks[2] != marks[1] == marks[3]
+
+
+@pytest.fixture
+async def phoned(
+    api: Api, db: AsyncSession, world: World, service: PushService
+) -> tuple[Actor, dict]:
+    """The admin with the app on a phone, and a message that mentions them."""
+    await turn_push(world.owner, True)
+    app = Actor(await api.app(world.admin), world.admin.id, world.admin.email)
+    created = await subscribe(app, phone()[0])
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    await post(world.editor, channel, f"{mention(world.admin)} hello")
+    # What the message itself scheduled is not looked at here.
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+    return app, created
+
+
+async def waiting_jobs(db: AsyncSession) -> list[tuple[dict, float]]:
+    rows = await db.execute(
+        text(
+            "SELECT args, extract(epoch FROM scheduled_at - now())::float FROM procrastinate_jobs "
+            "WHERE task_name = :task AND status = 'todo' ORDER BY id"
+        ),
+        {"task": push.PUSH_TASK},
+    )
+    found = [(args, wait) for args, wait in rows]
+    await db.rollback()
+    return found
+
+
+async def test_the_app_with_another_address_is_the_same_device(
+    db: AsyncSession, world: World, service: PushService, phoned: tuple[Actor, dict]
+) -> None:
+    app, created = phoned
+    for _ in range(push.MAX_SUBSCRIPTIONS - 1):
+        await subscribe(world.admin, device()[0])
+    # Also when the person has as many devices as they may.
+    moved = phone()[0]
+    again = await subscribe(app, {**moved, "replaces": created["id"]})
+    assert again["id"] == created["id"]
+    # An app that lost the answer to the first time does not become another device either.
+    moved = phone()[0]
+    assert (await subscribe(app, moved))["id"] == created["id"]
+    addresses = await devices_of(db, world.admin)
+    assert [a for a in addresses if a.startswith(RELAY)] == [moved["endpoint"]]
+
+
+async def test_a_device_the_person_removed_does_not_come_back_by_itself(
+    db: AsyncSession, world: World, service: PushService, phoned: tuple[Actor, dict]
+) -> None:
+    app, created = phoned
+    url = f"/notifications/push/subscriptions/{created['id']}"
+    assert (await world.admin.client.delete(url)).status_code == 204
+    refused = await app.client.post(
+        "/notifications/push/subscriptions", json={**phone()[0], "replaces": created["id"]}
+    )
+    assert (refused.status_code, refused.json()["code"]) == (404, "push.not_found")
+    assert await devices_of(db, world.admin) == set()
+    # Turned on again on the phone, it does.
+    await subscribe(app, phone()[0])
+
+
+async def test_a_dead_address_waits_for_the_app_to_give_another(
+    db: AsyncSession, world: World, service: PushService, phoned: tuple[Actor, dict]
+) -> None:
+    app, created = phoned
+    service.status = 410
+    assert await run_push(db, world.admin) == 0
+    assert await run_push(db, world.admin) == 0
+    assert len(service.requests) == 1
+    [listed] = (await world.admin.client.get("/notifications/push/subscriptions")).json()
+    assert listed["id"] == created["id"]
+    service.status = 201
+    await subscribe(app, {**phone()[0], "replaces": created["id"]})
+    assert await run_push(db, world.admin) == 1
+    assert await waiting_jobs(db) == []
+
+
+async def test_a_relay_that_is_not_there_drops_nothing_and_is_left_alone(
+    db: AsyncSession,
+    world: World,
+    service: PushService,
+    phoned: tuple[Actor, dict],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    before = await devices_of(db, world.admin)
+    service.status = 404
+    assert await run_push(db, world.admin) == 0
+    assert await run_push(db, world.admin) == 0
+    assert len(service.requests) == 1
+    assert await devices_of(db, world.admin) == before
+    push._relay.rests_until = 0
+    assert await run_push(db, world.admin) == 0
+    service.status = 201
+    push._relay.rests_until = 0
+    assert await run_push(db, world.admin) == 1
+    told = [r.getMessage() for r in caplog.records if r.name == "syna.notifications"]
+    assert told == [
+        "The relay of the app is in trouble: it answered 404",
+        "The relay of the app works again",
+    ]
+
+
+async def test_a_relay_that_never_answers_holds_nobody(
+    api: Api,
+    db: AsyncSession,
+    world: World,
+    service: PushService,
+    phoned: tuple[Actor, dict],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("Tablet", "Other phone"):
+        other = Actor(await api.app(world.admin, name), world.admin.id, world.admin.email)
+        await subscribe(other, phone()[0])
+    await subscribe(world.admin, device()[0])
+    asked = asyncio.Event()
+
+    async def silence() -> httpx.Response:
+        asked.set()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    service.relay = silence
+    monkeypatch.setattr(push, "RELAY_TIMEOUT", 2)
+    sending = asyncio.create_task(run_push(db, world.admin))
+    await asyncio.wait_for(asked.wait(), 5)
+    # Meanwhile the notification can be read: nothing of it is locked.
+    read = world.admin.client.post("/notifications/read", json={})
+    done = await asyncio.wait_for(read, 1.5)
+    assert done.is_success, done.text
+    assert not sending.done()
+    # The browser had it, and of three devices of the app one was waited for.
+    assert await asyncio.wait_for(sending, 5) == 1
+    assert len(service.requests) == 2
+
+
+@pytest.mark.parametrize("status", [429, 502])
+async def test_what_the_relay_could_not_take_is_tried_again_and_not_for_ever(
+    db: AsyncSession,
+    world: World,
+    service: PushService,
+    phoned: tuple[Actor, dict],
+    status: int,
+) -> None:
+    _, created = phoned
+    await subscribe(world.admin, device()[0])
+    service.relay = lambda: asyncio.sleep(0, httpx.Response(status, headers={"retry-after": "120"}))
+    assert await run_push(db, world.admin) == 1
+    waits = []
+    for attempt in (1, 2, 3):
+        [(args, wait)] = await waiting_jobs(db)
+        assert (args["subscription_id"], args["attempt"]) == (created["id"], attempt)
+        waits.append(round(wait / 60))
+        await db.execute(text("DELETE FROM procrastinate_jobs"))
+        await db.commit()
+        await push.send_push(world.admin.id, args["notification_ids"], created["id"], attempt)
+    # At least what the relay asked, then longer.
+    assert waits == [2, 5, 15]
+    assert await waiting_jobs(db) == []
+    # The browser had it once.
+    assert len([r for r in service.requests if str(r.url).startswith(RELAY)]) == 4
+    assert len(service.requests) == 5
+
+
+async def test_a_second_try_says_nothing_of_what_was_read_or_is_no_longer_the_last(
+    db: AsyncSession, world: World, service: PushService, phoned: tuple[Actor, dict]
+) -> None:
+    _, created = phoned
+    [first] = await db.scalars(
+        select(Notification.id).where(Notification.user_id == world.admin.id)
+    )
+    row = await db.get_one(Notification, first)
+    channel = {"id": str(row.source_id)}
+    await db.rollback()
+    await post(world.editor, channel, f"{mention(world.admin)} and another")
+    await push.send_push(world.admin.id, [first], uuid.UUID(created["id"]), 1)
+    assert service.requests == []
+    await world.admin.client.post("/notifications/read", json={})
+    ids = list(await db.scalars(select(Notification.id)))
+    await db.rollback()
+    await push.send_push(world.admin.id, ids, uuid.UUID(created["id"]), 1)
+    assert service.requests == []
+
+
+async def test_the_log_never_has_the_address_of_a_device(
+    db: AsyncSession,
+    world: World,
+    service: PushService,
+    phoned: tuple[Actor, dict],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caplog.set_level("DEBUG")
+    await subscribe(world.admin, device()[0])
+    assert await run_push(db, world.admin) == 2
+    answer = service.handler
+
+    async def fail(request: httpx.Request) -> httpx.Response:
+        await answer(request)
+        raise httpx.ConnectError(f"no route to {request.url}")
+
+    monkeypatch.setattr(service, "handler", fail)
+    assert await run_push(db, world.admin) == 0
+    addresses = [str(request.url) for request in service.requests]
+    assert len(addresses) == 4
+    for address in addresses:
+        assert address.split("/", 3)[3] not in caplog.text

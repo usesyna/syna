@@ -53375,6 +53375,19 @@
             "maxLength": 80,
             "title": "Label",
             "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Syna app, when it registers again: what this device was called. It keeps that id. Not found when the person removed the device in the meantime.",
+            "title": "Replaces"
           }
         },
         "required": [

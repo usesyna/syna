@@ -26,19 +26,25 @@ and cannot open it.
   a push service cannot tell from it that two people are told of the same place.
 * A subscription the push service reports as gone (404, 410) is removed. A
   failure never reaches the person who caused the notification.
-* A device of the app receives nothing while the instance does not accept the app.
+* A device of the app receives nothing while the instance does not accept the app, or until an
+  admin lets its notifications through the relay. The relay is asked with no lock held and for
+  a few seconds at most; after it did not answer it is left alone for a minute, and what it
+  could not take is tried again three times. Only its 410 says that a device is gone: that one
+  waits for the app to open and give another address, and keeps its place in the list.
 * Only a person at a browser or in the app registers a device, never an access token, and the
   device lives as long as that browser session: it is removed when the session
   ends (sign-out, password change, deactivation, ended by its person or an
   admin) and receives nothing once the session expired.
 """
 
+import asyncio
 import hmac
 import json
 import logging
 import uuid
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from time import monotonic
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from fastapi import status
@@ -46,6 +52,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import crypto, jobs, mail, net, permissions, realtime
 from syna.auth.models import AppDevice, User, UserSession
@@ -64,7 +71,15 @@ PUSH_TASK = "notifications.push"
 # Devices one person may register.
 MAX_SUBSCRIPTIONS = 20
 # Seconds a push service keeps a message for a device that is offline.
-TTL = 24 * 3600
+TTL = 4 * 3600
+# The relay of the app answers at once or is in trouble: nobody waits for it.
+RELAY_TIMEOUT = 5
+# After it did not answer, seconds without trying it again.
+RELAY_REST = 60
+# When what it could not take is tried again: a burst, or a relay that starts again.
+RETRIES = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
+# In place of an address that no longer reaches a device of the app.
+GONE = "gone:"
 BODY_LENGTH = 180
 
 # The push services of the major browsers. An entry starting with a dot is a suffix.
@@ -87,6 +102,11 @@ class SubscriptionCreate(BaseModel):
     endpoint: str = Field(max_length=2048)
     keys: SubscriptionKeys
     label: str = Field(default="", max_length=80, description="For example: Firefox on a laptop.")
+    replaces: uuid.UUID | None = Field(
+        default=None,
+        description="The Syna app, when it registers again: what this device was called. It "
+        "keeps that id. Not found when the person removed the device in the meantime.",
+    )
 
 
 class SubscriptionOut(BaseModel):
@@ -149,7 +169,8 @@ def subscription_out(row: PushSubscription) -> SubscriptionOut:
 async def subscribe(
     session: AsyncSession, principal: Principal, payload: SubscriptionCreate
 ) -> PushSubscription:
-    """Register a device for the person at this browser session, for as long as it lasts."""
+    """Register a device for the person at this session, for as long as it lasts. The app has
+    one device for each session: with another address it is still the same one."""
     permissions.ensure_browser_session(principal)
     user_id = principal.user_id
     if await channels.push_keys(session) is None:
@@ -181,12 +202,25 @@ async def subscribe(
             "push.invalid_keys",
             "The keys of this subscription are not valid",
         ) from None
+    # Locked, so that the app registering twice at once does not become two devices.
+    app = await session.scalar(
+        select(AppDevice.session_id)
+        .where(AppDevice.session_id == principal.session_id)
+        .with_for_update()
+    )
+    own = None
+    if app is not None:
+        own = await session.scalar(
+            select(PushSubscription).where(PushSubscription.session_id == app).limit(1)
+        )
+    if payload.replaces is not None and (own is None or own.id != payload.replaces):
+        raise _error(status.HTTP_404_NOT_FOUND, "push.not_found", "Device not found")
     count = await session.scalar(
         select(func.count()).where(
             PushSubscription.user_id == user_id, PushSubscription.endpoint != payload.endpoint
         )
     )
-    if (count or 0) >= MAX_SUBSCRIPTIONS:
+    if own is None and (count or 0) >= MAX_SUBSCRIPTIONS:
         raise _error(
             status.HTTP_409_CONFLICT,
             "push.too_many_devices",
@@ -200,6 +234,19 @@ async def subscribe(
         "label": payload.label.strip(),
         "last_used_at": func.now(),
     }
+    if own is not None:
+        await session.execute(
+            delete(PushSubscription).where(
+                PushSubscription.endpoint == payload.endpoint, PushSubscription.id != own.id
+            )
+        )
+        return await session.scalar(
+            update(PushSubscription)
+            .where(PushSubscription.id == own.id)
+            .values(endpoint=payload.endpoint, **values)
+            .returning(PushSubscription)
+            .execution_options(populate_existing=True)
+        )
     # A browser that registers again (or for another account) keeps one subscription.
     return await session.scalar(
         insert(PushSubscription)
@@ -248,10 +295,11 @@ def _topic(auth: str, topic: str) -> str:
 
 async def deliver(
     subscription: PushSubscription, data: dict[str, Any], keys: channels.PushKeys, *, topic: str
-) -> int:
-    """Send one message to one device; returns the status of the push service."""
+) -> tuple[int, int]:
+    """Send one message to one device; returns the status of the push service, and the seconds
+    it asks to wait before another."""
     if not _known(subscription.endpoint):
-        return status.HTTP_410_GONE
+        return status.HTTP_410_GONE, 0
     auth = crypto.decrypt(subscription.auth)
     body = webpush.encrypt(
         # Not escaped: a push service takes a few kilobytes, and an escaped emoji is 12 bytes.
@@ -272,9 +320,104 @@ async def deliver(
         "Urgency": "normal",
         "Topic": _topic(auth, topic),
     }
-    async with _client() as client:
-        response = await client.post(subscription.endpoint, content=body, headers=headers)
-    return response.status_code
+    # The address is a capability: only its host may be in the log.
+    with net.address_hidden():
+        async with _client() as client:
+            response = await client.post(subscription.endpoint, content=body, headers=headers)
+    wait = response.headers.get("retry-after", "")
+    return response.status_code, int(wait) if wait.isdecimal() and len(wait) < 6 else 0
+
+
+async def _drop(session: AsyncSession, subscription: PushSubscription) -> None:
+    """The address reaches nobody. A browser is forgotten; a device of the app stays without
+    one until the app opens and gives another, or it would look as if the person removed it.
+    One that gave another address in the meantime is left alone."""
+    this = (
+        PushSubscription.id == subscription.id,
+        PushSubscription.endpoint == subscription.endpoint,
+    )
+    of_app = PushSubscription.session_id.in_(select(AppDevice.session_id))
+    await session.execute(
+        update(PushSubscription)
+        .where(*this, of_app)
+        .values(endpoint=f"{GONE}{subscription.id}")
+        .execution_options(synchronize_session=False)
+    )
+    await session.execute(
+        delete(PushSubscription).where(*this).execution_options(synchronize_session=False)
+    )
+
+
+class Result(NamedTuple):
+    delivered: bool
+    # Seconds after which the relay may take it, when it is worth another try.
+    again: int | None = None
+
+
+class _Relay:
+    """What this process knows of the relay: every device of the app depends on it."""
+
+    rests_until = 0.0
+    in_trouble = False
+
+    def trouble(self, reason: str) -> None:
+        if not self.in_trouble:
+            logger.warning("The relay of the app is in trouble: %s", reason)
+        self.in_trouble = True
+
+    def well(self) -> None:
+        if self.in_trouble:
+            logger.warning("The relay of the app works again")
+        self.in_trouble = False
+
+
+_relay = _Relay()
+
+
+async def _push_app(
+    session: AsyncSession,
+    subscription: PushSubscription,
+    data: dict,
+    keys: channels.PushKeys,
+    topic: str,
+) -> Result:
+    """Like ``_push``, for a device of the app. Call it with no lock held."""
+    if monotonic() < _relay.rests_until:
+        return Result(False, 0)
+    try:
+        async with asyncio.timeout(RELAY_TIMEOUT):
+            code, wait = await deliver(subscription, data, keys, topic=topic)
+    except Exception as exc:  # the HTTP client raises its own errors
+        code, wait = 0, 0
+        reason = type(exc).__name__
+    else:
+        reason = f"it answered {code}"
+    if 200 <= code < 300:
+        _relay.well()
+        await _used(session, subscription)
+        return Result(True)
+    if code == status.HTTP_410_GONE:
+        await _drop(session, subscription)
+        return Result(False)
+    if code == status.HTTP_429_TOO_MANY_REQUESTS:
+        return Result(False, wait)
+    _relay.trouble(reason)
+    if code == status.HTTP_502_BAD_GATEWAY:
+        # Apple or Google: the other one may be well.
+        return Result(False, wait)
+    # A 404 too: the relay says 410 of an address, so this is not the relay.
+    if code in (0, status.HTTP_404_NOT_FOUND) or code >= 500:
+        _relay.rests_until = monotonic() + RELAY_REST
+        return Result(False, wait)
+    return Result(False)
+
+
+async def _used(session: AsyncSession, subscription: PushSubscription) -> None:
+    await session.execute(
+        update(PushSubscription)
+        .where(PushSubscription.id == subscription.id)
+        .values(last_used_at=func.now())
+    )
 
 
 async def _push(
@@ -285,24 +428,17 @@ async def _push(
     topic: str,
 ) -> bool:
     try:
-        code = await deliver(subscription, data, keys, topic=topic)
-    except (OSError, net.BlockedDestination, ValueError) as exc:
-        logger.warning("Push to %s failed: %s", urlsplit(subscription.endpoint).hostname, exc)
-        return False
+        code, _ = await deliver(subscription, data, keys, topic=topic)
     except Exception as exc:  # the HTTP client raises its own errors
-        logger.warning("Push to %s failed: %s", urlsplit(subscription.endpoint).hostname, exc)
+        # Not its words: they may have the address.
+        host = urlsplit(subscription.endpoint).hostname
+        logger.warning("Push to %s failed: %s", host, type(exc).__name__)
         return False
     if code in (status.HTTP_404_NOT_FOUND, status.HTTP_410_GONE):
-        await session.execute(
-            delete(PushSubscription).where(PushSubscription.id == subscription.id)
-        )
+        await _drop(session, subscription)
         return False
     if 200 <= code < 300:
-        await session.execute(
-            update(PushSubscription)
-            .where(PushSubscription.id == subscription.id)
-            .values(last_used_at=func.now())
-        )
+        await _used(session, subscription)
         return True
     logger.warning("Push service answered %s", code)
     return False
@@ -319,7 +455,11 @@ async def schedule(session: AsyncSession, created: list[Notification]) -> None:
         await session.scalars(
             select(PushSubscription.user_id)
             .join(UserSession, UserSession.id == PushSubscription.session_id)
-            .where(PushSubscription.user_id.in_(users), UserSession.expires_at > func.now())
+            .where(
+                PushSubscription.user_id.in_(users),
+                UserSession.expires_at > func.now(),
+                PushSubscription.endpoint.not_like(f"{GONE}%"),
+            )
             .distinct()
         )
     )
@@ -354,14 +494,26 @@ def _payload(
     }
 
 
-async def send_push(user_id: uuid.UUID, notification_ids: list[uuid.UUID]) -> None:
-    """The task: push what is still unread and readable to the devices of the person."""
+async def send_push(
+    user_id: uuid.UUID,
+    notification_ids: list[uuid.UUID],
+    subscription_id: uuid.UUID | None = None,
+    attempt: int = 0,
+) -> None:
+    """The task: push what is still unread and readable to the devices of the person, or to
+    the one that could not be reached before."""
     async with SessionLocal() as session:
-        await _send(session, user_id, notification_ids)
+        await _send(session, user_id, notification_ids, subscription_id, attempt)
         await session.commit()
 
 
-async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: list) -> int:
+async def _send(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    notification_ids: list,
+    subscription_id: uuid.UUID | None = None,
+    attempt: int = 0,
+) -> int:
     user = await session.get(User, user_id)
     chosen = await preferences.get_preferences(session, user_id)
     keys = await channels.push_keys(session)
@@ -374,7 +526,11 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
         or (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online"
     ):
         return 0
-    found = select(PushSubscription).where(PushSubscription.user_id == user_id)
+    found = select(PushSubscription).where(
+        PushSubscription.user_id == user_id, PushSubscription.endpoint.not_like(f"{GONE}%")
+    )
+    if subscription_id is not None:
+        found = found.where(PushSubscription.id == subscription_id)
     if await channels.app_relay(session) is None:
         found = found.where(PushSubscription.session_id.not_in(select(AppDevice.session_id)))
     devices = list(await session.scalars(found))
@@ -397,6 +553,19 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
         )
         .order_by(Notification.created_at, Notification.id)
     )
+    if attempt:
+        # What came meanwhile about the same place says more, and is on the phone already.
+        newer = aliased(Notification)
+        query = query.where(
+            ~select(newer.id)
+            .where(
+                newer.user_id == user_id,
+                newer.source_type == Notification.source_type,
+                newer.source_id == Notification.source_id,
+                newer.created_at > Notification.created_at,
+            )
+            .exists()
+        )
     rows = list(await session.scalars(query))
     eligible_ids: set[uuid.UUID] = set()
     for verified in contexts:
@@ -422,6 +591,7 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
     )
     language = mail.language_of(user.language)
     sent = 0
+    to_app: list[tuple[PushSubscription, dict[str, Any]]] = []
     for verified, devices in contexts.items():
         principal = Principal(user_id=user_id, two_step_verified=verified)
         shown = await service.render(session, principal, rows)
@@ -433,8 +603,32 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
             data = _payload(row, shown[row.id], names.get(row.actor_id), detail, language, unread)
             for device in devices:
                 current = await principal_of_session(session, device.session_id)
-                if current and current.user_id == user_id and current.two_step_verified == verified:
+                if (
+                    current is None
+                    or current.user_id != user_id
+                    or current.two_step_verified != verified
+                ):
+                    continue
+                if _to_app(device.endpoint):
+                    to_app.append((device, data))
+                else:
                     sent += await _push(session, device, data, keys, data["tag"])
+    # The locks go before the relay is asked: one for all, it must not hold up what others do.
+    await session.commit()
+    for device, data in to_app:
+        delivered, again = await _push_app(session, device, data, keys, data["tag"])
+        sent += delivered
+        if again is not None and attempt < len(RETRIES):
+            await jobs.enqueue(
+                session,
+                PUSH_TASK,
+                delay=max(RETRIES[attempt], timedelta(seconds=min(again, 900))),
+                user_id=user_id,
+                notification_ids=[data["notification_id"]],
+                subscription_id=device.id,
+                attempt=attempt + 1,
+            )
+        await session.commit()
     return sent
 
 
@@ -456,7 +650,10 @@ async def send_test(session: AsyncSession, subscription: PushSubscription) -> Pu
         "kind": "test",
         "sent_at": datetime.now(UTC).isoformat(),
     }
-    delivered = await _push(session, subscription, data, keys, "test")
+    if _to_app(subscription.endpoint):
+        delivered = (await _push_app(session, subscription, data, keys, "test")).delivered
+    else:
+        delivered = await _push(session, subscription, data, keys, "test")
     return PushTestResult(
         delivered=delivered,
         detail="Sent to the push service" if delivered else "The push service did not accept it",
