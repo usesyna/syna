@@ -178,6 +178,26 @@ public class PhoneTest {
         }
     }
 
+    @Test
+    public void whatCannotBeDeletedIsNotCalledDeleted() throws Exception {
+        try (Stub stub = new Stub(PhoneTest::nothing)) {
+            Server server = signIn(stub, "anna");
+            String id = UUID.randomUUID().toString();
+            Waiting.add(id, new JSONObject().put("note", "x"), List.of(), server.id);
+            File home = new File(context.getFilesDir(), "waiting/" + server.id);
+            assertTrue(home.setWritable(false));
+            try {
+                assertThrows(java.io.IOException.class, () -> Waiting.forget(server.id, id));
+                assertEquals(1, Waiting.items(server.id).size());
+            } finally {
+                assertTrue(home.setWritable(true));
+            }
+            Waiting.forget(server.id, id);
+            assertEquals(0, home.list().length);
+            Waiting.forget(server.id, id);
+        }
+    }
+
     /** Files that can be read only once {@link #let} says so. */
     private static final class Slow implements Waiting.Source {
 

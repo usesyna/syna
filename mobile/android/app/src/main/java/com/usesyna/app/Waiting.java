@@ -240,8 +240,13 @@ final class Waiting {
         return out.toByteArray();
     }
 
-    static void forget(String server, String id) {
-        delete(home(server, id));
+    /** Out of the list in one step, then deleted. Fails when it is still there. */
+    static void forget(String server, String id) throws IOException {
+        File place = home(server, id);
+        File gone = new File(place.getParentFile(), "." + place.getName());
+        delete(gone);
+        if (!place.renameTo(gone) && place.exists()) throw new IOException("Still there");
+        delete(gone);
     }
 
     /** Only the name of an item, never a way out of its folder. */
