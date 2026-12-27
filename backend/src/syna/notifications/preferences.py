@@ -113,6 +113,15 @@ async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> Notifica
     return NotificationPreferences.model_validate(row, from_attributes=True)
 
 
+async def chosen_time_zone(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    """The time zone the person chose for their notifications, UTC too; None: none yet."""
+    return await session.scalar(
+        select(NotificationSettings.time_zone).where(
+            NotificationSettings.user_id == user_id, NotificationSettings.time_zone_chosen
+        )
+    )
+
+
 # A person at a browser only: what decides whether text leaves the server towards a
 # device, the pause, which decides who is interrupted and is shown to others, and the
 # projects the briefing leaves out and the words followed, which span every workspace.
@@ -172,8 +181,9 @@ async def update_preferences(
             "Do-not-disturb hours need a start and an end",
         )
     values = updated.model_dump()
-    written = insert(NotificationSettings).values(user_id=user_id, **values)
-    changed = {name: values[name] for name in changes}
+    chosen = {"time_zone_chosen": True} if "time_zone" in changes else {}
+    written = insert(NotificationSettings).values(user_id=user_id, **values, **chosen)
+    changed = {name: values[name] for name in changes} | chosen
     if changed:
         written = written.on_conflict_do_update(
             index_elements=[NotificationSettings.user_id], set_=changed

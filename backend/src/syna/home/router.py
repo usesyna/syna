@@ -138,11 +138,10 @@ async def _briefing_day(
     chosen = await preferences.get_preferences(session, principal.user_id)
     if not chosen.briefing_enabled:
         return None
-    zone = chosen.time_zone
-    # What is there before anybody chooses one.
-    if zone == preferences.NotificationPreferences().time_zone:
-        zone = (await session.get_one(User, principal.user_id)).time_zone or zone
-    return briefing.today_in(zone)
+    zone = await preferences.chosen_time_zone(session, principal.user_id)
+    if zone is None:
+        zone = (await session.get_one(User, principal.user_id)).time_zone
+    return briefing.today_in(zone or chosen.time_zone)
 
 
 async def _briefing_items(

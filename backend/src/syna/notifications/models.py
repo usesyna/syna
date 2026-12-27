@@ -125,6 +125,8 @@ class NotificationSettings(UpdatedAtMixin, Base):
     quiet_from: Mapped[time | None] = mapped_column(Time)
     quiet_until: Mapped[time | None] = mapped_column(Time)
     time_zone: Mapped[str] = mapped_column(String(64), server_default="UTC")
+    # Whether the person chose it: UTC is also what is there before.
+    time_zone_chosen: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Nothing leaves the app until then.
     paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A message of their conversations holding one of these words notifies them.

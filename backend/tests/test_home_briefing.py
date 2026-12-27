@@ -358,7 +358,11 @@ async def test_a_day_is_where_the_person_is_until_they_choose(
     await summary(world.editor, time_zone="Pacific/Kiritimati")
     await settle(world.editor, time_zone="Pacific/Pago_Pago")
     await summary(world.editor)
-    assert asked == ["UTC", "Europe/Rome", "Pacific/Pago_Pago"]
+    # UTC too, once it is a choice.
+    await settle(world.editor, time_zone="UTC")
+    await settle(world.editor, briefing_enabled=True)
+    await summary(world.editor)
+    assert asked == ["UTC", "Europe/Rome", "Pacific/Pago_Pago", "UTC"]
 
 
 async def test_a_token_sees_and_replaces_no_hidden_project_beyond_its_reach(
