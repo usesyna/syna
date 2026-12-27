@@ -230,9 +230,27 @@ async def test_the_admin_of_a_project_does_not_raise_a_clearance(world: World) -
     request = await only(world.editor)
     assert request["blocked"] == "limit"
     await reply(world.editor, request, "read", 409)
-    # So the admins of the workspace are told too.
-    await reply(world.admin, await only(world.admin), "read")
+    # So the owners are told too. Who runs the workspace does not raise it either.
+    assert await requests(world.admin) == []
+    seen = (await world.admin.client.get(f"/access-requests/{request['id']}")).json()
+    assert seen["blocked"] == "limit"
+    await reply(world.admin, seen, "read", 409)
+    await reply(world.owner, await only(world.owner), "read")
     assert await opens_page(world.viewer, page)
+
+
+async def test_only_an_owner_answers_with_a_group_that_raises_the_clearance(world: World) -> None:
+    group = await new_group(world, "Finance", world.editor)
+    await change(world, group, projects=[opens(world.secret)], clearance_rank=10)
+    await world.owner.client.post(
+        f"/projects/{world.secret}/members", json={"user_id": str(world.admin.id), "role": "admin"}
+    )
+    await ask(world.viewer, "/w/acme/p/secret")
+    request = await only(world.admin)
+    assert (request["blocked"], request["groups"]) == (None, [])
+    await reply(world.admin, request, "group", 409, group_id=group["id"])
+    seen = await world.owner.client.get(f"/access-requests/{request['id']}")
+    assert [found["id"] for found in seen.json()["groups"]] == [group["id"]]
 
 
 async def test_a_group_opens_it_after_saying_what_else_it_does(world: World) -> None:

@@ -172,16 +172,17 @@ async def _who_answers(session: AsyncSession, request: AccessRequest) -> set[uui
                 )
             )
         )
+    # A clearance is raised by the owners.
+    above = await notices.above_their_clearance(session, request)
     admins = set(
         await session.scalars(
             permissions.workspace_members_with_access(workspace_id)
             .with_only_columns(WorkspaceMember.user_id)
-            .where(WorkspaceMember.role.in_(things.ADMINS))
+            .where(WorkspaceMember.role.in_((Role.OWNER,) if above else things.ADMINS))
         )
     )
     able = await notices.source.readers(session, workspace_id, request.id, near)
-    # A clearance is raised by the admins of the workspace.
-    if able and not await notices.above_their_clearance(session, request):
+    if able and not above:
         return able
     return able | await notices.source.readers(session, workspace_id, request.id, admins)
 

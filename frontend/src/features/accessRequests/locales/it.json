@@ -39,7 +39,7 @@
     "guest": "{{name}} è ospite: gli ospiti aprono solo i canali a cui vengono aggiunti e le pagine che si possono condividere con loro. Se deve vedere questo contenuto, prima fanne un membro.",
     "row": "Questa riga si apre solo alle persone indicate nella riga. Per dare l'accesso, aggiungi {{name}} alla riga.",
     "project": "Solo chi gestisce il progetto può far entrare qualcuno, e tu non lo gestisci.",
-    "limit": "Questo contenuto supera il limite di riservatezza di {{name}}. Può alzarlo solo un amministratore con un limite abbastanza alto.",
+    "limit": "Questo contenuto supera il limite di riservatezza di {{name}}. Può alzarlo solo un proprietario.",
     "page": "Così com'è, la pagina non si può condividere con {{name}}. Apri le impostazioni di condivisione per capire perché."
   }
 }

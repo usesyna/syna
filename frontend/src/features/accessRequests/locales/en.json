@@ -39,7 +39,7 @@
     "guest": "{{name}} is a guest: guests open only the channels they are added to and the pages that can be shared with them. Make them a member first, if they should see this.",
     "row": "Only the people named in this row can open it. Add {{name}} to the row to let them in.",
     "project": "Only who manages the project can let somebody in, and you do not.",
-    "limit": "This is above the confidentiality limit of {{name}}, and only an administrator with a high enough limit can raise it.",
+    "limit": "This is above the confidentiality limit of {{name}}, and only an owner can raise it.",
     "page": "The page cannot be shared with {{name}} as it is. Open its sharing settings to see why."
   }
 }

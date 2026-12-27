@@ -186,12 +186,13 @@ The request reaches the inbox and the bell of who can answer it:
 
 - for something in a project, who manages the project;
 - for a page or a channel kept for some people, who may share it;
-- where none of them can let the person in, for example because it is above the person's confidentiality limit, the administrators of the workspace who can, and otherwise an owner.
+- where none of them can let the person in, the administrators of the workspace who can, and otherwise an owner;
+- for something above the person's confidentiality limit, the owners as well: only they can let the person in.
 
 Who answers has these choices:
 
-- **Let them read it**, with a last day if they want one. For most pages this opens the whole project for reading, up to the person's confidentiality limit, and the request says so. When their limit is too low, an administrator with a high enough limit can raise it here;
-- **Add them to a group** that opens it, among the groups they may add people to. Syna first says what the group gives;
+- **Let them read it**, with a last day if they want one. For most pages this opens the whole project for reading, up to the person's confidentiality limit, and the request says so. When their limit is too low, only an owner can say yes, and the request says that the limit goes up in every project;
+- **Add them to a group** that opens it, among the groups they may add people to. Syna first says what the group gives. A group that raises the person's confidentiality limit is offered only to an owner;
 - **No**. The person is not told, and asking again for the same thing reaches nobody for 30 days.
 
 A request closes by itself when the access arrives in another way, or when the person leaves or the thing is deleted. One that nobody answers in 60 days closes too, without a word to the person, who can ask again. Asking again for the same thing joins the open request. Each person can send 10 requests an hour and have 20 open.

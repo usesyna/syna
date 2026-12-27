@@ -14179,7 +14179,7 @@ export interface components {
     AccessRequestOut: {
       /**
        * Blocked
-       * @description Why the caller cannot let them read it: a guest opens only pages and channels; a row is shown to who is named in it; who keeps a page or a channel for some people does not run its project; its level is above their clearance and the caller cannot raise it; the page cannot be shared as it is, or not by the caller.
+       * @description Why the caller cannot let them read it: a guest opens only pages and channels; a row is shown to who is named in it; who keeps a page or a channel for some people does not run its project; its level is above their clearance, which only an owner raises; the page cannot be shared as it is, or not by the caller.
        */
       blocked: ('guest' | 'row' | 'project' | 'limit' | 'page') | null
       /**

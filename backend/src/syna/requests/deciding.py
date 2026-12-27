@@ -61,8 +61,8 @@ class AccessRequestOut(BaseModel):
     blocked: Blocked | None = Field(
         description="Why the caller cannot let them read it: a guest opens only pages and "
         "channels; a row is shown to who is named in it; who keeps a page or a channel for some "
-        "people does not run its project; its level is above their clearance and the caller "
-        "cannot raise it; the page cannot be shared as it is, or not by the caller."
+        "people does not run its project; its level is above their clearance, which "
+        "only an owner raises; the page cannot be shared as it is, or not by the caller."
     )
     whole_project: bool = Field(
         description="Letting them read it opens all of its project to them, for reading."
@@ -195,8 +195,8 @@ async def _weigh(session: AsyncSession, principal: Principal, found: _Open) -> N
                 found.blocked = "project"
                 return
     if member.role is not Role.OWNER and member.clearance_rank < found.level_rank:
-        # The clearance is of the person, everywhere: the admins of a project do not raise it.
-        if caller.role.at_least(Role.ADMIN) and caller.clearance_rank >= found.level_rank:
+        # The clearance is of the person, everywhere: only an owner raises it.
+        if caller.role is Role.OWNER:
             found.raises = True
         else:
             found.blocked = "limit"
@@ -233,6 +233,10 @@ async def _groups(session: AsyncSession, found: _Open) -> list[GroupOut]:
         and not any(person.user_id == found.request.user_id for person in group.people)
         and (not needs_project or any(o.project_id == found.project.id for o in group.projects))
         and (not needs_level or (group.clearance_rank or 0) >= found.level_rank)
+        and (
+            found.access.role is Role.OWNER
+            or (group.clearance_rank or 0) <= found.member.clearance_rank
+        )
         and (needs_project or needs_level)
     ]
 
