@@ -11,18 +11,48 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** What the web side may ask of the native one. The refresh token is not among it. */
+/**
+ * What the web side of one server, or of none, may ask of the native one. The refresh token is not
+ * among it, nor anything of the other servers: only the list, which is of none, sees them.
+ */
 @CapacitorPlugin(name = "Servers")
 public class ServersPlugin extends Plugin {
 
     static final ExecutorService WORK = Executors.newCachedThreadPool();
 
     private static final class NotSyna extends Exception {}
+
+    /** What a page asks while its view is going away, or of a server that is not its own. */
+    private static final class NotItsOwn extends Exception {}
+
+    /** A file the page is handing over, until it has its name. */
+    private static final String PART = "part";
+
+    Server server;
+
+    @Override
+    public void load() {
+        server = ((MainActivity) getActivity()).server;
+    }
+
+    private void own(boolean allowed) throws NotItsOwn {
+        if (server != null && !allowed) throw new NotItsOwn();
+    }
+
+    /** Whether this page may choose what is on screen: only the one that is there. */
+    private void inUse() throws NotItsOwn {
+        Server active = Servers.active();
+        if (!Objects.equals(active == null ? null : active.id, server == null ? null : server.id)) {
+            throw new NotItsOwn();
+        }
+    }
 
     private interface Work {
         JSObject run() throws Exception;
@@ -40,6 +70,7 @@ public class ServersPlugin extends Plugin {
 
     static void refuse(PluginCall call, Exception failed) {
         if (failed instanceof DeviceSession.SignedOut) call.reject("Signed out", "signed_out");
+        else if (failed instanceof NotItsOwn) call.reject("Not of this page", "not_its_own");
         else if (failed instanceof NotSyna || failed instanceof JSONException) call.reject("Not a Syna server", "not_syna");
         else if (failed instanceof Http.Refused) {
             String code = ((Http.Refused) failed).code;
@@ -51,7 +82,9 @@ public class ServersPlugin extends Plugin {
     public void list(PluginCall call) {
         answer(call, () -> {
             JSArray list = new JSArray();
-            for (Server server : Servers.all()) list.put(server.toJson());
+            for (Server one : Servers.all()) {
+                if (server == null || server.id.equals(one.id)) list.put(one.toJson());
+            }
             Server active = Servers.active();
             return new JSObject().put("servers", list).put("active", active == null ? JSObject.NULL : active.id);
         });
@@ -75,7 +108,10 @@ public class ServersPlugin extends Plugin {
     @PluginMethod
     public void signIn(PluginCall call) {
         try {
-            SignIn.start(getActivity(), server(call), call);
+            String address = server(call);
+            inUse();
+            own(server != null && server.url.equals(address));
+            SignIn.start(getActivity(), address, call);
         } catch (Exception failed) {
             refuse(call, failed);
         }
@@ -87,9 +123,16 @@ public class ServersPlugin extends Plugin {
         SignIn.returned();
     }
 
-    /** Without an id, back to the list of servers. */
+    /** Without an id, back to the list of servers: another one is chosen there. */
     @PluginMethod
     public void activate(PluginCall call) {
+        try {
+            inUse();
+            own(call.getString("id") == null);
+        } catch (NotItsOwn refused) {
+            refuse(call, refused);
+            return;
+        }
         Servers.activate(call.getString("id"));
         call.resolve();
         getActivity().runOnUiThread(getActivity()::recreate);
@@ -105,11 +148,10 @@ public class ServersPlugin extends Plugin {
         });
     }
 
-    /** The short token of the server in use, for the requests of the web side. */
+    /** The short token of its server, for the requests of the web side. */
     @PluginMethod
     public void token(PluginCall call) {
         answer(call, () -> {
-            Server server = Servers.active();
             if (server == null) throw new DeviceSession.SignedOut();
             return new JSObject().put("token", Servers.session(server).token(call.getString("refused")));
         });

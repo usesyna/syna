@@ -50,7 +50,7 @@ public class MainActivity extends BridgeActivity {
         super.load();
         // Capacitor would add the cookies of the web side to what the native one asks.
         CookieHandler.setDefault(null);
-        ServerFiles files = new ServerFiles(getBridge());
+        ServerFiles files = new ServerFiles(getBridge(), server);
         getBridge().setWebViewClient(files);
         view.setDownloadListener((url, agent, disposition, type, length) -> files.open(url));
         ServerFiles.clean(this);

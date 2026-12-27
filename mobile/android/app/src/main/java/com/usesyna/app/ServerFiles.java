@@ -36,10 +36,12 @@ final class ServerFiles extends BridgeWebViewClient {
     private static final String FOLDER = "opened";
     private static final String ENCODED_NAME = "filename*=UTF-8''";
     private final Bridge bridge;
+    private final Server server;
 
-    ServerFiles(Bridge bridge) {
+    ServerFiles(Bridge bridge, Server server) {
         super(bridge);
         this.bridge = bridge;
+        this.server = server;
     }
 
     private boolean ofServer(Uri url) {
@@ -73,8 +75,7 @@ final class ServerFiles extends BridgeWebViewClient {
             "text/plain", "utf-8", status, reason, Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
     }
 
-    private static HttpURLConnection ask(Uri url, String method, Map<String, String> headers) throws Exception {
-        Server server = Servers.active();
+    private HttpURLConnection ask(Uri url, String method, Map<String, String> headers) throws Exception {
         if (server == null) throw new IOException("No server");
         DeviceSession session = Servers.session(server);
         String query = url.getEncodedQuery();
@@ -122,7 +123,6 @@ final class ServerFiles extends BridgeWebViewClient {
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
         Uri url = request.getUrl();
         if (!request.isForMainFrame()) return super.shouldOverrideUrlLoading(view, request);
-        Server server = Servers.active();
         boolean whole = server != null && server.url.equals(url.getScheme() + "://" + url.getAuthority());
         if (whole) url = url.buildUpon().scheme("https").encodedAuthority("localhost").build();
         if (ofServer(url)) {
