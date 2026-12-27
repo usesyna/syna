@@ -128,7 +128,6 @@ actor DeviceSession {
                 server.appending(path: "api/v1/auth/app/refresh"), body: ["refresh_token": old])
             let tokens = try JSONDecoder().decode(Tokens.self, from: data)
             try replace(with: tokens)
-            if let server = UUID(uuidString: account) { Offline.shared.reached(server) }
             return tokens.access_token
         } catch let refused as Refused where refused.code == "app.disabled" {
             await ended()

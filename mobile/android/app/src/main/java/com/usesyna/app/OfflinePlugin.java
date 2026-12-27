@@ -81,6 +81,14 @@ public class OfflinePlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void left(PluginCall call) {
+        answer(call, () -> {
+            Offline.left(server.id);
+            return new JSObject();
+        });
+    }
+
     /** Nothing on a connection that is paid for by what goes through it. */
     @PluginMethod
     public void unconfirmed(PluginCall call) {

@@ -140,6 +140,42 @@ public class OfflineTest {
     }
 
     @Test
+    public void onlyARoundTheServerAllowsMakesTheDaysStartAgain() throws Exception {
+        Stub.Answers answers = (request) ->
+            request.path.endsWith("/refresh") ? new Stub.Answer(200, Stub.json("two").toString()) : nothing(request);
+        try (Stub stub = new Stub(answers)) {
+            String server = signIn(stub, "anna");
+            Offline.allow(true, server);
+            keep("text", "one", server);
+            // A widget or a notification that renews the token says nothing of what is kept.
+            Offline.clock = () -> System.currentTimeMillis() + 6 * DAY;
+            Servers.session(Servers.active()).token("access-one");
+            Offline.left(server);
+            Offline.clock = () -> System.currentTimeMillis() + 8 * DAY;
+            assertEquals("expired", assertThrows(Offline.Missing.class, () -> Offline.left(server)).getMessage());
+            // Nor does a round alone, before the setting is known, nor what is kept in it.
+            Offline.clock = System::currentTimeMillis;
+            Offline.allow(true, server);
+            Offline.clock = () -> System.currentTimeMillis() + 6 * DAY;
+            Offline.challenge(server);
+            keep("again", "one", server);
+            Offline.clock = () -> System.currentTimeMillis() + 8 * DAY;
+            assertEquals("expired", read("one", server));
+            Offline.clock = System::currentTimeMillis;
+            Offline.allow(true, server);
+            Offline.clock = () -> System.currentTimeMillis() + 6 * DAY;
+            Offline.challenge(server);
+            Offline.allow(true, server);
+            keep("again", "one", server);
+            Offline.clock = () -> System.currentTimeMillis() + 12 * DAY;
+            assertEquals("again", read("one", server));
+            // Said again a day later without a round, it begins one: all is asked again.
+            Offline.allow(true, server);
+            assertEquals("nothing", read("one", server));
+        }
+    }
+
+    @Test
     public void theOldestGoFirst() throws Exception {
         try (Stub stub = new Stub(OfflineTest::nothing)) {
             String server = signIn(stub, "anna");

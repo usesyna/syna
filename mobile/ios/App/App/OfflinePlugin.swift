@@ -12,6 +12,7 @@ public final class OfflinePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "challenge", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "left", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unconfirmed", returnType: CAPPluginReturnPromise),
     ]
 
@@ -65,6 +66,13 @@ public final class OfflinePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func challenge(_ call: CAPPluginCall) {
         answer(call) { store, server in
             try store.challenge(server)
+            return [:]
+        }
+    }
+
+    @objc func left(_ call: CAPPluginCall) {
+        answer(call) { store, server in
+            try store.left(server)
             return [:]
         }
     }

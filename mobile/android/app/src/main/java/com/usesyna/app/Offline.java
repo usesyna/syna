@@ -68,6 +68,8 @@ final class Offline {
     static final long MOST_BYTES = 200L << 20;
     static final int LARGEST = 10 << 20;
     static final long LONGEST = 7 * 86_400_000L;
+    /** How long a round lasts at most: then all is asked again, also if the server never went away. */
+    static final long ROUND = 86_400_000L;
     /** How many of the last ones are confirmed without being opened. */
     static final int RECENT = 50;
     private static final long PAUSE = 600_000;
@@ -86,7 +88,11 @@ final class Offline {
 
     // --- Whether anything is kept
 
-    /** Nothing is kept until the server says it may be, by the setting of its administrator. */
+    /**
+     * Nothing is kept until the server says it may be, by the setting of its administrator. Said
+     * again in a round of its own, it is the only thing that makes the days start again: what the
+     * widgets or the notifications ask of the server says nothing of what is kept.
+     */
     static void allow(boolean on, String server) throws Exception {
         // The lock of the servers first, as whoever removes one.
         synchronized (Servers.class) {
@@ -96,13 +102,21 @@ final class Offline {
                     return;
                 }
                 if (Servers.find(server) == null || DeviceSession.isShut(server)) throw new Missing("nothing");
-                if (state(server) != null) return;
+                JSONObject state = state(server);
+                long now = clock.getAsLong();
+                if (state != null && now - state.getLong("reached") <= LONGEST) {
+                    // `asking`: a round began, and the server has not said since that this may be kept.
+                    boolean asking = state.optBoolean("asking");
+                    if (!asking && Math.abs(now - state.getLong("reached")) <= ROUND) return;
+                    if (!asking) state.put("round", state.getInt("round") + 1);
+                    write(state.put("asking", false).put("reached", now).put("seen", now), server);
+                    return;
+                }
                 erase(server);
                 if (!home(server).mkdirs()) throw new IOException("No room");
                 byte[] key = new byte[32];
                 new SecureRandom().nextBytes(key);
                 Vault.write(Base64.encodeToString(key, Base64.NO_WRAP), account(server));
-                long now = clock.getAsLong();
                 write(new JSONObject().put("reached", now).put("seen", now).put("round", 0), server);
             }
         }
@@ -134,24 +148,22 @@ final class Offline {
 
     // --- The server
 
-    /** The server answered: the days start again. */
-    static synchronized void reached(String server) {
-        JSONObject state = state(server);
-        long now = clock.getAsLong();
-        if (state == null || Math.abs(now - state.optLong("reached")) < PAUSE) return;
-        try {
-            write(state.put("reached", now).put("seen", now), server);
-        } catch (Exception notKept) {
-            // Fewer days, not more.
-        }
-    }
-
     /** The server is back after it could not be reached: what is kept waits to be confirmed. */
     static synchronized void challenge(String server) throws Exception {
         JSONObject state = state(server);
         if (state == null) return;
-        long now = clock.getAsLong();
-        write(state.put("reached", now).put("seen", now).put("round", state.getInt("round") + 1), server);
+        try {
+            write(state.put("asking", true).put("round", state.getInt("round") + 1), server);
+        } catch (Exception notClosed) {
+            // What cannot be closed goes.
+            erase(server);
+            throw notClosed;
+        }
+    }
+
+    /** Fails with {@code expired} once what was read may no longer be, also where it is on screen. */
+    static synchronized void left(String server) throws Exception {
+        current(server);
     }
 
     // --- Keeping and reading
@@ -174,7 +186,6 @@ final class Offline {
         byte[] body = seal(key, data, name + "/body");
         byte[] length = ByteBuffer.allocate(4).putInt(head.length).array();
         place(new File(home(server), name), length, head, body);
-        reached(server);
         trim(server);
     }
 

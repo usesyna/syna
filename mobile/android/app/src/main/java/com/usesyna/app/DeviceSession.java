@@ -58,7 +58,6 @@ final class DeviceSession {
             JSONObject body = new JSONObject().put("refresh_token", old);
             Tokens tokens = new Tokens(Http.call(server + "/api/v1/auth/app/refresh", body, null));
             replace(tokens);
-            Offline.reached(account);
             return tokens.access;
         } catch (Http.Refused answer) {
             if (answer.status == 401 || DISABLED.equals(answer.code)) ended();

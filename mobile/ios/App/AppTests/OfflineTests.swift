@@ -105,6 +105,39 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(read("one", server), "new")
     }
 
+    func testOnlyARoundTheServerAllowsMakesTheDaysStartAgain() async throws {
+        let stub = await Stub { $0.path.hasSuffix("/refresh") ? .tokens("two") : .json([:]) }
+        let server = try await signIn(stub)
+        try store.allow(true, server)
+        try keep("text", "one", server)
+        // A widget or a notification that renews the token says nothing of what is kept.
+        store.now = { .now.addingTimeInterval(6 * 86_400) }
+        _ = try await Servers.shared.session(of: XCTUnwrap(Servers.shared.active)).token(refused: "access-one")
+        XCTAssertNoThrow(try store.left(server))
+        store.now = { .now.addingTimeInterval(8 * 86_400) }
+        XCTAssertThrowsError(try store.left(server)) { XCTAssertEqual($0 as? Offline.Missing, .expired) }
+        // Nor does a round alone, before the setting is known, nor what is kept in it.
+        store.now = { .now }
+        try store.allow(true, server)
+        try store.challenge(server)
+        store.now = { .now.addingTimeInterval(6 * 86_400) }
+        try store.challenge(server)
+        try keep("again", "one", server)
+        store.now = { .now.addingTimeInterval(8 * 86_400) }
+        XCTAssertEqual(missing("one", server), .expired)
+        store.now = { .now }
+        try store.allow(true, server)
+        store.now = { .now.addingTimeInterval(6 * 86_400) }
+        try store.challenge(server)
+        try store.allow(true, server)
+        try keep("again", "one", server)
+        store.now = { .now.addingTimeInterval(12 * 86_400) }
+        XCTAssertEqual(read("one", server), "again")
+        // Said again a day later without a round, it begins one: all is asked again.
+        try store.allow(true, server)
+        XCTAssertEqual(missing("one", server), .nothing)
+    }
+
     func testTheOldestGoFirst() async throws {
         let stub = await Stub { _ in .json([:]) }
         let server = try await signIn(stub)

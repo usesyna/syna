@@ -35,12 +35,16 @@ final class Offline: @unchecked Sendable {
         /// The latest time this phone was seen to have: a clock set back does not give more days.
         var seen: Date
         var round = 0
+        /// A round began, and the server has not said since that this may be kept.
+        var asking: Bool?
     }
 
     static let most = 300
     static let mostBytes = 200 << 20
     static let largest = 10 << 20
     static let days: TimeInterval = 7 * 86_400
+    /// How long a round lasts at most: then all is asked again, also if the server never went away.
+    static let longest: TimeInterval = 86_400
     /// How many of the last ones are confirmed without being opened.
     static let recent = 50
 
@@ -52,12 +56,22 @@ final class Offline: @unchecked Sendable {
 
     // MARK: - Whether anything is kept
 
-    /// Nothing is kept until the server says it may be, by the setting of its administrator.
+    /// Nothing is kept until the server says it may be, by the setting of its administrator. Said
+    /// again in a round of its own, it is the only thing that makes the days start again: what the
+    /// widgets or the notifications ask of the server says nothing of what is kept.
     func allow(_ on: Bool, _ server: UUID) throws {
         try lock.withLock {
             guard on else { return erase(server) }
             guard !DeviceSession.isShut(server) else { throw Missing.nothing }
-            guard state(server) == nil else { return }
+            if var state = state(server), now().timeIntervalSince(state.reached) <= Self.days {
+                let old = abs(now().timeIntervalSince(state.reached)) > Self.longest
+                guard state.asking == true || old else { return }
+                if state.asking != true { state.round += 1 }
+                state.asking = nil
+                state.reached = now()
+                state.seen = now()
+                return try write(state, server)
+            }
             erase(server)
             try FileManager.default.createDirectory(at: home(server), withIntermediateDirectories: true)
             var all = folder
@@ -93,26 +107,22 @@ final class Offline: @unchecked Sendable {
 
     // MARK: - The server
 
-    /// The server answered: the days start again.
-    func reached(_ server: UUID) {
-        lock.withLock {
-            guard var state = state(server), abs(state.reached.timeIntervalSince(now())) > 600 else { return }
-            state.reached = now()
-            state.seen = now()
-            try? write(state, server)
-        }
-    }
-
     /// The server is back after it could not be reached: what is kept waits to be confirmed.
     func challenge(_ server: UUID) throws {
         try lock.withLock {
             guard var state = state(server) else { return }
             state.round += 1
-            state.reached = now()
-            state.seen = now()
-            try write(state, server)
+            state.asking = true
+            do { try write(state, server) } catch {
+                // What cannot be closed goes.
+                erase(server)
+                throw error
+            }
         }
     }
+
+    /// Throws `expired` once what was read may no longer be, also where it is on screen.
+    func left(_ server: UUID) throws { try lock.withLock { _ = try current(server) } }
 
     // MARK: - Keeping and reading
 
@@ -128,7 +138,6 @@ final class Offline: @unchecked Sendable {
             try (length + head + body).write(to: home(server).appending(path: name), options: .atomic)
             trim(server)
         }
-        reached(server)
     }
 
     func read(_ address: String, of server: UUID, locked: Bool) throws -> (Entry, Data) {
