@@ -1701,7 +1701,7 @@ async def test_a_rollup_reads_only_the_values_a_view_shows(
     costs = await create_database(owner, world.general, "Costs", parent_id=host["id"])
     amount = await add_property(owner, costs, "Amount", "number")
     shown = await create_row(owner, costs, "Shown cost", values={amount["id"]: 5})
-    secret = await create_row(owner, costs, "Secret cost", values={amount["id"]: 4242})
+    secret = await create_row(owner, costs, "Secret cost", values={amount["id"]: 4242424242})
     database = (await owner.client.get(f"/databases/{costs['id']}")).json()
     view = database["views"][0]
     # The only view of the costs leaves the secret cost out.
@@ -1745,7 +1745,7 @@ async def test_a_rollup_reads_only_the_values_a_view_shows(
     opened = await read(anonymous, token, f"/pages/{hidden['id']}")
     assert [cell["placeholder"] for cell in opened.json()["row"]["cells"][total["id"]]] == [True]
     for response in (listed, opened):
-        assert "4242" not in response.text
+        assert "4242424242" not in response.text
 
 
 async def test_boards_and_lists_without_card_properties_still_list_their_rows(
