@@ -26,8 +26,8 @@ export function PushOffer() {
   const source = pushSource(useInstance().data)
   const [closed, setClosed] = useState(saidLater)
   const here = useQuery({
-    queryKey: ['notifications', 'push', 'browser'],
-    queryFn: () => lookHere(userId),
+    queryKey: ['notifications', 'push', 'browser', source?.key],
+    queryFn: () => lookHere(userId, source),
     staleTime: 0,
   }).data
   const update = useUpdateSettings()

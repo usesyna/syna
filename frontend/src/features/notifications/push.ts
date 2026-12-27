@@ -101,12 +101,12 @@ export interface Here {
   deviceId: string | null
 }
 
-export async function lookHere(userId: string): Promise<Here> {
+export async function lookHere(userId: string, source: PushSource | null): Promise<Here> {
   if (!inApp)
     return {
       browserCanPush: browserCanPush(),
       permission: permission(),
-      browserSubscribed: Boolean(await browserSubscription()),
+      browserSubscribed: isFor(await browserSubscription(), source),
       deviceId: rememberedDevice(userId),
     }
   const state = await nativePush().state()
@@ -116,6 +116,17 @@ export async function lookHere(userId: string): Promise<Here> {
     browserSubscribed: state.on,
     deviceId: state.id,
   }
+}
+
+/** Whether a subscription is for the key of the server: another one's messages are refused. */
+function isFor(subscription: PushSubscription | null, source: PushSource | null): boolean {
+  if (!subscription) return false
+  const bound = subscription.options?.applicationServerKey
+  // Not every browser says it.
+  if (!bound || !source) return true
+  const key = keyBytes(source.key)
+  const bytes = new Uint8Array(bound)
+  return bytes.length === key.length && bytes.every((byte, i) => byte === key[i])
 }
 
 /** What this device subscribes with: null while the server sends it nothing. */
@@ -232,6 +243,11 @@ export async function turnOnPush(source: PushSource, userId: string): Promise<vo
   const registration = (await registerWorker()) && (await navigator.serviceWorker.ready)
   if (!registration) throw new PushError('failed')
   let subscription = await registration.pushManager.getSubscription()
+  if (subscription && !isFor(subscription, source)) {
+    // A browser takes a new key only once it let go of the one before.
+    await subscription.unsubscribe().catch(() => false)
+    subscription = null
+  }
   if (!subscription) {
     try {
       subscription = await registration.pushManager.subscribe({

@@ -60,8 +60,8 @@ export function PushLine({ settings }: { settings: Settings }) {
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const browser = useQuery({
-    queryKey: browserKey,
-    queryFn: () => lookHere(userId),
+    queryKey: [...browserKey, source?.key],
+    queryFn: () => lookHere(userId, source),
     staleTime: 0,
     // Back from the settings of the phone.
     refetchOnWindowFocus: inApp,

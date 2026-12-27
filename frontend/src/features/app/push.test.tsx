@@ -82,9 +82,10 @@ it('is not offered again after "not now", nor where the server sends nothing to 
   await userEvent.click(await screen.findByRole('button', { name: 'Not now' }))
   expect(offer()).toBeNull()
   cleanup()
+  native.state.mockClear()
   localStorage.clear()
   showPage(PushOffer, { ...answers, 'GET instance': { ...instance, push_relay_url: null } })
-  await waitFor(() => expect(native.state).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(native.state).toHaveBeenCalled())
   expect(offer()).toBeNull()
 })
 
