@@ -8,10 +8,12 @@ import { OfflineLine } from './OfflineLine'
 const PAGE = '0b6f1a52-8d0f-4c1e-9a77-1f0a5b8c2d3e'
 const hours = (count: number) => Date.now() - count * 3_600_000
 const read = vi.fn()
+const left = () => Promise.resolve()
+const challenge = () => Promise.resolve()
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
-  Object.assign(window, { Capacitor: { Plugins: { Offline: { read } } } })
+  Object.assign(window, { Capacitor: { Plugins: { Offline: { read, left, challenge } } } })
 })
 afterEach(() => {
   act(answered)

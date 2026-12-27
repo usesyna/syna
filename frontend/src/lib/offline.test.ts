@@ -196,6 +196,50 @@ it('names what is read and nothing that manages or opens something', async () =>
   expect(keptAs('PATCH', `/api/v1/pages/${id}`, '{}')).toBeNull()
 })
 
+it('gives back nothing until the round that hides it has begun, nor when it cannot begin', async () => {
+  await fetch('/api/v1/instance')
+  await fetch(PAGE)
+  await vi.waitFor(() => expect(native.kept.has(`GET ${PAGE}`)).toBe(true))
+  gone()
+  await fetch(PAGE)
+  // The server is back for one answer, and the phone is slow to begin the round.
+  let begin = () => {}
+  native.challenge.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        begin = () => {
+          native.kept.clear()
+          resolve()
+        }
+      }),
+  )
+  network.mockResolvedValueOnce(Response.json({}))
+  await fetch('/api/v1/workspaces')
+  const read = fetch(PAGE)
+  await later()
+  native.read.mockClear()
+  begin()
+  await expect(read).rejects.toThrow()
+
+  native.kept.set(`GET ${PAGE}`, { body: '{}', at: 1 })
+  expect((await fetch(PAGE)).ok).toBe(true)
+  native.challenge.mockRejectedValueOnce(failure('failed'))
+  network.mockResolvedValueOnce(Response.json({}))
+  await fetch('/api/v1/workspaces')
+  await expect(fetch(PAGE)).rejects.toThrow()
+  // Allowed again by the server, the round that could not begin does.
+  native.challenge.mockRejectedValueOnce(failure('failed'))
+  network.mockResolvedValueOnce(Response.json({}))
+  await fetch('/api/v1/workspaces')
+  await later()
+  native.calls.length = 0
+  network.mockResolvedValueOnce(Response.json({ app_offline: true }))
+  await fetch('/api/v1/instance')
+  await vi.waitFor(() => expect(native.calls).toContain('allow true'))
+  expect(native.calls.slice(-2)).toEqual(['challenge', 'allow true'])
+  expect((await fetch(PAGE)).ok).toBe(true)
+})
+
 it('keeps the people without what manages them', async () => {
   const people = '/api/v1/workspaces/0b6f1a52-8d0f-4c1e-9a77-1f0a5b8c2d3e/members'
   await fetch('/api/v1/instance')

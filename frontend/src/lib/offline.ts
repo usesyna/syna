@@ -37,6 +37,10 @@ interface Shared {
   since: number
   /** What was kept is too old to be shown. */
   expired: boolean
+  /** Whether the native side began the last round it was told of: if not, nothing is given back. */
+  sure: boolean
+  /** Which round it is: what was read before it is not kept as if it were of it. */
+  turn: number
   /** Whether the server answered since it was last away, or since the app started. */
   met: boolean
   /** Whether the server lets the app keep anything, once it said so. */
@@ -68,6 +72,8 @@ function begin(): Shared {
     readOnly: false,
     since: 0,
     expired: false,
+    sure: true,
+    turn: 0,
     met: false,
     allowed,
     may: false,
@@ -142,6 +148,18 @@ function fieldInUse(): Element | null {
   return active?.matches('input, textarea') ? active : null
 }
 
+/** Asks the native side to begin a round. At once: what fails meanwhile must not find the old one. */
+function challenge(): void {
+  const native = plugin()
+  if (!native) return
+  const turn = (shared.turn += 1)
+  shared.sure = false
+  const begun = native.challenge().then(() => {
+    if (turn === shared.turn) shared.sure = true
+  })
+  void next(() => begun)
+}
+
 /** The server could not be reached. */
 export function away(why: Away): void {
   shared.met = false
@@ -166,7 +184,7 @@ export function away(why: Away): void {
 export function answered(): void {
   if (shared.met) return
   shared.met = true
-  void next(() => plugin()?.challenge() ?? Promise.resolve())
+  challenge()
   void confirmRecent()
   if (!shared.away) return
   shared.away = null
@@ -180,7 +198,7 @@ export function answered(): void {
 /** What this person may read changed: what was kept waits to be confirmed again. */
 export function doubtKept(): void {
   if (!plugin()) return
-  void next(() => plugin()!.challenge())
+  challenge()
   void confirmRecent()
 }
 
@@ -192,18 +210,29 @@ export function allowKept(on: boolean): void {
   shared.may = on
   shared.setAllowed(on)
   shared.allowed = Promise.resolve(on)
-  void next(() => plugin()?.allow({ on }) ?? Promise.resolve())
+  void next(async () => {
+    // A round that could not begin before begins now, or what was kept stays closed.
+    const { turn } = shared
+    if (on && !shared.sure) {
+      await plugin()?.challenge()
+      shared.sure = turn === shared.turn
+    }
+    await plugin()?.allow({ on })
+  })
+  if (on) return void confirmRecent()
 }
 
 /** Keeps an answer, once it is known whether it may be. */
 export function keep(address: string, response: Response): void {
   if (!plugin()) return
+  const { turn } = shared
   const copy = response.clone()
   void shared.allowed.then((on) => {
     if (on)
       void next(async () => {
         const body = await copy.text()
-        await plugin()!.save({ address, body: withoutAdmin(address, body) })
+        if (turn === shared.turn)
+          await plugin()!.save({ address, body: withoutAdmin(address, body) })
       })
   })
 }
@@ -227,10 +256,15 @@ export function forgetKept(address: string): void {
   void next(() => plugin()?.forget({ address }) ?? Promise.resolve())
 }
 
-/** What was kept, as if the server had answered. */
+/** What was kept, as if the server had answered: nothing until the round it is of has begun. */
 export async function readKept(address: string): Promise<Response | null> {
   try {
+    let work: Promise<unknown> | undefined
+    while (work !== shared.work) await (work = shared.work)
+    const { turn } = shared
+    if (!shared.sure || shared.expired) return null
     const { body, at } = await plugin()!.read({ address })
+    if (turn !== shared.turn) return null
     // Kept only where it may be.
     if (address === INSTANCE) shared.may = true
     shared.served.set(address, at)
