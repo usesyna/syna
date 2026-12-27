@@ -73,7 +73,7 @@ export function SlashMenu({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onItemClick?.(item)}
               className={cn(
-                'flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 transition-colors duration-(--duration-fast)',
+                'flex h-8 pointer-coarse:h-11 cursor-pointer items-center gap-2.5 rounded-md px-2 transition-colors duration-(--duration-fast)',
                 index === selectedIndex ? 'bg-glass-accent' : 'hover:bg-glass-hover',
               )}
             >

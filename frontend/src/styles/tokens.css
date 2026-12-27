@@ -490,9 +490,9 @@
   :root {
     --control-xs: 32px;
     --control-sm: 36px;
-    --control-md: 40px;
+    --control-md: 44px;
     --control-lg: 44px;
-    --row-height: 40px;
+    --row-height: 44px;
   }
 }
 

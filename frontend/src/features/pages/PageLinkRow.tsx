@@ -29,7 +29,7 @@ export function PageLinkRow({
     <Link
       to={to}
       className={cn(
-        'flex h-8 items-center gap-2 rounded-sm px-2 text-sm',
+        'flex h-8 pointer-coarse:h-11 items-center gap-2 rounded-sm px-2 text-sm',
         'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle',
       )}
     >

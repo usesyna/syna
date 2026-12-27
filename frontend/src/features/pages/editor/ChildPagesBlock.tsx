@@ -75,7 +75,7 @@ export function ChildPages() {
               <Link
                 to={href}
                 className={cn(
-                  '-mx-2 flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 text-fg',
+                  '-mx-2 flex min-h-8 pointer-coarse:min-h-11 items-center gap-2 rounded-sm px-2 py-1 text-fg',
                   'hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none',
                 )}
               >

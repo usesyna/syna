@@ -8,6 +8,7 @@ import { Tooltip } from './Tooltip'
 
 export const buttonVariants = cva(
   [
+    'touch-area',
     'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-transparent',
     'leading-none font-semibold whitespace-nowrap select-none',
     'transition-[background-color,border-color,color,box-shadow,transform] duration-(--duration-fast) ease-out',

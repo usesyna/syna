@@ -241,7 +241,7 @@ export function TemplateGallery({
     if (canCreate && !create.isPending) create.mutate()
   }
   const picker =
-    'flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-fg-muted hover:bg-glass-hover aria-pressed:bg-glass-accent aria-pressed:font-semibold aria-pressed:text-fg'
+    'flex min-h-8 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-fg-muted hover:bg-glass-hover aria-pressed:bg-glass-accent aria-pressed:font-semibold aria-pressed:text-fg'
 
   return (
     <Dialog
@@ -251,7 +251,7 @@ export function TemplateGallery({
       }}
     >
       <DialogContent className="w-272">
-        <form onSubmit={submit} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <form onSubmit={submit} className="flex max-h-[calc(var(--screen)-2rem)] flex-col">
           <DialogHeader title={t(isDatabase ? 'templates.newDatabase' : 'templates.newPage')} />
           <DialogDescription className="sr-only">{t('templates.galleryHelp')}</DialogDescription>
           <div className="my-3 min-h-0 flex-1 overflow-auto px-5" inert={create.isPending}>

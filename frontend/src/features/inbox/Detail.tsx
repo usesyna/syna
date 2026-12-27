@@ -58,7 +58,7 @@ function Fact({
             {source.changed && <p className="text-warning-text">{t('changed')}</p>}
             {source.id && (
               <Link
-                className="inline-flex items-center gap-1 text-secondary-text hover:underline"
+                className="touch-area inline-flex items-center gap-1 text-secondary-text hover:underline"
                 to={paths.memory(entry.workspace.slug, source.id)}
               >
                 <ArrowUpRight aria-hidden className="size-4" />

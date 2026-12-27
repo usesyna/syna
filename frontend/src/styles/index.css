@@ -504,3 +504,29 @@
     }
   }
 }
+
+/*
+ * Under a finger a button answers over at least 44 pixels, whatever its size on screen. In the
+ * base layer, so a button that places itself or draws its own mark keeps doing so.
+ */
+@layer base {
+  @media (pointer: coarse) {
+    select {
+      min-height: 44px;
+    }
+    :where(button:not([class*='after:'], .excalidraw *, .bn-toolbar *), .touch-area) {
+      position: relative;
+    }
+    :where(button:not([class*='after:'], .excalidraw *, .bn-toolbar *), .touch-area)::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 100%;
+      min-width: 44px;
+      height: 100%;
+      min-height: 44px;
+      transform: translate(-50%, -50%);
+    }
+  }
+}
