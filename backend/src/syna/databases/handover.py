@@ -57,7 +57,7 @@ from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
 from syna.workspaces import access as access_changes
 from syna.workspaces import invited_mentions
-from syna.workspaces.models import Invite, Project, Role, Workspace
+from syna.workspaces.models import GroupProject, Invite, Project, Role, Workspace
 
 # How many of the places that mentioned a person their notification names.
 SHOWN_PLACES = 20
@@ -621,12 +621,20 @@ async def has_assignments(
 
 
 async def opens_more(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, email: str
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    email: str,
+    group_ids: Collection[uuid.UUID],
 ) -> bool:
-    """Whether who accepts an invitation of this address, given no more than ``principal`` has,
-    would read rows that are not of ``principal``: those a database keeps for the people they
-    are assigned to. An acceptance takes what is assigned to every invitation of the address."""
+    """Whether who accepts an invitation of this address, given no more than ``principal`` has
+    and what these groups open, would read rows that are not of ``principal``: those a database
+    keeps for the people they are assigned to. An acceptance takes what is assigned to every
+    invitation of the address."""
     reader = Reader(principal)
+    opened = select(GroupProject.project_id).where(
+        GroupProject.workspace_id == workspace_id, matches_ids(GroupProject.group_id, group_ids)
+    )
     invite_ids = await session.scalars(
         select(Invite.id).where(
             Invite.workspace_id == workspace_id,
@@ -638,7 +646,10 @@ async def opens_more(
         rows, parent, _ = _held(workspace_id, invite_id)
         kept = rows.where(
             Page.audience_id.is_not(None),
-            reader.can_read(parent.project_id, parent.level_rank, parent.audience_id),
+            or_(
+                reader.can_read(parent.project_id, parent.level_rank, parent.audience_id),
+                parent.project_id.in_(opened),
+            ),
             ~reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
         )
         if await session.scalar(select(kept.exists())):

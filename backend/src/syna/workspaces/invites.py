@@ -385,6 +385,10 @@ async def _ensure_can_put_in(
         permissions.ensure_can_grant(actor, clearance_rank=rank)
 
 
+def _group_ids(invite: Invite) -> list[uuid.UUID]:
+    return [uuid.UUID(value) for value in invite.group_ids]
+
+
 def _managing(group_ids: Collection[uuid.UUID]) -> Select[tuple[uuid.UUID]]:
     """Of these groups, those that have their people manage a project."""
     return select(GroupProject.group_id).where(
@@ -416,7 +420,9 @@ async def _ensure_within_duty(
     )
 
 
-async def _ensure_link_is_theirs(session: AsyncSession, actor: WorkspaceAccess, email: str) -> None:
+async def _ensure_link_is_theirs(
+    session: AsyncSession, actor: WorkspaceAccess, email: str, group_ids: Collection[uuid.UUID]
+) -> None:
     """Whoever looks after the people is given the link they make: not one that opens rows
     assigned to an invitation of somebody else, or kept from them."""
     if actor.role.at_least(Role.ADMIN):
@@ -435,7 +441,7 @@ async def _ensure_link_is_theirs(session: AsyncSession, actor: WorkspaceAccess, 
         if await handover.has_assignments(session, actor.workspace_id, invite_id):
             raise people_duty.needs_an_admin()
     holder = Principal(user_id=actor.user_id, two_step_verified=True)
-    if await handover.opens_more(session, holder, actor.workspace_id, email):
+    if await handover.opens_more(session, holder, actor.workspace_id, email, group_ids):
         raise people_duty.needs_an_admin()
 
 
@@ -464,7 +470,9 @@ async def _within_duty_still(session: AsyncSession, invite: Invite) -> bool:
         await _ensure_within_duty(session, access, invite)
     except ApiError:
         return False
-    return not await handover.opens_more(session, inviter, invite.workspace_id, invite.email)
+    return not await handover.opens_more(
+        session, inviter, invite.workspace_id, invite.email, _group_ids(invite)
+    )
 
 
 check_on_acceptance(_within_duty_still)
@@ -579,7 +587,7 @@ async def create_invites(
             result.skipped.append(InviteSkipped(email=email, reason="already_member"))
             continue
         if role is not Role.GUEST:
-            await _ensure_link_is_theirs(session, actor, email)
+            await _ensure_link_is_theirs(session, actor, email, group_ids)
         # The invite nobody accepted is made anew and keeps its id: rows may be assigned to it.
         # Who invites guests without being an admin never learns of another one.
         invite = await session.scalar(
@@ -796,7 +804,7 @@ async def regenerate_invite(
     await _ensure_can_put_in(session, actor, there)
     invite.group_ids = [str(group_id) for group_id in there]
     await _ensure_within_duty(session, actor, invite)
-    await _ensure_link_is_theirs(session, actor, invite.email)
+    await _ensure_link_is_theirs(session, actor, invite.email, _group_ids(invite))
     # The new link is theirs, and holds as long as they may give what it does. One of a guest is
     # for the conversations of who invited: theirs only once it stopped working.
     if invite.role is not Role.GUEST or not await still_grants(session, invite):

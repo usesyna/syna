@@ -15,7 +15,7 @@ from syna.workspaces.models import Duty, Group, Invite, WorkspaceMember
 
 from .agents_support import create_agent, setup
 from .conftest import PASSWORD, Actor, Api, World
-from .database_support import create_row
+from .database_support import add_property, create_database, create_row
 from .test_access import reach
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
 from .test_groups import change, groups_of, new_group, opens, person, preview, state, url
@@ -312,6 +312,32 @@ async def test_the_link_of_an_invitation_opens_no_rows_kept_from_them(
     again = await world.admin.client.post(f"{base}/{mine['id']}/regenerate")
     accepted = await client.post(f"/auth/invites/{again.json()['token']}/accept", json=joining)
     assert accepted.status_code == 200, accepted.text
+
+
+async def test_the_link_opens_no_rows_kept_where_only_a_group_reaches(
+    api: Api, world: World, keeper: Actor
+) -> None:
+    """An owner lets them add to a group that opens a project they do not reach."""
+    group = await change(world, await new_group(world, "Board"), projects=[opens(world.secret)])
+    group = await change(world, group, people_duty_adds=True)
+    made = (await invited(world, keeper, group_ids=[group["id"]])).json()
+    database = await create_database(world.owner, world.secret, "Reviews", level_rank=0)
+    owner = (await add_property(world.owner, database, "Owner", "person"))["id"]
+    row = await create_row(world.owner, database, "One", values={owner: [made["id"]]})
+    link = f"/auth/invites/{made['token']}"
+    # Rows the whole project reads are what the group opens.
+    assert (await api.client().get(link)).status_code == 200
+    limited = await world.owner.client.patch(
+        f"/databases/{database['id']}", json={"restricted_by": [owner]}
+    )
+    assert limited.is_success, limited.text
+    assert (await keeper.client.get(f"/database-rows/{row['id']}")).status_code == 404
+    accepted = await api.client().post(f"{link}/accept", json={"name": "New", "password": PASSWORD})
+    assert accepted.status_code == 404
+    renewed = await keeper.client.post(f"/workspaces/{world.acme}/invites/{made['id']}/regenerate")
+    assert refusal(renewed) == (403, "duty.needs_admin")
+    again = await invited(world, keeper, group_ids=[group["id"]])
+    assert refusal(again) == (403, "duty.needs_admin")
 
 
 async def test_rows_everybody_reads_stop_no_invitation(
