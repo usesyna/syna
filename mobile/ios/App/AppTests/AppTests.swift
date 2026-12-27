@@ -89,7 +89,10 @@ final class AppTests: XCTestCase {
         let server = try await signIn(stub)
         let session = servers.session(of: server)
         let refresh = Task { try await session.token(refused: "access-one") }
-        try await Task.sleep(for: .milliseconds(100))
+        // Under way for sure, however busy the computer is.
+        while !stub.requests.contains(where: { $0.path.hasSuffix("refresh") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         await session.signOut()
         _ = try? await refresh.value
         XCTAssertEqual(stub.requests.last?.json, ["refresh_token": "refresh-two"])

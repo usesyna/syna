@@ -40,7 +40,8 @@ final class Stub: @unchecked Sendable {
 
     init(_ answer: @escaping @Sendable (Request) -> Answer) async {
         self.answer = answer
-        listener.newConnectionHandler = { [unowned self] connection in
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return connection.cancel() }
             connection.start(queue: queue)
             read(connection, Data())
         }
