@@ -3139,6 +3139,115 @@
         "title": "Answer",
         "type": "string"
       },
+      "AppCodeCreate": {
+        "properties": {
+          "challenge": {
+            "description": "PKCE, S256: the challenge the app made.",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Challenge",
+            "type": "string"
+          },
+          "name": {
+            "description": "How the person will tell this device from the others.",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "ipados",
+              "macos",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "name",
+          "platform"
+        ],
+        "title": "AppCodeCreate",
+        "type": "object"
+      },
+      "AppCodeCreated": {
+        "properties": {
+          "code": {
+            "description": "To hand to the app within a minute. Good once.",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "AppCodeCreated",
+        "type": "object"
+      },
+      "AppCodeExchange": {
+        "properties": {
+          "code": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "verifier": {
+            "pattern": "^[A-Za-z0-9._~-]{43,128}$",
+            "title": "Verifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "verifier"
+        ],
+        "title": "AppCodeExchange",
+        "type": "object"
+      },
+      "AppRefresh": {
+        "properties": {
+          "refresh_token": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Refresh Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refresh_token"
+        ],
+        "title": "AppRefresh",
+        "type": "object"
+      },
+      "AppTokens": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds the access token lasts.",
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "refresh_token": {
+            "description": "Replaces the one before, which is no longer good.",
+            "title": "Refresh Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in"
+        ],
+        "title": "AppTokens",
+        "type": "object"
+      },
       "AskAnswerAction": {
         "description": "Turn a saved answer into a proposal, in one step and without a model.",
         "properties": {
@@ -26247,6 +26356,18 @@
       },
       "InstanceInfo": {
         "properties": {
+          "app_contract": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the Syna app must agree on with this server; null while the server does not accept the app. A server that does not say is older than the app.",
+            "title": "App Contract"
+          },
           "ask_agent_mode": {
             "description": "Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).",
             "title": "Ask Agent Mode",
@@ -26410,6 +26531,7 @@
           "can_create_workspace",
           "ask_agent_mode",
           "upload_max_mb",
+          "app_contract",
           "maps"
         ],
         "title": "InstanceInfo",
@@ -26425,6 +26547,11 @@
           "agents_enabled": {
             "default": true,
             "title": "Agents Enabled",
+            "type": "boolean"
+          },
+          "app_enabled": {
+            "default": true,
+            "title": "App Enabled",
             "type": "boolean"
           },
           "ask_agent_mode": {
@@ -26510,7 +26637,8 @@
           "page_layout",
           "linking",
           "linking_hosts",
-          "accept_links"
+          "accept_links",
+          "app_enabled"
         ],
         "title": "InstanceSettings",
         "type": "object"
@@ -26523,6 +26651,10 @@
           },
           "agents_enabled": {
             "title": "Agents Enabled",
+            "type": "boolean"
+          },
+          "app_enabled": {
+            "title": "App Enabled",
             "type": "boolean"
           },
           "ask_agent_mode": {
@@ -47435,6 +47567,38 @@
         "title": "ServerTrashEntry",
         "type": "object"
       },
+      "SessionApp": {
+        "description": "The device of a session of the Syna app.",
+        "properties": {
+          "last_seen_at": {
+            "description": "To within the quarter of an hour.",
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "ipados",
+              "macos",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "platform",
+          "last_seen_at"
+        ],
+        "title": "SessionApp",
+        "type": "object"
+      },
       "SessionMethod": {
         "enum": [
           "password",
@@ -47446,6 +47610,17 @@
       },
       "SessionOut": {
         "properties": {
+          "app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionApp"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for the Syna app: the device it is on."
+          },
           "created_at": {
             "description": "When the person signed in.",
             "format": "date-time",
@@ -47477,7 +47652,8 @@
           "created_at",
           "expires_at",
           "method",
-          "current"
+          "current",
+          "app"
         ],
         "title": "SessionOut",
         "type": "object"
@@ -52238,6 +52414,35 @@
           "match"
         ],
         "title": "SnippetPartOut",
+        "type": "object"
+      },
+      "SocketTicketCreate": {
+        "properties": {
+          "path": {
+            "description": "The path of the socket, under /api/v1.",
+            "pattern": "^/realtime(/(pages|whiteboards)/[0-9a-f-]{36})?$",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "SocketTicketCreate",
+        "type": "object"
+      },
+      "SocketTicketCreated": {
+        "properties": {
+          "ticket": {
+            "description": "Good once, for thirty seconds. Offer the subprotocols `syna` and `syna.ticket.<ticket>` when opening the socket.",
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "title": "SocketTicketCreated",
         "type": "object"
       },
       "SortOrder": {
@@ -61839,6 +62044,305 @@
         ]
       }
     },
+    "/api/v1/auth/app/codes": {
+      "post": {
+        "description": "Let the Syna app in, from a browser the caller is signed in on.\n\n403 ``app.disabled`` while the instance does not accept the app, and\n``app.browser_required`` when the app itself asks.",
+        "operationId": "create_app_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppCodeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppCodeCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create App Code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/app/refresh": {
+      "post": {
+        "description": "Public: new tokens for a device. 401 ``app.sign_in_again`` when it was signed out, or\nwhen the token was used before, which signs the device out.",
+        "operationId": "refresh_app_tokens",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppRefresh"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTokens"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "Refresh App Tokens",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/app/sign-out": {
+      "post": {
+        "description": "Public: sign out the device of this refresh token.",
+        "operationId": "sign_out_app",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppRefresh"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "Sign Out App",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/app/socket-tickets": {
+      "post": {
+        "description": "A ticket for one WebSocket: the app has no cookie to open it with.",
+        "operationId": "create_socket_ticket",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocketTicketCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocketTicketCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Socket Ticket",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/app/token": {
+      "post": {
+        "description": "Public: the app exchanges its code. One that is not good answers 401\n``app.sign_in_again``.",
+        "operationId": "exchange_app_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppCodeExchange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTokens"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "Exchange App Code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/invites/{token}": {
       "get": {
         "description": "Public: what an invite token gives access to.",
@@ -62237,8 +62741,36 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
         "summary": "Logout",
         "tags": [
           "auth"
@@ -63604,7 +64136,7 @@
         ]
       },
       "get": {
-        "description": "The browser sessions of the caller that have not expired, newest first.",
+        "description": "The browsers and the devices with the app the caller is signed in on, newest first.",
         "operationId": "list_sessions",
         "responses": {
           "200": {

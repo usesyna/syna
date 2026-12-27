@@ -567,6 +567,111 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/app/codes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create App Code
+     * @description Let the Syna app in, from a browser the caller is signed in on.
+     *
+     *     403 ``app.disabled`` while the instance does not accept the app, and
+     *     ``app.browser_required`` when the app itself asks.
+     */
+    post: operations['create_app_code']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/app/refresh': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Refresh App Tokens
+     * @description Public: new tokens for a device. 401 ``app.sign_in_again`` when it was signed out, or
+     *     when the token was used before, which signs the device out.
+     */
+    post: operations['refresh_app_tokens']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/app/sign-out': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Sign Out App
+     * @description Public: sign out the device of this refresh token.
+     */
+    post: operations['sign_out_app']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/app/socket-tickets': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create Socket Ticket
+     * @description A ticket for one WebSocket: the app has no cookie to open it with.
+     */
+    post: operations['create_socket_ticket']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/app/token': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Exchange App Code
+     * @description Public: the app exchanges its code. One that is not good answers 401
+     *     ``app.sign_in_again``.
+     */
+    post: operations['exchange_app_code']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/invites/{token}': {
     parameters: {
       query?: never
@@ -1045,7 +1150,7 @@ export interface paths {
     }
     /**
      * List Sessions
-     * @description The browser sessions of the caller that have not expired, newest first.
+     * @description The browsers and the devices with the app the caller is signed in on, newest first.
      */
     get: operations['list_sessions']
     put?: never
@@ -15323,6 +15428,59 @@ export interface components {
      * @enum {string}
      */
     Answer: 'keep' | 'remove' | 'gone' | 'trashed'
+    /** AppCodeCreate */
+    AppCodeCreate: {
+      /**
+       * Challenge
+       * @description PKCE, S256: the challenge the app made.
+       */
+      challenge: string
+      /**
+       * Name
+       * @description How the person will tell this device from the others.
+       */
+      name: string
+      /**
+       * Platform
+       * @enum {string}
+       */
+      platform: 'ios' | 'ipados' | 'macos' | 'android'
+    }
+    /** AppCodeCreated */
+    AppCodeCreated: {
+      /**
+       * Code
+       * @description To hand to the app within a minute. Good once.
+       */
+      code: string
+    }
+    /** AppCodeExchange */
+    AppCodeExchange: {
+      /** Code */
+      code: string
+      /** Verifier */
+      verifier: string
+    }
+    /** AppRefresh */
+    AppRefresh: {
+      /** Refresh Token */
+      refresh_token: string
+    }
+    /** AppTokens */
+    AppTokens: {
+      /** Access Token */
+      access_token: string
+      /**
+       * Expires In
+       * @description Seconds the access token lasts.
+       */
+      expires_in: number
+      /**
+       * Refresh Token
+       * @description Replaces the one before, which is no longer good.
+       */
+      refresh_token: string
+    }
     /**
      * AskAnswerAction
      * @description Turn a saved answer into a proposal, in one step and without a model.
@@ -24817,6 +24975,11 @@ export interface components {
     /** InstanceInfo */
     InstanceInfo: {
       /**
+       * App Contract
+       * @description What the Syna app must agree on with this server; null while the server does not accept the app. A server that does not say is older than the app.
+       */
+      app_contract: number | null
+      /**
        * Ask Agent Mode
        * @description Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).
        */
@@ -24897,6 +25060,11 @@ export interface components {
        */
       agents_enabled: boolean
       /**
+       * App Enabled
+       * @default true
+       */
+      app_enabled: boolean
+      /**
        * Ask Agent Mode
        * @default true
        */
@@ -24948,6 +25116,8 @@ export interface components {
       accept_links?: boolean
       /** Agents Enabled */
       agents_enabled?: boolean
+      /** App Enabled */
+      app_enabled?: boolean
       /** Ask Agent Mode */
       ask_agent_mode?: boolean
       /**
@@ -34006,12 +34176,33 @@ export interface components {
       workspace_id: string
     }
     /**
+     * SessionApp
+     * @description The device of a session of the Syna app.
+     */
+    SessionApp: {
+      /**
+       * Last Seen At
+       * Format: date-time
+       * @description To within the quarter of an hour.
+       */
+      last_seen_at: string
+      /** Name */
+      name: string
+      /**
+       * Platform
+       * @enum {string}
+       */
+      platform: 'ios' | 'ipados' | 'macos' | 'android'
+    }
+    /**
      * SessionMethod
      * @enum {string}
      */
     SessionMethod: 'password' | 'oidc' | 'passkey'
     /** SessionOut */
     SessionOut: {
+      /** @description Only for the Syna app: the device it is on. */
+      app: components['schemas']['SessionApp'] | null
       /**
        * Created At
        * Format: date-time
@@ -35917,6 +36108,22 @@ export interface components {
       match: boolean
       /** Text */
       text: string
+    }
+    /** SocketTicketCreate */
+    SocketTicketCreate: {
+      /**
+       * Path
+       * @description The path of the socket, under /api/v1.
+       */
+      path: string
+    }
+    /** SocketTicketCreated */
+    SocketTicketCreated: {
+      /**
+       * Ticket
+       * @description Good once, for thirty seconds. Offer the subprotocols `syna` and `syna.ticket.<ticket>` when opening the socket.
+       */
+      ticket: string
     }
     /**
      * SortOrder
@@ -40916,6 +41123,241 @@ export interface operations {
       }
     }
   }
+  create_app_code: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppCodeCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AppCodeCreated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  refresh_app_tokens: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppRefresh']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AppTokens']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  sign_out_app: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppRefresh']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_socket_ticket: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SocketTicketCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SocketTicketCreated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  exchange_app_code: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppCodeExchange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AppTokens']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   inspect_invite: {
     parameters: {
       query?: never
@@ -41242,6 +41684,24 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
       }
     }
   }
