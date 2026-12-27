@@ -40,6 +40,8 @@ async def look_again() -> None:
         try:
             async with SessionLocal() as session:
                 if not await asking.close(session, request_id):
+                    # Nobody waits for the request while people are told.
+                    await session.commit()
                     request = await session.get(AccessRequest, request_id)
                     if request is not None and request.status is RequestStatus.OPEN:
                         await asking.tell(session, request)

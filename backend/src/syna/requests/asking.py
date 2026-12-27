@@ -266,12 +266,16 @@ async def next_to_look_at(session: AsyncSession, limit: int) -> list[uuid.UUID]:
 
 
 async def forget_old(session: AsyncSession) -> None:
-    await session.execute(
-        delete(AccessRequest).where(
+    # Those of somebody who is being removed go with them.
+    old = (
+        select(AccessRequest.id)
+        .where(
             AccessRequest.status != RequestStatus.OPEN,
             AccessRequest.decided_at < func.now() - KEPT,
         )
+        .with_for_update(skip_locked=True)
     )
+    await session.execute(delete(AccessRequest).where(AccessRequest.id.in_(old)))
 
 
 async def _on_access(session: AsyncSession, event: events.Event) -> None:
