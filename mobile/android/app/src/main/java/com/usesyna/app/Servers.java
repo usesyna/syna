@@ -42,6 +42,8 @@ final class Servers {
             all.clear();
         }
         active = find(saved.getString("active", null));
+        // What a removal that was stopped left behind.
+        Waiting.keepOnly(all);
     }
 
     static synchronized List<Server> all() {

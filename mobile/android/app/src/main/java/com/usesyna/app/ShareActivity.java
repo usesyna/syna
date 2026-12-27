@@ -1,6 +1,7 @@
 package com.usesyna.app;
 
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -18,10 +19,14 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -36,23 +41,61 @@ import org.json.JSONObject;
  */
 public class ShareActivity extends AppCompatActivity {
 
-    private static final int FILES = 10;
+    /** The one try at a time to keep what was shared, whatever happens to the screen. */
+    public static final class Keeping extends ViewModel {
 
-    /** The same for every try, also after the screen turned: it is kept once. */
-    private String id;
+        /** Null before a try and after one that failed, with its problem. */
+        enum Step { SAVING, SAVED }
+
+        /** The same for every try: it is kept once. */
+        String id;
+        String problem;
+        final MutableLiveData<Step> step = new MutableLiveData<>();
+
+        void start(Context context, JSONObject said, List<Waiting.Source> files, Server server) {
+            if (step.getValue() != null) return;
+            problem = null;
+            step.setValue(Step.SAVING);
+            ServersPlugin.WORK.execute(() -> {
+                try {
+                    Waiting.add(id, said, files, server.id);
+                    step.postValue(Step.SAVED);
+                    return;
+                } catch (Waiting.TooLarge one) {
+                    problem = context.getString(R.string.share_too_large, one.name, Waiting.maxBytes(server.id) >> 20);
+                } catch (Waiting.TooMuch many) {
+                    problem = context.getString(R.string.share_too_much, Waiting.totalMax(server.id) >> 20);
+                } catch (Waiting.Gone gone) {
+                    problem = context.getString(R.string.share_gone, Uri.parse(server.url).getAuthority());
+                } catch (Exception failed) {
+                    problem = context.getString(R.string.share_failed);
+                }
+                step.postValue(null);
+            });
+        }
+    }
+
+    Keeping keeping;
     private final JSONObject said = new JSONObject();
-    private final List<Waiting.Source> files = new ArrayList<>();
+    final List<Waiting.Source> files = new ArrayList<>();
     private List<Server> servers;
     private Server chosen;
-    private String large;
-    private boolean saving;
+    /** What was shared and is not here: said before it is saved without it. */
+    private String missing;
+    /** Too late to go back while it is being saved: it would be kept all the same. */
+    private final OnBackPressedCallback stay = new OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {}
+    };
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         EdgeToEdge.enable(this);
         Servers.start(getApplicationContext());
-        id = state == null ? UUID.randomUUID().toString() : state.getString("id");
+        keeping = new ViewModelProvider(this).get(Keeping.class);
+        if (keeping.id == null) keeping.id = state == null ? UUID.randomUUID().toString() : state.getString("id");
+        getOnBackPressedDispatcher().addCallback(this, stay);
         setContentView(R.layout.share);
         View page = findViewById(R.id.page);
         ViewCompat.setOnApplyWindowInsetsListener(page, (view, insets) -> {
@@ -61,7 +104,9 @@ public class ShareActivity extends AppCompatActivity {
             view.setPadding(room.left, room.top, room.right, room.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
-        findViewById(R.id.cancel).setOnClickListener((view) -> finish());
+        findViewById(R.id.cancel).setOnClickListener((view) -> {
+            if (!stay.isEnabled()) finish();
+        });
         try {
             read(getIntent());
         } catch (JSONException impossible) {
@@ -80,12 +125,14 @@ public class ShareActivity extends AppCompatActivity {
         show();
         choose(state);
         findViewById(R.id.save).setOnClickListener((view) -> save());
+        keeping.step.observe(this, this::show);
+        tell(missing);
     }
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putString("id", id);
+        state.putString("id", keeping.id);
         if (chosen != null) state.putString("server", chosen.id);
     }
 
@@ -101,7 +148,11 @@ public class ShareActivity extends AppCompatActivity {
             if (one != null) streams.add(one);
         }
         for (Uri uri : streams) {
-            if (files.size() < FILES && lent(uri)) files.add(new Lent(uri));
+            if (files.size() < Waiting.MOST && lent(uri)) files.add(new Lent(getApplicationContext().getContentResolver(), uri));
+        }
+        if (files.size() < streams.size()) {
+            int why = files.size() == Waiting.MOST ? R.string.share_too_many : R.string.share_missing;
+            missing = getString(why, files.size(), streams.size());
         }
         CharSequence extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         String text = extra == null ? "" : extra.toString().trim();
@@ -124,22 +175,25 @@ public class ShareActivity extends AppCompatActivity {
             && !owner.endsWith(getPackageName() + ".fileprovider");
     }
 
-    private final class Lent implements Waiting.Source {
+    private static final class Lent implements Waiting.Source {
 
+        /** Of the app, not of this screen, which may be gone while the file is read. */
+        private final ContentResolver resolver;
         private final Uri uri;
         private final String name;
         private final String type;
 
-        Lent(Uri uri) {
+        Lent(ContentResolver resolver, Uri uri) {
+            this.resolver = resolver;
             this.uri = uri;
-            String known = getContentResolver().getType(uri);
+            String known = resolver.getType(uri);
             type = known == null || known.contains("*") ? "application/octet-stream" : known;
             name = named();
         }
 
         private String named() {
             String name = null;
-            try (Cursor row = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            try (Cursor row = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
                 if (row != null && row.moveToFirst()) name = row.getString(0);
             } catch (RuntimeException unwilling) {
                 // An app that does not say how its file is called.
@@ -162,7 +216,7 @@ public class ShareActivity extends AppCompatActivity {
         @Override
         public InputStream open() throws IOException {
             try {
-                return getContentResolver().openInputStream(uri);
+                return resolver.openInputStream(uri);
             } catch (SecurityException over) {
                 throw new IOException(over);
             }
@@ -250,41 +304,38 @@ public class ShareActivity extends AppCompatActivity {
     private void tell(String text) {
         TextView problem = findViewById(R.id.problem);
         problem.setText(text);
-        problem.setVisibility(View.VISIBLE);
+        problem.setVisibility(text == null ? View.GONE : View.VISIBLE);
     }
 
     // --- Keeping it
 
     private void save() {
-        if (saving) return;
-        saving = true;
-        TextView button = findViewById(R.id.save);
-        button.setEnabled(false);
-        String note = ((EditText) findViewById(R.id.note)).getText().toString().trim();
-        Server server = chosen;
-        ServersPlugin.WORK.execute(() -> {
-            int wrong = 0;
-            try {
-                if (!note.isEmpty()) said.put("note", cut(note, 4000));
-                Waiting.add(id, said, files, server.id);
-            } catch (Waiting.TooLarge one) {
-                large = one.name;
-                wrong = R.string.share_too_large;
-            } catch (Exception failed) {
-                wrong = R.string.share_failed;
-            }
-            int problem = wrong;
-            runOnUiThread(() -> {
-                saving = false;
-                if (problem == 0) {
-                    button.setText(R.string.share_saved);
-                    new Handler(Looper.getMainLooper()).postDelayed(this::finish, 900);
-                    return;
-                }
-                button.setEnabled(true);
-                boolean size = problem == R.string.share_too_large;
-                tell(size ? getString(problem, large, Waiting.maxBytes(server.id) >> 20) : getString(problem));
-            });
-        });
+        // Another object for every try: a note taken out again must not come back.
+        JSONObject item;
+        try {
+            item = new JSONObject(said.toString());
+            String note = ((EditText) findViewById(R.id.note)).getText().toString().trim();
+            if (!note.isEmpty()) item.put("note", cut(note, 4000));
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        keeping.start(getApplicationContext(), item, files, chosen);
+    }
+
+    private void show(Keeping.Step step) {
+        boolean free = step == null;
+        stay.setEnabled(!free);
+        for (int part : new int[] { R.id.cancel, R.id.save, R.id.note }) {
+            findViewById(part).setEnabled(free);
+            findViewById(part).setAlpha(free || part == R.id.save ? 1 : 0.4f);
+        }
+        RadioGroup group = findViewById(R.id.servers);
+        for (int i = 0; i < group.getChildCount(); i++) group.getChildAt(i).setEnabled(free);
+        if (step == Keeping.Step.SAVED) {
+            ((TextView) findViewById(R.id.save)).setText(R.string.share_saved);
+            new Handler(Looper.getMainLooper()).postDelayed(this::finish, 900);
+        } else if (keeping.problem != null) {
+            tell(keeping.problem);
+        }
     }
 }

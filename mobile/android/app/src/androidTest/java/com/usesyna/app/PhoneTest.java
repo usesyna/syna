@@ -15,6 +15,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.TextView;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -128,14 +129,150 @@ public class PhoneTest {
     }
 
     @Test
-    public void aFileTooLargeLeavesNothingBehind() throws Exception {
-        String server = UUID.randomUUID().toString();
-        Waiting.setMaxBytes(server, 100);
-        String id = UUID.randomUUID().toString();
-        List<Waiting.Source> files = List.of(source("film.mov", new byte[101]));
-        assertThrows(Waiting.TooLarge.class, () -> Waiting.add(id, new JSONObject(), files, server));
-        assertEquals(0, new File(context.getFilesDir(), "waiting/" + server).list().length);
-        Waiting.removeServer(server);
+    public void filesTooLargeLeaveNothingBehind() throws Exception {
+        try (Stub stub = new Stub(PhoneTest::nothing)) {
+            Server server = signIn(stub, "anna");
+            Waiting.setMaxBytes(server.id, 60 << 20);
+            byte[] data = new byte[(60 << 20) + 1];
+            String id = UUID.randomUUID().toString();
+            List<Waiting.Source> one = List.of(source("film.mov", data));
+            assertThrows(Waiting.TooLarge.class, () -> Waiting.add(id, new JSONObject(), one, server.id));
+            Waiting.Source half = source("half.mov", Arrays.copyOf(data, 51 << 20));
+            assertThrows(Waiting.TooMuch.class, () -> Waiting.add(id, new JSONObject(), List.of(half, half), server.id));
+            assertEquals(0, new File(context.getFilesDir(), "waiting/" + server.id).list().length);
+        }
+    }
+
+    @Test
+    public void nothingIsKeptForAServerTakenOutMeanwhile() throws Exception {
+        try (Stub stub = new Stub(PhoneTest::nothing)) {
+            Server server = signIn(stub, "anna");
+            Waiting.Source last = source("van.jpg", new byte[9]);
+            // It goes while its file is being read.
+            Waiting.Source file = new Waiting.Source() {
+                @Override
+                public String name() {
+                    return last.name();
+                }
+
+                @Override
+                public String type() {
+                    return last.type();
+                }
+
+                @Override
+                public InputStream open() throws java.io.IOException {
+                    Servers.remove(server.id);
+                    return last.open();
+                }
+            };
+            String id = UUID.randomUUID().toString();
+            assertThrows(Waiting.Gone.class, () -> Waiting.add(id, new JSONObject(), List.of(file), server.id));
+            assertThrows(Waiting.Gone.class, () -> Waiting.add(id, new JSONObject(), List.of(), server.id));
+            File left = new File(context.getFilesDir(), "waiting/" + server.id);
+            assertFalse(left.exists());
+            // What a removal that was stopped left behind goes at the next start.
+            assertTrue(left.mkdirs());
+            Waiting.keepOnly(Servers.all());
+            assertFalse(left.exists());
+        }
+    }
+
+    /** Files that can be read only once {@link #let} says so. */
+    private static final class Slow implements Waiting.Source {
+
+        final java.util.concurrent.CountDownLatch let = new java.util.concurrent.CountDownLatch(1);
+        final AtomicInteger opened = new AtomicInteger();
+        boolean fails;
+
+        @Override
+        public String name() {
+            return "van.jpg";
+        }
+
+        @Override
+        public String type() {
+            return "image/jpeg";
+        }
+
+        @Override
+        public InputStream open() throws java.io.IOException {
+            opened.incrementAndGet();
+            try {
+                let.await();
+            } catch (InterruptedException stopped) {
+                throw new java.io.IOException(stopped);
+            }
+            if (fails) throw new java.io.IOException("Not now");
+            return new ByteArrayInputStream(new byte[9]);
+        }
+    }
+
+    private static void waitFor(ActivityScenario<ShareActivity> sheet, ShareActivity.Keeping.Step step) throws Exception {
+        AtomicReference<ShareActivity.Keeping.Step> now = new AtomicReference<>();
+        for (int i = 0; i < 50; i++) {
+            sheet.onActivity((activity) -> now.set(activity.keeping.step.getValue()));
+            if (now.get() == step) return;
+            Thread.sleep(50);
+        }
+        assertEquals(step, now.get());
+    }
+
+    @Test
+    public void turningThePhoneSavesOnceAndNobodyLeavesHalfway() throws Exception {
+        try (Stub stub = new Stub(PhoneTest::nothing)) {
+            Server server = signIn(stub, "anna");
+            Intent share = new Intent(context, ShareActivity.class).setAction(Intent.ACTION_SEND).setType("text/plain");
+            share.putExtra(Intent.EXTRA_TEXT, "Words");
+            ActivityScenario<ShareActivity> sheet = ActivityScenario.launch(share);
+            scenario = sheet;
+            Slow slow = new Slow();
+            sheet.onActivity((activity) -> {
+                activity.files.add(slow);
+                activity.findViewById(R.id.save).performClick();
+            });
+            sheet.recreate();
+            sheet.onActivity((activity) -> {
+                activity.findViewById(R.id.save).performClick();
+                activity.findViewById(R.id.cancel).callOnClick();
+                assertFalse(activity.findViewById(R.id.save).isEnabled());
+                assertFalse(activity.findViewById(R.id.cancel).isEnabled());
+                activity.getOnBackPressedDispatcher().onBackPressed();
+                assertFalse(activity.isFinishing());
+            });
+            slow.let.countDown();
+            waitFor(sheet, ShareActivity.Keeping.Step.SAVED);
+            assertEquals(1, slow.opened.get());
+            assertEquals(1, Waiting.items(server.id).size());
+        }
+    }
+
+    @Test
+    public void aNoteTakenOutAfterAFailureDoesNotComeBack() throws Exception {
+        try (Stub stub = new Stub(PhoneTest::nothing)) {
+            Server server = signIn(stub, "anna");
+            Intent share = new Intent(context, ShareActivity.class).setAction(Intent.ACTION_SEND).setType("text/plain");
+            share.putExtra(Intent.EXTRA_TEXT, "Words");
+            ActivityScenario<ShareActivity> sheet = ActivityScenario.launch(share);
+            scenario = sheet;
+            Slow slow = new Slow();
+            slow.fails = true;
+            slow.let.countDown();
+            sheet.onActivity((activity) -> {
+                activity.files.add(slow);
+                ((EditText) activity.findViewById(R.id.note)).setText("A secret");
+                activity.findViewById(R.id.save).performClick();
+            });
+            waitFor(sheet, null);
+            sheet.onActivity((activity) -> {
+                assertEquals(View.VISIBLE, activity.findViewById(R.id.problem).getVisibility());
+                activity.files.clear();
+                ((EditText) activity.findViewById(R.id.note)).setText("");
+                activity.findViewById(R.id.save).performClick();
+            });
+            waitFor(sheet, ShareActivity.Keeping.Step.SAVED);
+            assertFalse(Waiting.items(server.id).get(0).has("note"));
+        }
     }
 
     @Test
@@ -149,6 +286,10 @@ public class PhoneTest {
             ActivityScenario<ShareActivity> sheet = ActivityScenario.launch(share);
             scenario = sheet;
             sheet.onActivity((activity) -> {
+                // It is said before anything is saved without it.
+                TextView problem = activity.findViewById(R.id.problem);
+                assertEquals(context.getString(R.string.share_missing, 0, 1), problem.getText().toString());
+                assertEquals(View.VISIBLE, problem.getVisibility());
                 ((EditText) activity.findViewById(R.id.note)).setText("Read it");
                 activity.findViewById(R.id.save).performClick();
             });
@@ -200,6 +341,30 @@ public class PhoneTest {
             own.set(true);
             app.onActivity((activity) -> activity.findViewById(R.id.unlock).performClick());
             app.onActivity((activity) -> assertFalse(covered(activity)));
+        }
+    }
+
+    @Test
+    public void leavingWhileAskedIsNoted() throws Exception {
+        AtomicLong now = new AtomicLong(1000);
+        AtomicReference<java.util.function.Consumer<Boolean>> question = new AtomicReference<>();
+        Lock.clock = now::get;
+        Lock.asker = (activity, reason, answer) -> answer.accept(true);
+        try (Stub stub = new Stub(PhoneTest::nothing)) {
+            signIn(stub, "anna");
+            ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class);
+            scenario = app;
+            app.onActivity((activity) -> Lock.set(activity, 60, (done) -> assertTrue(done)));
+            Lock.asker = (activity, reason, answer) -> question.set(answer);
+            for (boolean own : new boolean[] { true, false }) {
+                app.onActivity((activity) -> Lock.set(activity, 60, (done) -> activity.cover()));
+                leaveFor(app, now, 60);
+                app.onActivity((activity) -> {
+                    assertTrue(covered(activity));
+                    question.get().accept(own);
+                    assertEquals(!own, covered(activity));
+                });
+            }
         }
     }
 

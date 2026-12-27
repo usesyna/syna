@@ -51,7 +51,15 @@ final class Waiting {
         }
     }
 
+    static final class TooMuch extends IOException {}
+
+    /** The server was taken out of the app in the meantime. */
+    static final class Gone extends IOException {}
+
     static final int PIECE = 1 << 20;
+    /** The files of one capture: CAPTURE_FILES and CAPTURE_TOTAL_MB of the server. */
+    static final int MOST = 10;
+    private static final int TOTAL_MAX = 100 << 20;
     private static final int NONCE = 12;
     private static final int SEAL = 16;
     private static final int USUAL_MAX = 25 << 20;
@@ -78,6 +86,20 @@ final class Waiting {
         limits.edit().putInt(server, bytes).apply();
     }
 
+    static int totalMax(String server) {
+        return Math.max(TOTAL_MAX, maxBytes(server));
+    }
+
+    /** Everything that waits for a server that is no longer here goes. */
+    static void keepOnly(List<Server> servers) {
+        File[] places = folder.listFiles();
+        if (places == null) return;
+        for (File place : places) {
+            if (servers.stream().noneMatch((server) -> server.id.equals(place.getName()))) delete(place);
+        }
+    }
+
+    /** Called holding the lock of {@link Servers}, as {@link #publish}. */
     static void removeServer(String server) {
         delete(new File(folder, server));
         limits.edit().remove(server).apply();
@@ -94,9 +116,12 @@ final class Waiting {
         if (!started.mkdirs()) throw new IOException("No room");
         try {
             JSONArray list = new JSONArray();
+            long total = 0;
             for (int i = 0; i < files.size(); i++) {
                 Source file = files.get(i);
                 long size = seal(file, new File(started, String.valueOf(i)), key, id, i, maxBytes(server));
+                total += size;
+                if (total > totalMax(server)) throw new TooMuch();
                 list.put(new JSONObject().put("name", file.name()).put("type", file.type()).put("size", size));
             }
             JSONObject item = new JSONObject(said.toString()).put("files", list).put("at", System.currentTimeMillis());
@@ -104,10 +129,22 @@ final class Waiting {
                 byte[] text = item.toString().getBytes(StandardCharsets.UTF_8);
                 out.write(seal(key, text, text.length, id, -1, 0));
             }
-            if (!started.renameTo(home(server, id))) throw new IOException("Not kept");
+            publish(started, server, id);
         } catch (Exception failed) {
             delete(started);
-            throw failed;
+            synchronized (Servers.class) {
+                if (Servers.find(server) != null) throw failed;
+                delete(new File(folder, server));
+                throw new Gone();
+            }
+        }
+    }
+
+    /** The server is there until the end, or nothing of this stays. */
+    private static void publish(File started, String server, String id) throws IOException {
+        synchronized (Servers.class) {
+            if (Servers.find(server) == null) throw new Gone();
+            if (!started.renameTo(home(server, id))) throw new IOException("Not kept");
         }
     }
 
