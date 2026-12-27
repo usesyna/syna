@@ -1,17 +1,12 @@
 import type { FeatureRoutes } from '@/app/featureRoutes'
-import { RequireSignIn } from '@/app/guards'
 
 export default {
   public: [
     {
-      // Opened by the app in the browser: only for a signed-in person, and sign-in comes back here.
-      element: <RequireSignIn />,
-      children: [
-        {
-          path: '/app/authorize',
-          lazy: async () => ({ Component: (await import('./AuthorizePage')).AuthorizePage }),
-        },
-      ],
+      // Opened by the app in the browser. It asks for a signed-in person by itself: what it
+      // says once the app is in must stay when this browser is signed out.
+      path: '/app/authorize',
+      lazy: async () => ({ Component: (await import('./AuthorizePage')).AuthorizePage }),
     },
   ],
 } satisfies FeatureRoutes

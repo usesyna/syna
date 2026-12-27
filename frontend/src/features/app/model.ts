@@ -51,3 +51,15 @@ export function appCallback(state: string, code?: string): string {
   const query = new URLSearchParams(code ? { code, state } : { state })
   return `syna://signed-in?${query}`
 }
+
+const SIGNING_IN = 'syna.app.signing-in'
+
+/** Remembers that whoever signs in now does it to let this app in, and had not before. */
+export function signsInForApp(request: AppRequest): void {
+  sessionStorage.setItem(SIGNING_IN, request.state)
+}
+
+/** Whether this browser was signed in to only for this: the server then signs it out. */
+export function signedInForApp(request: AppRequest): boolean {
+  return sessionStorage.getItem(SIGNING_IN) === request.state
+}
