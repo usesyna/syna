@@ -23,6 +23,7 @@ import { Choices, Help, SaveField } from '../../lines/controls'
 import { OwnLine } from '../../lines/Line'
 import { touch } from '../pieces'
 import { ProjectChecks } from './ProjectChecks'
+import { useAgentProjects } from './projects'
 
 export interface SetupProps {
   agent: AgentDetail
@@ -166,7 +167,7 @@ export function InstructionsLine({ agent, setup }: SetupProps) {
 export function ReadsLine({ agent, setup }: SetupProps) {
   const { t, i18n } = useTranslation('workspaceAgents')
   const { save, saving } = useSaveAgent('agent.reads', agent)
-  const projects = useProjects(useCurrentWorkspace().id).data ?? []
+  const projects = useAgentProjects()
   return (
     <OwnLine
       id="agent.reads"

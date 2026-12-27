@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { useLevels, useProjects } from '@/api/hooks'
+import { useLevels } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { LevelSelect } from '@/components/LevelSelect'
 import { Button } from '@/components/ui/Button'
@@ -26,6 +26,7 @@ import { settingsPaths } from '@/lib/paths'
 import { Help } from '../../lines/controls'
 import { touch } from '../pieces'
 import { ProjectChecks } from './ProjectChecks'
+import { useAgentProjects } from './projects'
 
 /** A new agent: its name, what it does and what it reads. The rest is decided on its page. */
 export function NewAgentDialog({
@@ -39,7 +40,7 @@ export function NewAgentDialog({
   const { t: tSettings } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
-  const projects = useProjects(workspace.id).data ?? []
+  const projects = useAgentProjects()
   const levels = useLevels(workspace.id).data
   const { create } = useAgentActions(workspace.id)
   const language = useTextLanguage()

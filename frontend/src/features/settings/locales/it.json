@@ -582,6 +582,7 @@
       "publicName": "Nome dello spazio sulle pagine",
       "stale": "Quando una pagina è vecchia",
       "agents": "Agenti",
+      "agentsLimit": "Limite mensile per gli agenti di ogni persona",
       "slack": "Storia di Slack",
       "retention": "Per quanto si tengono i messaggi",
       "legalHold": "Conservazione legale",

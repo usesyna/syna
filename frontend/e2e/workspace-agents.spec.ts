@@ -206,6 +206,56 @@ test('people ask it in a channel and see that an agent answers', async ({ browse
   await context.close()
 })
 
+test('somebody who is not an admin has agents of their own, which an admin stops', async ({
+  browser,
+}) => {
+  const members = await json<{ user_id: string; email: string }[]>(
+    page.request.get(`/api/v1/workspaces/${workspace.id}/members`),
+  )
+  const who = members.find((person) => person.email === kate.email)!
+  await json(
+    page.request.patch(`/api/v1/workspaces/${workspace.id}/members/${who.user_id}`, {
+      data: { role: 'editor' },
+    }),
+  )
+  await json(
+    page.request.patch(`/api/v1/workspaces/${workspace.id}/settings`, {
+      data: { create_agents: 'editors' },
+    }),
+  )
+  const context = await signedIn(browser, kate)
+  const kates = await context.newPage()
+  await kates.goto(AGENTS)
+  await expect(kates.getByText(/your agents have spent \$0\.00 of the \$5\.00/)).toBeVisible()
+  await shot('c-list-member', kates)
+  await kates.getByRole('button', { name: 'Use Late tasks' }).click()
+  await kates.getByRole('dialog').getByRole('button', { name: 'Create' }).click()
+  await expect(kates.getByRole('heading', { level: 1, name: /Late tasks/ })).toBeVisible()
+  await kates.getByRole('switch', { name: 'Off' }).click()
+  await expect(kates.getByRole('switch', { name: 'On' })).toBeChecked()
+
+  await page.goto(AGENTS)
+  await page.getByRole('button', { name: /^Monthly limit for each/ }).click()
+  await expect(page.getByText(/share this amount/)).toBeVisible()
+  await page.waitForTimeout(300)
+  await shot('c-list-admin')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('c-list-admin-phone-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('link', { name: /Late tasks/ }).click()
+  await page.getByRole('switch', { name: 'On' }).click()
+  await expect(page.getByText(/Stopped by somebody who looks after agents/)).toBeVisible()
+
+  await kates.reload()
+  await expect(kates.getByText(/Stopped by somebody who looks after agents/)).toBeVisible()
+  await kates.getByRole('switch', { name: 'Off' }).click()
+  await expect(kates.getByText(/Ask an admin to turn it on again/).first()).toBeVisible()
+  await shot('c-stopped-member', kates)
+  await context.close()
+})
+
 test('the switch of the server stops every agent', async () => {
   await page.goto('/settings/server/agents')
   await page.getByRole('switch', { name: 'Agents of the workspaces' }).click()

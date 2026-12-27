@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { priceHint } from '@/features/workspaceAgents/setup'
-import { showPage } from './testPage'
+import { showPage, workspace } from './testPage'
 import WorkspaceAgentsPage from './WorkspaceAgentsPage'
 
 const agent = {
@@ -168,6 +168,41 @@ describe('the agents of a workspace', () => {
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Atlas' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Crea' }))
     await waitFor(() => expect(sent[0]?.body).toMatchObject({ language: 'it' }))
+  })
+
+  it('tells who is not an admin what their agents spent, and offers where they write', async () => {
+    Object.assign(workspace, { role: 'editor' })
+    try {
+      show(LIST, {
+        'GET workspaces/w1/agents': {
+          agents: [agent],
+          can_manage: true,
+          unavailable: null,
+          yours: { monthly_budget_usd: '5', spent_this_month_usd: '1.2' },
+        },
+        'GET workspaces/w1/projects': [projects[0], { ...projects[1], role: 'viewer' }],
+      })
+      expect(await screen.findByText(/spent \$1\.20 of the \$5\.00/)).toBeVisible()
+      expect(screen.queryByText(/Monthly limit for each/)).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'New agent' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).queryByRole('checkbox', { name: 'Launch' })).toBeNull()
+      expect(within(dialog).getByRole('checkbox', { name: 'Atlas' })).toBeVisible()
+    } finally {
+      Object.assign(workspace, { role: 'owner' })
+    }
+  })
+
+  it('lets an admin change the limit of each person', async () => {
+    const { sent } = show(LIST, {
+      'GET workspaces/w1/settings': { agents_monthly_usd: 5 },
+      'PATCH workspaces/w1/settings': { agents_monthly_usd: 12 },
+    })
+    await userEvent.click(await screen.findByRole('button', { name: /^Monthly limit for each/ }))
+    const field = await screen.findByRole('textbox')
+    await userEvent.clear(field)
+    await userEvent.type(field, '12{Enter}')
+    await waitFor(() => expect(sent[0]?.body).toEqual({ agents_monthly_usd: 12 }))
   })
 
   it('says why there is nothing to create without a model', async () => {

@@ -9,17 +9,19 @@ import { AuthorAvatar } from '@/features/conversations/message/author'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useAgents, useAgentTemplates } from '@/features/workspaceAgents/api'
 import type { Agent, AgentTemplate } from '@/features/workspaceAgents/api'
+import { formatCost } from '@/lib/format'
 import { settingsPaths } from '@/lib/paths'
 import { WhoMay } from '../../WhoMay'
 import { LineList, OutsideSearch, Section } from '../../lines/Line'
 import { SettingsPage } from '../../lines/SettingsPage'
 import { Item, Items, LineFailed, touch } from '../pieces'
+import { LimitLine } from './LimitLine'
 import { NewAgentDialog } from './NewAgentDialog'
 import { useAgentState } from './words'
 
-/** The agents of the workspace, and the ready examples an admin may start from. */
+/** The agents of the workspace, and the ready examples to start from. */
 export function AgentsList() {
-  const { t } = useTranslation('workspaceAgents')
+  const { t, i18n } = useTranslation('workspaceAgents')
   const workspace = useCurrentWorkspace()
   const agents = useAgents(workspace.id)
   const [making, setMaking] = useState<AgentTemplate | 'blank' | null>(null)
@@ -51,6 +53,16 @@ export function AgentsList() {
           className="mb-5 max-w-(--measure) text-sm text-fg-muted"
         />
       </OutsideSearch>
+      {list?.yours ? (
+        <OutsideSearch>
+          <p className="mb-5 max-w-(--measure) text-sm text-fg-muted">
+            {t('limit.yours', {
+              spent: formatCost(Number(list.yours.spent_this_month_usd), i18n.language),
+              budget: formatCost(Number(list.yours.monthly_budget_usd), i18n.language),
+            })}
+          </p>
+        </OutsideSearch>
+      ) : null}
       {agents.isError ? (
         <LineFailed id="ws.agents" query={agents} />
       ) : !list ? (
@@ -72,6 +84,9 @@ export function AgentsList() {
           </Section>
         </LineList>
       )}
+      <Section>
+        <LimitLine />
+      </Section>
       {templates.data?.length ? (
         <OutsideSearch>
           <Section title={t('list.examples')}>

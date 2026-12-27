@@ -39,6 +39,7 @@
     "worked": "On, worked {{when}}"
   },
   "pause": {
+    "stopped": "Stopped by somebody who looks after agents. An admin can turn it on again.",
     "admin_lost": "Paused: the person it worked for can no longer have agents in this workspace. Turn it on again to make it work with your access.",
     "access_lost": "Paused: it can no longer reach what it was given. Check what it reads, then turn it on again.",
     "failures": "Paused after several runs that failed. See why below, then turn it on again."
@@ -114,7 +115,7 @@
     "name": "Works for",
     "you": "You",
     "nobody": "Nobody: save it to make it work for you",
-    "why": "It never reaches more than this person does. Who saves it or turns it on takes their place."
+    "why": "It never reaches more than this person does. Who saves changes takes their place; turning it on does not, unless this person can no longer have agents."
   },
   "schedule": {
     "name": "On a schedule",
@@ -174,6 +175,13 @@
     "no_tools": "It cannot use tools, which agents need.",
     "help": "It does the work and the final check with this model alone. If the model goes missing, the agent stops and says so."
   },
+  "limit": {
+    "value": "{{amount}} for each person",
+    "none": "Nothing: only the agents of admins work",
+    "help": "All the agents of a person who is not an admin share this amount. At the limit they stop until next month. The agents of admins only have a budget each.",
+    "invalid": "A whole number up to 1,000.",
+    "yours": "This month your agents have spent {{spent}} of the {{budget}} you can use."
+  },
   "budget": {
     "name": "Monthly budget",
     "value": "{{spent}} of {{budget}} this month",
@@ -213,6 +221,7 @@
     },
     "reason": {
       "budget": "the budget of the month is used up",
+      "person_budget": "the agents of the person it works for have spent the month's limit",
       "actions": "it made all the changes it may",
       "time": "it took too long",
       "rounds": "it needed too many steps",

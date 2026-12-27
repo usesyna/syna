@@ -89,6 +89,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'agent.unavailable': 'agentUnavailable',
   'agent.rate_limited': 'agentRateLimited',
   'agent.off': 'agentOff',
+  'agent.stopped_by_admin': 'agentStopped',
   'agent.not_found': 'agentNotFound',
   'agent_run.not_found': 'agentRunNotFound',
   'agent_run.running': 'agentRunRunning',
@@ -242,6 +243,7 @@ type ErrorKey =
   | 'agentUnavailable'
   | 'agentRateLimited'
   | 'agentOff'
+  | 'agentStopped'
   | 'agentNotFound'
   | 'agentRunNotFound'
   | 'agentRunRunning'

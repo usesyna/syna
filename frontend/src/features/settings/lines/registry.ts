@@ -447,6 +447,12 @@ export const LINES = [
       'agente automatico assistente riepilogo promemoria pianifica bot agent assistant automatic summary reminder schedule',
   },
   {
+    id: 'ws.agentsLimit',
+    page: 'agents',
+    company: true,
+    keywords: 'spesa costo budget limite mese persona agente cost spend cap month person agent',
+  },
+  {
     id: 'ws.calls',
     page: 'calls',
     member: 'read',

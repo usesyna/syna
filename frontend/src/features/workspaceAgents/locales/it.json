@@ -39,6 +39,7 @@
     "worked": "Acceso, ha lavorato {{when}}"
   },
   "pause": {
+    "stopped": "Fermato da chi si occupa degli agenti. Può riaccenderlo un amministratore.",
     "admin_lost": "In pausa: la persona per cui lavorava non può più avere agenti in questo spazio di lavoro. Riaccendilo per farlo lavorare con il tuo accesso.",
     "access_lost": "In pausa: non raggiunge più quello che gli era stato dato. Controlla cosa legge, poi riaccendilo.",
     "failures": "In pausa dopo diversi tentativi non riusciti. Guarda il motivo qui sotto, poi riaccendilo."
@@ -114,7 +115,7 @@
     "name": "Lavora per",
     "you": "Te",
     "nobody": "Nessuno: salvalo per farlo lavorare per te",
-    "why": "Non raggiunge mai più di questa persona. Chi lo salva o lo accende prende il suo posto."
+    "why": "Non raggiunge mai più di questa persona. Chi salva una modifica prende il suo posto; chi lo accende no, a meno che questa persona non possa più avere agenti."
   },
   "schedule": {
     "name": "A orari fissi",
@@ -174,6 +175,13 @@
     "no_tools": "Non sa usare strumenti, e agli agenti servono.",
     "help": "Fa il lavoro e la verifica finale solo con questo modello. Se il modello viene a mancare, l'agente si ferma e lo dice."
   },
+  "limit": {
+    "value": "{{amount}} a persona",
+    "none": "Niente: lavorano solo gli agenti degli amministratori",
+    "help": "Vale per tutti gli agenti di una persona che non è amministratore, messi insieme. Al limite si fermano fino al mese dopo. Gli agenti degli amministratori hanno solo il loro budget.",
+    "invalid": "Un numero intero fino a 1.000.",
+    "yours": "Questo mese i tuoi agenti hanno speso {{spent}} dei {{budget}} a disposizione."
+  },
   "budget": {
     "name": "Budget mensile",
     "value": "{{spent}} di {{budget}} questo mese",
@@ -213,6 +221,7 @@
     },
     "reason": {
       "budget": "il budget del mese è finito",
+      "person_budget": "gli agenti della persona per cui lavora hanno speso il limite del mese",
       "actions": "ha fatto tutte le modifiche permesse",
       "time": "ci ha messo troppo",
       "rounds": "servivano troppi passaggi",

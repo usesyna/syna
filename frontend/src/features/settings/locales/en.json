@@ -582,6 +582,7 @@
       "publicName": "Name of the workspace on the pages",
       "stale": "When a page is old",
       "agents": "Agents",
+      "agentsLimit": "Monthly limit for each person's agents",
       "slack": "History of Slack",
       "retention": "How long messages are kept",
       "legalHold": "Legal hold",
