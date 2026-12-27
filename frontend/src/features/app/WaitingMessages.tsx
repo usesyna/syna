@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Clock } from 'lucide-react'
+import { Copy, RotateCw, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import { applyMessage } from '@/features/conversations/events'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { cn } from '@/lib/cn'
@@ -41,62 +41,65 @@ export function WaitingMessages({
   })
   if (!here?.length) return null
   return (
-    <ul aria-label={t('unsent.label')} className={cn('grid gap-1.5', className)}>
+    <ul
+      aria-label={t('unsent.label')}
+      className={cn(
+        // Many of them leave the messages in sight.
+        'max-h-[25dvh] divide-y divide-border overflow-y-auto rounded-md border border-dashed border-border-control bg-surface shadow-pop',
+        className,
+      )}
+    >
       {here.map((item) => (
-        <li
-          key={item.id}
-          className="rounded-md border border-dashed border-border-control bg-surface px-3 py-2 text-sm shadow-pop"
-        >
-          <p className="line-clamp-4 break-words whitespace-pre-line">
-            {item.text || t('unsent.files')}
-          </p>
-          <p
-            role="status"
-            className={cn(
-              'mt-1 flex items-center gap-1.5 text-xs',
-              refused[item.id] ? 'text-danger-text' : 'text-fg-muted',
-            )}
-          >
-            <Clock aria-hidden className="size-3 shrink-0" />
-            {refused[item.id]
-              ? t('unsent.refused', { reason: refused[item.id] })
-              : t(sending === item.id ? 'unsent.sending' : 'unsent.waiting')}
-          </p>
-          <div className="mt-1.5 flex flex-wrap gap-2">
-            {refused[item.id] ? (
-              <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
-                {t('unsent.retry')}
-              </Button>
-            ) : null}
-            <CopyText text={item.text ?? ''} />
-            <Button
-              size="sm"
-              disabled={sending === item.id || drop.isPending}
-              onClick={() => drop.mutate(item.id)}
+        <li key={item.id} className="flex items-start gap-1 py-1.5 pr-1.5 pl-3 text-sm">
+          <div className="min-w-0 flex-1 py-1">
+            <p className="line-clamp-3 break-words whitespace-pre-line">
+              {item.text || t('unsent.files')}
+            </p>
+            <p
+              role="status"
+              className={cn(
+                'mt-0.5 text-xs',
+                refused[item.id] ? 'text-danger-text' : 'text-fg-muted',
+              )}
             >
-              {t('unsent.delete')}
-            </Button>
+              {refused[item.id]
+                ? t('unsent.refused', { reason: refused[item.id] })
+                : t(sending === item.id ? 'unsent.sending' : 'unsent.waiting')}
+            </p>
           </div>
+          {refused[item.id] ? (
+            <IconButton
+              label={t('unsent.retry')}
+              icon={<RotateCw aria-hidden />}
+              disabled={retry.isPending}
+              onClick={() => retry.mutate()}
+            />
+          ) : null}
+          {item.text ? <CopyText text={item.text} compact /> : null}
+          <IconButton
+            label={t('unsent.delete')}
+            icon={<Trash2 aria-hidden />}
+            disabled={sending === item.id || drop.isPending}
+            onClick={() => drop.mutate(item.id)}
+          />
         </li>
       ))}
     </ul>
   )
 }
 
-export function CopyText({ text }: { text: string }) {
+export function CopyText({ text, compact = false }: { text: string; compact?: boolean }) {
   const { t } = useTranslation('app')
   const toast = useToast()
-  if (!text) return null
-  return (
-    <Button
-      size="sm"
-      onClick={() =>
-        void navigator.clipboard.writeText(text).then(
-          () => toast({ title: t('unsent.copied') }),
-          () => toast({ title: t('unsent.notCopied'), tone: 'error' }),
-        )
-      }
-    >
+  const copy = () =>
+    void navigator.clipboard.writeText(text).then(
+      () => toast({ title: t('unsent.copied') }),
+      () => toast({ title: t('unsent.notCopied'), tone: 'error' }),
+    )
+  return compact ? (
+    <IconButton label={t('unsent.copy')} icon={<Copy aria-hidden />} onClick={copy} />
+  ) : (
+    <Button size="sm" onClick={copy}>
       {t('unsent.copy')}
     </Button>
   )
