@@ -45,6 +45,13 @@ At first only admins create agents. To let others, open **Who can do what**, the
 - One person can have up to 10.
 - They use only the models an admin set up for the workspace.
 
+If your workspace already lets people who are not admins create agents, these rules also apply to the agents they have, from the update on:
+
+- An agent stops reading the projects where its person only reads. If none is left, it pauses.
+- The monthly limit counts what their agents already spent this month. At the limit they stop until the next month, or until an admin raises it.
+- The agents of people from outside the company pause.
+- Who has more than 10 keeps them, and cannot create others.
+
 Admins see every agent, what it costs and how its runs ended. What a run read and wrote is shown to an admin only when they can open all of it. An agent that an admin, or who has the duty **AI and costs**, turned off can be turned on again only by an admin.
 
 ## Which model it uses
