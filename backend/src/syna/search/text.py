@@ -264,6 +264,11 @@ def without_excluded(query: str) -> str:
     return " ".join(_EXCLUDED.sub(" ", query).split())
 
 
+def excluded_words(query: str) -> list[str]:
+    """What :func:`without_excluded` takes away, each word or phrase as it is written."""
+    return _EXCLUDED.findall(query)
+
+
 def term_matches(word: str, term: str) -> bool:
     """Whether a folded word stands for a folded query term: same word or same stem, roughly."""
     if word == term:

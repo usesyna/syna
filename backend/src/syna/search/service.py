@@ -107,6 +107,7 @@ from syna.search.text import (
     Term,
     chunk_text,
     document_vector,
+    excluded_words,
     fold,
     prefix_query,
     query_terms,
@@ -979,7 +980,7 @@ async def _as_read(
     }
     found = await _best_passages(session, own, texts, query, question) if own else {}
     kept = []
-    for entry in scored:
+    for entry in reversed(scored):
         item_id, chunk_id = entry.candidate.item_id, entry.candidate.chunk_id
         if item_id not in texts:
             kept.append(entry)
@@ -989,7 +990,24 @@ async def _as_read(
                 kept.append(entry)
         elif item_id in found:
             kept.append(dataclasses.replace(entry, text=found.pop(item_id)))
-    return kept
+    return kept[::-1]
+
+
+async def _without(session: AsyncSession, scored: list[_Scored], query: str) -> list[_Scored]:
+    """``scored`` without the stored passages that hold a word the query leaves out."""
+    left_out = [text_query(literal(word)) for word in excluded_words(query)]
+    ids = [entry.candidate.chunk_id for entry in scored if entry.text is None]
+    if not left_out or not ids:
+        return scored
+    matches = MemoryChunk.search_vector.op("@@", return_type=Boolean)
+    dropped = set(
+        await session.scalars(
+            select(MemoryChunk.id).where(
+                MemoryChunk.id.in_(ids), or_(*(matches(word) for word in left_out))
+            )
+        )
+    )
+    return [e for e in scored if e.text is not None or e.candidate.chunk_id not in dropped]
 
 
 async def _best_passages(
@@ -1106,6 +1124,8 @@ async def _ranked_chunks(
     scored.sort(key=lambda entry: (-entry.score, str(entry.candidate.chunk_id)))
     question = question_terms(asked) if match == "any" else None
     scored = await _as_read(session, visibility.principals, scored, asked, question)
+    if asked != query:
+        scored = await _without(session, scored, asked)
     return scored, "hybrid" if query_vectors else "text", notice
 
 
