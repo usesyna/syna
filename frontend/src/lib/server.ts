@@ -7,6 +7,7 @@
  * It must run before anything asks the server: main.tsx imports it first.
  */
 import { framed } from './frame'
+import { allowKept, answered, away, forgetKept, keep, keptAs, readKept } from './offline'
 
 export interface AppServer {
   id: string
@@ -40,7 +41,13 @@ export interface WaitingItem {
   title?: string
   text?: string
   note?: string
+  /** What only the page understands, in JSON: features/app/waiting.ts. */
+  more?: string
   files: { name: string; type: string; size: number }[]
+}
+
+export type KeptItem = Pick<WaitingItem, 'id' | 'url' | 'title' | 'text' | 'note' | 'more'> & {
+  files?: { file: string; name: string; type: string }[]
 }
 
 interface AppLock {
@@ -56,9 +63,11 @@ interface AppLock {
 export type CaptureStart = 'note' | 'photo' | 'voice'
 
 interface PhonePlugin {
-  waiting: (options: { maxBytes: number }) => Promise<{ items: WaitingItem[] }>
+  waiting: (options: { maxBytes?: number }) => Promise<{ items: WaitingItem[] }>
   read: (options: { id: string; file: number; piece: number }) => Promise<{ data: string }>
   forget: (options: { id: string }) => Promise<void>
+  /** What was written here and is not sent yet. `file`: what `Servers.write` answered. */
+  keep: (item: KeptItem) => Promise<void>
   lock: () => Promise<AppLock>
   /** Asks the person first. Without `after` it never locks. */
   setLock: (options: { after?: number }) => Promise<AppLock>
@@ -179,9 +188,59 @@ async function accessToken(refused?: string): Promise<string | null> {
   }
 }
 
+/** The code of an answer of the API; null for any other. */
+async function codeOf(response: Response): Promise<string | null> {
+  const answer = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { code?: unknown } | null
+  return typeof answer?.code === 'string' ? answer.code : null
+}
+
 function install(server: AppServer | null) {
   const { fetch: webFetch, WebSocket: WebSocketOfPage, XMLHttpRequest: Xhr } = window
   const origin = server?.url ?? 'https://no-server.invalid'
+
+  let looking: Promise<boolean> | null = null
+  /**
+   * Whether a request that failed did because the server is not there. A page cannot tell that
+   * from an answer it may not read, as an error before the server is itself: the native side can.
+   */
+  async function unreachable(error: unknown): Promise<boolean> {
+    const code = appErrorCode(error)
+    if (code) return code === 'unreachable' || code === 'restarting'
+    if (!(error instanceof TypeError)) return false
+    looking ??= servers()
+      .look({ url: origin })
+      .then(
+        () => false,
+        (failed: unknown) => ['unreachable', 'restarting'].includes(appErrorCode(failed) ?? ''),
+      )
+      .finally(() => (looking = null))
+    return looking
+  }
+
+  /** What was kept, in place of an answer that did not come. */
+  async function instead(address: string | null, error: unknown): Promise<Response | null> {
+    const starting = error instanceof Response || appErrorCode(error) === 'restarting'
+    away(starting || navigator.onLine ? 'server' : 'offline')
+    return address ? readKept(address) : null
+  }
+
+  /** Notes what an answer says, beyond what it is for. */
+  async function heard(response: Response, path: string, address: string | null) {
+    answered()
+    if (response.ok && address) keep(address, response)
+    if (response.ok && path === '/api/v1/instance') {
+      const instance = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { app_offline?: boolean } | null
+      allowKept(instance?.app_offline === true)
+    }
+    if (address && [403, 404, 410].includes(response.status)) forgetKept(address)
+    if (response.status === 403 && (await codeOf(response)) === 'app.disabled') allowKept(false)
+  }
 
   async function send(
     request: Request,
@@ -211,22 +270,33 @@ function install(server: AppServer | null) {
     const reads = request.method === 'GET' || request.method === 'HEAD'
     const body = reads ? null : await request.arrayBuffer()
     if (!server || request.credentials === 'omit') return send(request, path, body, null)
+    // Only a small question in JSON has a name of its own: a file that leaves is not read here.
+    const asked = body && request.headers.get('Content-Type')?.includes('json')
+    const address = keptAs(request.method, path, asked ? new TextDecoder().decode(body) : null)
     try {
       const token = await accessToken()
-      const response = await send(request, path, body, token)
-      if (response.status !== 401 || !token) return response
+      let response = await send(request, path, body, token)
       // Only when the token is what was refused: a wrong password is an answer, sent once.
-      const answer = (await response
-        .clone()
-        .json()
-        .catch(() => null)) as { code?: unknown } | null
-      if (answer?.code !== 'auth.invalid_token') return response
-      const next = await accessToken(token)
-      return next ? await send(request, path, body, next) : response
+      if (response.status === 401 && token && (await codeOf(response)) === 'auth.invalid_token') {
+        const next = await accessToken(token)
+        if (next) response = await send(request, path, body, next)
+      }
+      // A proxy says so while the server starts. With a code it is the server that answers.
+      if (response.status >= 502 && response.status <= 504 && !(await codeOf(response)))
+        return (await instead(address, response)) ?? response
+      await heard(response, path, address)
+      return response
     } catch (error) {
       const code = appErrorCode(error)
       // An answer of the server to the app, such as `app.disabled`: whoever asked reads it.
-      if (code?.startsWith('app.')) return Response.json({ code }, { status: 403 })
+      if (code?.startsWith('app.')) {
+        if (code === 'app.disabled') allowKept(false)
+        return Response.json({ code }, { status: 403 })
+      }
+      if (!request.signal.aborted && (await unreachable(error))) {
+        const kept = await instead(address, error)
+        if (kept) return kept
+      }
       throw code ? new TypeError('The server cannot be reached', { cause: error }) : error
     }
   }
@@ -440,7 +510,12 @@ function base64(blob: Blob): Promise<string> {
 }
 
 async function openBlob(url: string, name: string) {
-  const blob = await (await fetch(url)).blob()
+  const file = await handOver(await (await fetch(url)).blob())
+  await servers().open({ name, file })
+}
+
+/** Gives a file to the native side, which knows it by the name it answers. */
+export async function handOver(blob: Blob): Promise<string> {
   let file: string | undefined
   let start = 0
   do {
@@ -448,7 +523,7 @@ async function openBlob(url: string, name: string) {
     file = (await servers().write({ file, data })).file
     start += PIECE
   } while (start < blob.size)
-  await servers().open({ name, file })
+  return file
 }
 
 if (inApp) install(appServer)
