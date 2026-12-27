@@ -264,7 +264,17 @@ export default defineConfig(({ mode }) => ({
     },
   },
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // The app goes through the stores, where nothing under the GPL may be.
+      ...(mode === 'app'
+        ? {
+            '@blocknote/xl-multi-column': fileURLToPath(
+              new URL('./src/features/pages/editor/appColumns.ts', import.meta.url),
+            ),
+          }
+        : {}),
+    },
   },
   server: {
     port,
