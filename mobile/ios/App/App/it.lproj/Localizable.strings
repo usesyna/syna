@@ -1,2 +1,5 @@
 "PUSH_UNREADABLE" = "Hai una novità in Syna";
 "PUSH_QUIET" = "Nuovo messaggio";
+"server" = "Server";
+"server.inUse" = "Quello in uso";
+"today.name" = "Le mie cose di oggi";

@@ -1,5 +1,11 @@
 import AppIntents
 
+/// The app reads it too, to ask only for the servers that a widget shows.
+struct TodaySettings: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "today.name"
+    @Parameter(title: "server") var server: ServerChoice?
+}
+
 /// The server a widget is of, chosen in its settings: the one in use until the person says so.
 struct ServerChoice: AppEntity {
     static let inUse = ServerChoice(id: "in-use", name: String(localized: "server.inUse"))

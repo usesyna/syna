@@ -1,13 +1,8 @@
-import AppIntents
 import SwiftUI
 import WidgetKit
 
-struct TodaySettings: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "today.name"
-    @Parameter(title: "server") var server: ServerChoice?
-}
-
 /// The rows assigned to the person that are due today or late.
+@main
 struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "today", intent: TodaySettings.self, provider: TodayProvider()) { entry in

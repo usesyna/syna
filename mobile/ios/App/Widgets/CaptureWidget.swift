@@ -24,6 +24,7 @@ struct CaptureSettings: WidgetConfigurationIntent {
 }
 
 /// Opens a note, the camera or a recording. It shows nothing of what is inside.
+@main
 struct CaptureWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "capture", intent: CaptureSettings.self, provider: CaptureProvider()) { entry in
