@@ -67,7 +67,7 @@ When you take a permission away, Syna first counts what depends on it: the pages
 
 Two things have no choice. The apps of who can no longer connect them stop reaching this workspace at once; their access is not deleted, and works again if you allow it again. Exports being prepared are not finished, and those ready are not handed over.
 
-The link that shows somebody's tasks in their own calendar follows none of these permissions: it goes on with **Connect AI apps** and **Export** set to **Nobody**. Each person turns off their own.
+The link that shows somebody's tasks in their own calendar follows none of these permissions: it goes on with **Connect AI apps, such as Claude** and **Export** set to **Nobody**. Each person turns off their own.
 
 Projects that were created stay, with the people who manage them.
 

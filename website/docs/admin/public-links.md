@@ -5,7 +5,7 @@ description: Decide who may publish pages with a public link, what a link shows,
 
 A public link publishes one page, read-only, to anyone who has the address. No account is needed. It is the widest audience Syna has, so it is off by default in company workspaces, it needs a preview and an explicit confirmation to create, and it never shows more than what was confirmed. This page covers the switches you control and how to keep an eye on the links that exist.
 
-In the app, owners and admins find them in **Settings**: **Publish on the web** in [**What each person can do**](who-can-do-what.md#what-each-person-can-do), **Pages on the web** for the list of links and **Name of the workspace on the pages** in **Sharing and data**. A person publishes a page from its **Share** button, **Share on the web**, which shows the preview described below and asks for confirmation. All routes are under `/api/v1`.
+In the app, owners and admins find them in **Settings**: **Publish on the web** in [**What each person can do**](who-can-do-what.md#what-each-person-can-do), **Pages on the web** for the list of links and **Name of the workspace on the pages** in **Sharing and data**. A person publishes a page from its **Share** button, **On the web**, which shows the preview described below and asks for confirmation. All routes are under `/api/v1`.
 
 ## The switches
 

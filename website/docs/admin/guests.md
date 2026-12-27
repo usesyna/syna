@@ -73,7 +73,7 @@ To stop, open **Share**, **People** and choose **Remove** next to the guest. The
 
 In the channel, **Details**, **Members**, open the guest and choose **Remove from this channel**. They can no longer read or write there. If it was their only channel, their account stays but reaches nothing.
 
-To close every channel at once, open **Settings, People and access**, **Who can invite guests**. Next to each guest, **Suspend** stops them from reading and writing until you choose **Reactivate**, and **Remove** takes them out of the workspace. What they wrote stays, with their name.
+To close every channel at once, open **Settings, People and access**, **Guests**. Next to each guest, **Suspend** stops them from reading and writing until you choose **Reactivate**, and **Remove** takes them out of the workspace. What they wrote stays, with their name.
 
 ## Make a guest a member
 

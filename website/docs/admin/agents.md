@@ -37,7 +37,7 @@ Access is checked at every step. When somebody else asks the agent for something
 
 ## Agents of people who are not admins
 
-At first only admins create agents. To let others, open **Who can do what**, then **Create agents**. Their agents have the same rules as any other, and these:
+At first only admins create agents. To let others, open **Settings**, **What each person can do**, then **Create agents**. Their agents have the same rules as any other, and these:
 
 - They read and write only in the projects where that person can write. A project the person only reads is out of reach.
 - When the person loses the permission, a project or the workspace, the agent stops at the next step, also in the middle of a run.
@@ -72,7 +72,7 @@ If the model is removed, or replaced with one that cannot use tools, the agent d
 - **On a schedule**: every day, week or month, at a time in a time zone.
 - **After something happens**: a page changes, a row is added or changes in a database, or something is added to the memory of a project. It waits two minutes, so that several changes start it once. A change made from [another server](other-servers.md) starts rules, not agents.
 - **When mentioned**: people start it with `@` in its channels and in the comments of its projects. Turning it on lets it read channels too.
-- **By hand**: **Start now** on its page.
+- **Start now**, on its page, whenever you want.
 
 An agent does one run at a time. What an agent writes never starts an agent or a [rule](../use/rules.md). A rule that runs on a date does not send a row to a webhook or by mail when an agent was the last to change it. It does when a person changed the row after the agent, before that date. Messages in channels and what a rule wrote in a connected source do not count as new memory.
 

@@ -8,7 +8,7 @@ The instance admin is the operator of a Syna installation. The first account cre
 
 - **Accounts and sign-in**: the accounts, and [single sign-on](single-sign-on.md);
 - **AI and agents**: whether Ask Syna may propose changes, the instructions every assistant reads, the reports assistants send, and the [agent server](../develop/agent-server.md);
-- **Appearance**: the colours and the font of the whole server;
+- **Appearance**: the colours and the font of the whole server, in the app and in the e-mails it sends;
 - **Sources and workspaces**: the sources of the server, what no rule could sort, and deleted workspaces;
 - **Status and usage**: jobs, database, disk space, what AI costs, and the server log.
 
@@ -34,9 +34,9 @@ There is no self sign-up: people join by invitation from a workspace admin or th
 | `workspace_creation` | `everyone` (default), `instance_admins` | Who may create company workspaces. |
 | `mcp_enabled` | `true` (default), `false` | Turns the [agent server](../develop/agent-server.md) on or off for the whole instance. In the app: **AI and agents**, **Connection for assistants** under **Advanced**. |
 | `page_layout` | `stacked` (default), `panel`, `tabs` | Where the page of a database row shows its properties: **Above the text**, **In a side panel** or **In a separate tab**. In the app: **Appearance**, **Where the fields of a row go** under **Advanced**. Workspaces, projects, databases and single pages can choose otherwise. |
-| `app_enabled` | `true` (default), `false` | Whether people can use the Syna app for phones, tablets and Mac with this server, in **Accounts and access**. Off, no device can sign in and those already signed in stop at once; turned on again, they go on without signing in. The website does not change. |
-| `app_offline_enabled` | `true` (default), `false` | Whether the app may keep what people opened, encrypted on their devices, to read it again without a network, as **Reading in the app without a network** in **Accounts and access**. Off, the devices erase what they kept as soon as they reach the server. See [Reading offline in the app](security.md#reading-offline-in-the-app). |
-| `push_enabled` | empty (default), `true`, `false` | Whether people can receive notifications in their browser and in the app, as **Notifications on devices** in **Accounts and access**. Empty, they can only when the configuration has the push keys. Turned on without keys there, Syna makes a pair and keeps it encrypted. Off, nothing is sent, and devices already subscribed start again when it is turned on. |
+| `app_enabled` | `true` (default), `false` | Whether people can use the Syna app for phones and tablets with this server, as **The Syna app** in **Accounts and sign-in**. Off, no device can sign in and those already signed in stop at once; turned on again, they go on without signing in. The website does not change. |
+| `app_offline_enabled` | `true` (default), `false` | Whether the app may keep what people opened, encrypted on their devices, to read it again without a network, as **Reading in the app without a network** in **Accounts and sign-in**. Off, the devices erase what they kept as soon as they reach the server. See [Reading offline in the app](security.md#reading-offline-in-the-app). |
+| `push_enabled` | empty (default), `true`, `false` | Whether people can receive notifications in their browser and in the app, as **Notifications on devices** in **Accounts and sign-in**. Empty, they can only when the configuration has the push keys. Turned on without keys there, Syna makes a pair and keeps it encrypted. Off, nothing is sent, and devices already subscribed start again when it is turned on. |
 | `app_push_enabled` | `true`, `false` (default) | Whether that includes the Syna app, through the relay of `SYNA_PUSH_RELAY_URL`. While it is off the app says that notifications are not available yet, and nothing reaches the relay. |
 
 Everything else is configured in the environment; see the [configuration reference](../reference/configuration.md). The instance admin can test the instance's default model of each slot with `POST /api/v1/instance/models/{slot}/test`.
