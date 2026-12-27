@@ -587,12 +587,9 @@ registry.register_source(_InviteSource())
 # --- Withdrawing -------------------------------------------------------------------------
 
 
-async def assignments(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, invite_id: uuid.UUID
-) -> int:
-    """How many rows the caller can read are assigned to an invitation. What they cannot read
-    is not told, not even as a number."""
-    reader = Reader(principal)
+def _held(workspace_id: uuid.UUID, invite_id: uuid.UUID):
+    """The rows assigned to an invitation, joined with their database, its page (returned) and
+    the definition of the property (returned)."""
     parent = aliased(Page)
     prop = func.jsonb_array_elements(Database.properties).table_valued("value")
     definition = prop.c.value.cast(JSONB)
@@ -610,17 +607,59 @@ async def assignments(
         )
         .join(Page, Page.id == DatabaseRow.id)
         .join(parent, parent.id == Database.id)
-        .where(
-            parent.workspace_id == workspace_id,
-            parent.trashed_at.is_(None),
-            Page.trashed_at.is_(None),
-            definition["type"].astext == "person",
-            definition["deleted_at"].astext.is_(None),
-            reader.can_read(parent.project_id, parent.level_rank, parent.audience_id),
-            reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
-        )
-        .subquery()
+        .where(parent.workspace_id == workspace_id, definition["type"].astext == "person")
     )
+    return rows, parent, definition
+
+
+async def has_assignments(
+    session: AsyncSession, workspace_id: uuid.UUID, invite_id: uuid.UUID
+) -> bool:
+    """Whether any row is, also in the trash or where the caller does not read."""
+    rows, _, _ = _held(workspace_id, invite_id)
+    return bool(await session.scalar(select(rows.exists())))
+
+
+async def opens_more(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, email: str
+) -> bool:
+    """Whether who accepts an invitation of this address, given no more than ``principal`` has,
+    would read rows that are not of ``principal``: those a database keeps for the people they
+    are assigned to. An acceptance takes what is assigned to every invitation of the address."""
+    reader = Reader(principal)
+    invite_ids = await session.scalars(
+        select(Invite.id).where(
+            Invite.workspace_id == workspace_id,
+            func.lower(Invite.email) == email.lower(),
+            Invite.accepted_at.is_(None),
+        )
+    )
+    for invite_id in invite_ids.all():
+        rows, parent, _ = _held(workspace_id, invite_id)
+        kept = rows.where(
+            Page.audience_id.is_not(None),
+            reader.can_read(parent.project_id, parent.level_rank, parent.audience_id),
+            ~reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+        )
+        if await session.scalar(select(kept.exists())):
+            return True
+    return False
+
+
+async def assignments(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, invite_id: uuid.UUID
+) -> int:
+    """How many rows the caller can read are assigned to an invitation. What they cannot read
+    is not told, not even as a number."""
+    reader = Reader(principal)
+    rows, parent, definition = _held(workspace_id, invite_id)
+    rows = rows.where(
+        parent.trashed_at.is_(None),
+        Page.trashed_at.is_(None),
+        definition["deleted_at"].astext.is_(None),
+        reader.can_read(parent.project_id, parent.level_rank, parent.audience_id),
+        reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+    ).subquery()
     return await session.scalar(select(func.count()).select_from(rows)) or 0
 
 

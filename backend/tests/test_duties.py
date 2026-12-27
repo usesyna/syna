@@ -15,9 +15,11 @@ from syna.workspaces.models import Duty, Group, Invite, WorkspaceMember
 
 from .agents_support import create_agent, setup
 from .conftest import PASSWORD, Actor, Api, World
+from .database_support import create_row
 from .test_access import reach
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
 from .test_groups import change, groups_of, new_group, opens, person, preview, state, url
+from .test_invited_people import table
 from .test_sharing import page, publish
 from .test_switches import refusal, switch
 
@@ -275,6 +277,52 @@ async def test_the_role_of_a_group_counts_in_the_private_projects_of_a_person(
     await change(world, whole, people_duty_adds=True)
     [seen] = await groups_of(world, keeper)
     await change(world, seen, keeper, people=[person(world.viewer)])
+
+
+async def test_the_link_of_an_invitation_opens_no_rows_kept_from_them(
+    api: Api, world: World, keeper: Actor
+) -> None:
+    base = f"/workspaces/{world.acme}/invites"
+    needs_admin = (403, "duty.needs_admin")
+    database, owner = await table(world, "Reviews")
+    response = await world.owner.client.patch(
+        f"/databases/{database['id']}", json={"restricted_by": [owner]}
+    )
+    assert response.is_success, response.text
+    theirs = await invited(world, world.owner, "nora@example.com", role="editor")
+    mine = (await invited(world, keeper, "luca@example.com", role="editor")).json()
+    client = api.client()
+    link = f"/auth/invites/{mine['token']}"
+    assert (await client.get(link)).status_code == 200
+    for invite_id in (theirs.json()["id"], mine["id"]):
+        await create_row(world.owner, database, "Kept", values={owner: [invite_id]})
+
+    # Neither of somebody else's invitation, nor of theirs once it opens more.
+    for email, invite_id in (
+        ("nora@example.com", theirs.json()["id"]),
+        ("luca@example.com", mine["id"]),
+    ):
+        renewed = await keeper.client.post(f"{base}/{invite_id}/regenerate")
+        assert refusal(renewed) == needs_admin, email
+        assert refusal(await invited(world, keeper, email, role="editor")) == needs_admin, email
+    joining = {"name": "New", "password": PASSWORD}
+    assert (await client.get(link)).status_code == 404
+    assert (await client.post(f"{link}/accept", json=joining)).status_code == 404
+    # What an administrator sends again is not in the hands of who invited first.
+    again = await world.admin.client.post(f"{base}/{mine['id']}/regenerate")
+    accepted = await client.post(f"/auth/invites/{again.json()['token']}/accept", json=joining)
+    assert accepted.status_code == 200, accepted.text
+
+
+async def test_rows_everybody_reads_stop_no_invitation(
+    world: World, keeper: Actor, api: Api
+) -> None:
+    database, owner = await table(world, "Work")
+    mine = (await invited(world, keeper, role="editor")).json()
+    await create_row(world.owner, database, "Welcome", values={owner: [mine["id"]]})
+    assert (await api.client().get(f"/auth/invites/{mine['token']}")).status_code == 200
+    renewed = await keeper.client.post(f"/workspaces/{world.acme}/invites/{mine['id']}/regenerate")
+    assert renewed.is_success, renewed.text
 
 
 async def test_the_list_of_invitations_names_no_project_they_do_not_open(

@@ -416,9 +416,35 @@ async def _ensure_within_duty(
     )
 
 
+async def _ensure_link_is_theirs(session: AsyncSession, actor: WorkspaceAccess, email: str) -> None:
+    """Whoever looks after the people is given the link they make: not one that opens rows
+    assigned to an invitation of somebody else, or kept from them."""
+    if actor.role.at_least(Role.ADMIN):
+        return
+    from syna.databases import handover
+
+    others = await session.scalars(
+        select(Invite.id).where(
+            Invite.workspace_id == actor.workspace_id,
+            func.lower(Invite.email) == email.lower(),
+            Invite.accepted_at.is_(None),
+            Invite.invited_by_id.is_distinct_from(actor.user_id),
+        )
+    )
+    for invite_id in others.all():
+        if await handover.has_assignments(session, actor.workspace_id, invite_id):
+            raise people_duty.needs_an_admin()
+    holder = Principal(user_id=actor.user_id, two_step_verified=True)
+    if await handover.opens_more(session, holder, actor.workspace_id, email):
+        raise people_duty.needs_an_admin()
+
+
 async def _within_duty_still(session: AsyncSession, invite: Invite) -> bool:
-    """An invitation of who looks after the people gives no more than they have now. Those of
+    """An invitation of who looks after the people gives no more than they have now, and they
+    know its link: once it opens rows kept from them, an admin has to send it again. Those of
     who administers, or did, hold as they were made."""
+    from syna.databases import handover
+
     if invite.invited_by_id is None or invite.role is Role.GUEST:
         return True
     has_duty = await session.scalar(
@@ -438,7 +464,7 @@ async def _within_duty_still(session: AsyncSession, invite: Invite) -> bool:
         await _ensure_within_duty(session, access, invite)
     except ApiError:
         return False
-    return True
+    return not await handover.opens_more(session, inviter, invite.workspace_id, invite.email)
 
 
 check_on_acceptance(_within_duty_still)
@@ -552,6 +578,8 @@ async def create_invites(
         if email in members:
             result.skipped.append(InviteSkipped(email=email, reason="already_member"))
             continue
+        if role is not Role.GUEST:
+            await _ensure_link_is_theirs(session, actor, email)
         # The invite nobody accepted is made anew and keeps its id: rows may be assigned to it.
         # Who invites guests without being an admin never learns of another one.
         invite = await session.scalar(
@@ -768,6 +796,7 @@ async def regenerate_invite(
     await _ensure_can_put_in(session, actor, there)
     invite.group_ids = [str(group_id) for group_id in there]
     await _ensure_within_duty(session, actor, invite)
+    await _ensure_link_is_theirs(session, actor, invite.email)
     if not actor.role.at_least(Role.ADMIN):
         # The new link is theirs, and ends with their duty.
         invite.invited_by_id = actor.user_id
