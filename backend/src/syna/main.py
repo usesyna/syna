@@ -5,6 +5,7 @@ from importlib.metadata import version
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
 from syna import errors, openapi
@@ -13,7 +14,7 @@ from syna.auth import token_usage
 from syna.capture import mail as capture_mail
 from syna.capture import service as capture_service
 from syna.config import get_settings
-from syna.cross_site import CrossSiteMiddleware
+from syna.cross_site import APP_ORIGINS, CrossSiteMiddleware
 from syna.crypto import verify_secret_key
 from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
@@ -90,6 +91,16 @@ class AppCorsMiddleware(CORSMiddleware):
         await super().__call__(scope, receive, send)
 
 
+class DeviceCorsMiddleware(CORSMiddleware):
+    """The CORS of the Syna app, for its origins alone and without credentials."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and Headers(scope=scope).get("origin") in APP_ORIGINS:
+            await super().__call__(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
@@ -130,6 +141,13 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+    app.add_middleware(
+        DeviceCorsMiddleware,
+        allow_origins=APP_ORIGINS,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["Content-Disposition", "ETag", "Retry-After", "Syna-Realtime-Cursor"],
+    )
     errors.install(app)
     app.add_middleware(
         CrossSiteMiddleware,

@@ -29,6 +29,10 @@ from syna.auth.principal import SESSION_COOKIE
 from syna.config import get_settings
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Where the pages of the Syna app come from, on Apple devices and on Android. Apart from
+# SYNA_CORS_ORIGINS, which also opens the session cookie, passkeys and sockets: these may only
+# send a token (``syna.auth.app_access``), never a cookie.
+APP_ORIGINS = ("capacitor://localhost", "https://localhost")
 _SAME_ORIGIN = frozenset({"same-origin", "none"})
 
 
