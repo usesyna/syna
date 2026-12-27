@@ -13,18 +13,22 @@ async function sealKey(env) {
   return crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
+// The app asks for another every week it is opened. An address nobody renews ends by itself, also
+// when it was copied from the server it was given to.
+const LIFE = 60 * 24 * 3600
+
 /** `device`: `{ platform, token, server }`. */
-export async function seal(env, device) {
+export async function seal(env, device, now = Date.now() / 1000) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const sealed = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: NAME },
     await sealKey(env),
-    utf8(JSON.stringify(device)),
+    utf8(JSON.stringify({ ...device, until: Math.floor(now) + LIFE })),
   )
   return encode(new Uint8Array([...iv, ...new Uint8Array(sealed)]))
 }
 
-/** The device of an address, or null when it was not made here. */
+/** The device of an address, or null when it was not made here. `ended`: it was, long ago. */
 export async function open(env, address) {
   const key = await sealKey(env)
   try {
@@ -34,7 +38,8 @@ export async function open(env, address) {
       key,
       bytes.slice(12),
     )
-    return JSON.parse(new TextDecoder().decode(opened))
+    const device = JSON.parse(new TextDecoder().decode(opened))
+    return { ...device, ended: !(device.until > Date.now() / 1000) }
   } catch {
     return null
   }

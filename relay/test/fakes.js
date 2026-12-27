@@ -31,7 +31,7 @@ export async function synaServer(origin) {
 }
 
 /** A limit as the binding of Cloudflare counts it. */
-function limiter(most) {
+export function limiter(most) {
   const counts = new Map()
   return {
     keys: counts,
@@ -87,6 +87,8 @@ export async function phones() {
       SERVER_LIMIT: limiter(5),
       DEVICE_LIMIT: limiter(3),
       ADDRESS_LIMIT: limiter(100),
+      FAILURE_LIMIT: limiter(100),
+      TOTAL_LIMIT: limiter(1000),
     },
   }
 }

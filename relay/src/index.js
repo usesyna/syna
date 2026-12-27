@@ -7,8 +7,11 @@
  *   POST /v1/<address>   a server: a message encrypted for the device (RFC 8291), signed with
  *                        that key (RFC 8292).
  *
- * The messages are opened on the phone, with keys that never come here. Nothing is stored: the
- * device is in the address, sealed (address.js). The log gets only what went wrong with Apple or
+ * An address that reaches nobody answers 410, and only that: a server may forget it.
+ *
+ * The messages are opened on the phone, with keys that never come here. No list is kept: the
+ * device is in the address, sealed (address.js). The limits hold network addresses, and hashes of
+ * servers and devices, for about a minute. The log gets only what went wrong with Apple or
  * Google: no address, no device, no server.
  *
  * Settings of the Worker (wrangler.toml), and its secrets (`npx wrangler@4 secret put NAME`):
@@ -55,35 +58,63 @@ async function within(limit, key) {
   return (await limit.limit({ key })).success
 }
 
+/** The network of a request. Whoever has an IPv6 address has all those of its /64. */
+export function network(request) {
+  const address = request.headers.get('cf-connecting-ip') ?? ''
+  if (!address.includes(':')) return address
+  const [start, end] = address.split('::')
+  const groups = start ? start.split(':') : []
+  const rest = end ? end.split(':') : []
+  while (end !== undefined && groups.length + rest.length < 8) groups.push('0')
+  const all = [...groups, ...rest].map((group) => group.toLowerCase().replace(/^0+(?=.)/, ''))
+  return `${all.slice(0, 4).join(':')}::/64`
+}
+
+// Networks that failed too often, and until when nothing is read of what they ask.
+const refused = new Map()
+
+/** Counts a request that no server or app of good will makes. */
+async function failed(env, from, status) {
+  if (!(await within(env.FAILURE_LIMIT, from))) {
+    if (refused.size > 1000) refused.clear()
+    refused.set(from, Date.now() + 60_000)
+  }
+  return answer(status)
+}
+
+const tooMany = () => answer(429, { 'retry-after': '60' })
+
 /** A name for the counts that says nothing of who it is. */
 async function mark(text) {
   return encode(await crypto.subtle.digest('SHA-256', utf8(text)))
 }
 
-async function makeAddress(request, env) {
-  if (!(await within(env.ADDRESS_LIMIT, request.headers.get('cf-connecting-ip') ?? ''))) {
-    return answer(429, { 'retry-after': '60' })
-  }
+async function makeAddress(request, env, from) {
+  if (!(await within(env.ADDRESS_LIMIT, from))) return tooMany()
+  if (!(await within(env.TOTAL_LIMIT, 'addresses'))) return tooMany()
   const body = await read(request, LARGEST_REQUEST)
   if (!body) return answer(413)
   let asked
   try {
     asked = JSON.parse(new TextDecoder().decode(body)) ?? {}
   } catch {
-    return answer(400)
+    return failed(env, from, 400)
   }
   const { platform, token, server } = asked
   const known = Object.hasOwn(TOKENS, platform) && typeof token === 'string'
-  if (!known || !TOKENS[platform].test(token) || !(await serverKey(server))) return answer(400)
+  if (!known || !TOKENS[platform].test(token) || !(await serverKey(server))) {
+    return failed(env, from, 400)
+  }
   const address = await seal(env, { platform, token, server })
   return Response.json({ endpoint: `${env.ORIGIN}/v1/${address}` }, { status: 201 })
 }
 
-async function push(request, env, address) {
+async function push(request, env, address, from) {
   const device = await open(env, address)
-  if (!device) return answer(404)
+  if (!device) return failed(env, from, 410)
+  if (device.ended) return answer(410)
   if (!(await signedBy(request.headers.get('authorization'), device.server, env.ORIGIN))) {
-    return answer(403)
+    return failed(env, from, 403)
   }
   if (request.headers.get('content-encoding') !== 'aes128gcm') return answer(415)
   const ttl = Number(request.headers.get('ttl') ?? NaN)
@@ -93,8 +124,10 @@ async function push(request, env, address) {
   // Counted once the signature is good: nobody uses up the limit of another.
   const allowed =
     (await within(env.SERVER_LIMIT, await mark(device.server))) &&
-    (await within(env.DEVICE_LIMIT, await mark(device.token)))
-  if (!allowed) return answer(429, { 'retry-after': '60' })
+    // Of the two together: a server cannot use up what another may send to the same phone.
+    (await within(env.DEVICE_LIMIT, await mark(`${device.server} ${device.token}`))) &&
+    (await within(env.TOTAL_LIMIT, 'packets'))
+  if (!allowed) return tooMany()
   const packet = await read(request, LARGEST_PACKET)
   if (!packet) return answer(413)
   if (!packet.length) return answer(400)
@@ -112,10 +145,12 @@ export default {
     const [, address] = /^\/v1\/([\w-]+)$/.exec(new URL(request.url).pathname) ?? []
     if (!address) return answer(404)
     if (request.method !== 'POST') return answer(405, { allow: 'POST' })
+    const from = network(request)
+    if (refused.get(from) > Date.now()) return tooMany()
     try {
       return await (address === 'addresses'
-        ? makeAddress(request, env)
-        : push(request, env, address))
+        ? makeAddress(request, env, from)
+        : push(request, env, address, from))
     } catch (error) {
       // An error may quote the address it was calling, which names a device.
       console.error(`failed: ${error instanceof Error ? error.name : 'unknown'}`)

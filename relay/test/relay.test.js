@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
 import { decode, encode, parse, utf8 } from '../src/bytes.js'
-import relay from '../src/index.js'
-import { phones, synaServer } from './fakes.js'
+import relay, { network } from '../src/index.js'
+import { limiter, phones, synaServer } from './fakes.js'
 
 const APPLE = 'ab'.repeat(32)
 const GOOGLE = 'fcm-token:APA91b_'.padEnd(140, 'x')
@@ -111,10 +111,10 @@ test('an address says nothing of the device and is never the same', async () => 
 test('an address that was changed, or of another relay, is gone', async () => {
   const path = await addressOf()
   const last = path.at(-2) === 'A' ? 'B' : 'A'
-  assert.equal(await push(`${path.slice(0, -2)}${last}${path.at(-1)}`), 404)
-  assert.equal(await push('/v1/abc'), 404)
+  assert.equal(await push(`${path.slice(0, -2)}${last}${path.at(-1)}`), 410)
+  assert.equal(await push('/v1/abc'), 410)
   world.env.SEAL_KEY = encode(crypto.getRandomValues(new Uint8Array(32)))
-  assert.equal(await push(path), 404)
+  assert.equal(await push(path), 410)
   assert.equal(world.seen.length, 0)
 })
 
@@ -179,6 +179,10 @@ test('a device and a server have limits of their own', async () => {
   assert.deepEqual(statuses, [201, 201, 201, 429])
   // The count is of the device: another address of it does not start again.
   assert.equal(await push(await addressOf()), 429)
+  // What one server used up is not of another that writes to the same phone.
+  const second = await synaServer(world.env.ORIGIN)
+  const same = await addressOf({ server: second.key })
+  assert.equal(await push(same, { authorization: await second.sign() }), 201)
   assert.equal(await push(await addressOf({ token: 'cd'.repeat(32) })), 429)
   const other = await synaServer(world.env.ORIGIN)
   const device = await addressOf({ token: 'cd'.repeat(32), server: other.key })
@@ -252,4 +256,46 @@ test('a sandbox device goes to the sandbox of Apple', async () => {
     asked.mock.calls.map((call) => new URL(call.arguments[0]).host),
     ['api.sandbox.push.apple.com', 'api.push.apple.com'],
   )
+})
+
+test('an address nobody renewed ends', async () => {
+  const path = await addressOf()
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + 59 * 24 * 3600 * 1000 })
+  assert.equal(await push(path), 201)
+  mock.timers.tick(2 * 24 * 3600 * 1000)
+  assert.equal(await push(path), 410)
+  assert.equal(await push(await addressOf()), 201)
+  mock.timers.reset()
+})
+
+test('an IPv6 network counts as one', () => {
+  const of = (ip) => network(new Request('https://x', { headers: { 'cf-connecting-ip': ip } }))
+  const same = ['2001:db8:0:7::1', '2001:db8::7:a:b:c:d', '2001:0DB8:0000:0007:ffff::']
+  assert.deepEqual([...new Set(same.map(of))], ['2001:db8:0:7::/64'])
+  assert.notEqual(of('2001:db8:0:8::1'), of(same[0]))
+  assert.equal(of('::1'), '0:0:0:0::/64')
+  assert.equal(of('192.0.2.1'), '192.0.2.1')
+})
+
+test('who only fails is no longer listened to, and the others are', async () => {
+  world.env.FAILURE_LIMIT = limiter(3)
+  const from = { 'cf-connecting-ip': '2001:db8:1:1::1' }
+  const path = await addressOf()
+  const statuses = []
+  for (let i = 0; i < 5; i += 1) statuses.push(await push('/v1/abc', from))
+  assert.deepEqual(statuses, [410, 410, 410, 410, 429])
+  assert.equal(await push(path, { 'cf-connecting-ip': '2001:db8:1:1::2' }), 429)
+  assert.equal(await push(path, { 'cf-connecting-ip': '2001:db8:1:2::1' }), 201)
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 })
+  assert.equal(await push(path, from), 201)
+  mock.timers.reset()
+})
+
+test('all together have a top', async () => {
+  const path = await addressOf()
+  world.env.TOTAL_LIMIT = limiter(1)
+  assert.equal(await push(path), 201)
+  assert.equal(await push(path), 429)
+  assert.equal((await register()).status, 201)
+  assert.equal((await register()).status, 429)
 })

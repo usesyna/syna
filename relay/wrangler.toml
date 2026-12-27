@@ -25,14 +25,27 @@ name = "SERVER_LIMIT"
 namespace_id = "7301"
 simple = { limit = 1000, period = 60 }
 
-# Notifications a device receives in a minute, from all its servers.
+# Notifications a device receives in a minute from one server.
 [[ratelimits]]
 name = "DEVICE_LIMIT"
 namespace_id = "7302"
 simple = { limit = 60, period = 60 }
 
-# Addresses made in a minute for one network address.
+# Addresses made in a minute for one network (an IPv4 address, or the /64 of an IPv6 one).
 [[ratelimits]]
 name = "ADDRESS_LIMIT"
 namespace_id = "7303"
 simple = { limit = 20, period = 60 }
+
+# Requests of one network in a minute that were never good: an address not of ours, a signature
+# of somebody else. After these, a minute without an answer.
+[[ratelimits]]
+name = "FAILURE_LIMIT"
+namespace_id = "7304"
+simple = { limit = 60, period = 60 }
+
+# Everything in a minute, addresses and packets each: what the relay costs has a top.
+[[ratelimits]]
+name = "TOTAL_LIMIT"
+namespace_id = "7305"
+simple = { limit = 20000, period = 60 }
