@@ -771,6 +771,52 @@ async def test_the_app_with_another_address_is_the_same_device(
     assert [a for a in addresses if a.startswith(RELAY)] == [moved["endpoint"]]
 
 
+async def test_a_browser_with_a_new_key_is_the_same_device(
+    db: AsyncSession, world: World, service: PushService, phoned: tuple[Actor, dict]
+) -> None:
+    _, on_phone = phoned
+    created = await subscribe(world.admin, device()[0])
+    for _ in range(push.MAX_SUBSCRIPTIONS - 2):
+        await subscribe(world.admin, device()[0])
+    moved = device()[0]
+    url = "/notifications/push/subscriptions"
+    assert (await world.admin.client.post(url, json=moved)).status_code == 409
+    # Neither the browser of somebody else nor the app of theirs.
+    theirs = await subscribe(world.editor, device()[0])
+    for other in (theirs, on_phone):
+        refused = await world.admin.client.post(url, json={**moved, "replaces": other["id"]})
+        assert (refused.status_code, refused.json()["code"]) == (404, "push.not_found")
+    again = await subscribe(world.admin, {**moved, "replaces": created["id"]})
+    assert again["id"] == created["id"]
+    addresses = await devices_of(db, world.admin)
+    assert len(addresses) == push.MAX_SUBSCRIPTIONS
+    assert moved["endpoint"] in addresses
+
+
+async def test_unread_is_counted_only_for_the_app(
+    db: AsyncSession,
+    world: World,
+    service: PushService,
+    phoned: tuple[Actor, dict],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, created = phoned
+    counted, count = [], push.service.counts
+
+    async def counts(*args, **kwargs):
+        counted.append(args)
+        return await count(*args, **kwargs)
+
+    monkeypatch.setattr(push.service, "counts", counts)
+    assert await run_push(db, world.admin) == 1
+    assert len(counted) == 1
+    url = f"/notifications/push/subscriptions/{created['id']}"
+    assert (await world.admin.client.delete(url)).status_code == 204
+    await subscribe(world.admin, device()[0])
+    assert await run_push(db, world.admin) == 1
+    assert len(counted) == 1
+
+
 async def test_a_device_the_person_removed_does_not_come_back_by_itself(
     db: AsyncSession, world: World, service: PushService, phoned: tuple[Actor, dict]
 ) -> None:
