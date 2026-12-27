@@ -373,6 +373,7 @@
     "accessRequestBlocked": "Al momento non puoi permettere di leggerlo.",
     "accessRequestNoEnd": "Questo accesso non può avere un ultimo giorno.",
     "accessRequestNotEnough": "Così non potrebbe comunque aprirlo: non è cambiato niente.",
+    "accessRequestChanged": "Quello che la richiesta concede è cambiato da quando l'hai aperta. Guardala di nuovo, poi rispondi.",
     "accessRequestGroup": "Questo gruppo non dà più l'accesso, oppure non puoi aggiungerci persone. Scegli un'altra risposta.",
     "accessRequestTooMany": "Hai inviato molte richieste in poco tempo. Aspetta un po', poi riprova.",
     "accessReviewOpen": "C’è già una revisione aperta.",

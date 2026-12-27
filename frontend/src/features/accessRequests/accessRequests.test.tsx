@@ -31,6 +31,7 @@ const request = {
   whole_project: true,
   raises_clearance: false,
   can_end: true,
+  shown: 'one',
   groups: [{ id: 'g', name: 'Sales team' }],
 } as AccessRequest
 
@@ -82,7 +83,7 @@ it('says that letting them read a page opens its project, and gives it', async (
   expect(await screen.findByText(/all of Sales/)).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Let them in' }))
   await waitFor(() => expect(screen.getAllByText('Rosa can open it now').length).toBeGreaterThan(0))
-  expect(sent[0]!.body).toEqual({ answer: 'read', ends_on: null })
+  expect(sent[0]!.body).toEqual({ answer: 'read', shown: 'one', ends_on: null })
 })
 
 it('shows what a group gives before adding to it', async () => {
@@ -120,6 +121,20 @@ it('shows what a group gives before adding to it', async () => {
     null,
     'seen',
   ])
+})
+
+it('shows again what changed meanwhile, to be chosen once more', async () => {
+  answers = [Response.json({ code: 'access_request.changed', detail: '' }, { status: 409 })]
+  show(<RequestCard id="r" workspace={workspace} />)
+  const give = await screen.findByRole('button', { name: 'Let them in' })
+  shown = { ...request, shown: 'two', raises_clearance: true }
+  await userEvent.click(give)
+  expect(await screen.findByText(/also raises the confidentiality limit of Rosa/)).toBeVisible()
+  expect(screen.getByRole('alert')).toHaveTextContent(/changed/)
+  expect(screen.getByRole('button', { name: 'Let them in' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('radio', { name: /Let them read it/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Let them in' }))
+  await waitFor(() => expect(sent[1]?.body).toMatchObject({ answer: 'read', shown: 'two' }))
 })
 
 it('only offers a no when nothing can be given, and says why', async () => {

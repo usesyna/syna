@@ -55,6 +55,8 @@ async def only(actor: Actor) -> dict:
 
 
 async def reply(actor: Actor, request: dict, answer: str, status: int = 204, **fields) -> dict:
+    if answer != "no":
+        fields = {"shown": request.get("shown"), **fields}
     response = await actor.client.post(
         f"/access-requests/{request['id']}/answer", json={"answer": answer, **fields}
     )
@@ -323,9 +325,9 @@ async def test_a_private_page_its_owner_cannot_share_is_said_to_be_so(world: Wor
     await change_privacy(world.owner, page, "self")
     inside = await create_page(world.owner, world.general, "Notes", parent_id=page["id"])
     await ask(world.viewer, f"/pages/{inside['id']}")
-    [notice] = await requests(world.owner)
-    assert (await only(world.owner))["blocked"] == "page"
-    await reply(world.owner, {"id": notice["source"]["id"]}, "read", 409)
+    request = await only(world.owner)
+    assert request["blocked"] == "page"
+    await reply(world.owner, request, "read", 409)
 
 
 async def test_a_private_channel_is_opened_by_who_manages_it(world: World) -> None:
@@ -501,3 +503,63 @@ async def test_the_requests_are_looked_at_a_few_at_a_time_and_all_in_turn(
     assert len(seen) == 1
     await tasks.look_again.func()
     assert len(set(seen)) == 2
+
+
+@pytest.mark.parametrize("what", ["raised", "moved"])
+async def test_what_changed_since_it_was_shown_is_not_given(world: World, what: str) -> None:
+    owner = world.owner.client
+    page = await create_page(world.owner, world.secret, "Plan", level_rank=0)
+    await ask(world.viewer, f"/pages/{page['id']}")
+    request = await only(world.owner)
+    before = await reach(world, world.viewer)
+    if what == "raised":
+        done = await owner.put(f"/pages/{page['id']}/level", json={"level_rank": 30})
+    else:
+        board = await owner.post(
+            f"/workspaces/{world.acme}/projects",
+            json={"name": "Board", "visibility": "private", "default_level_rank": 0},
+        )
+        done = await owner.post(
+            f"/pages/{page['id']}/move",
+            json={"project_id": board.json()["id"], "parent_id": None, "confirm_widening": True},
+        )
+    assert done.is_success, done.text
+    refused = await reply(world.owner, request, "read", 409)
+    assert refused["code"] == "access_request.changed"
+    await reply(world.owner, {"id": request["id"]}, "read", 422)
+    assert await reach(world, world.viewer) == before
+    # What it is now, shown again, can be given.
+    now = await only(world.owner)
+    assert now["shown"] != request["shown"]
+    await reply(world.owner, now, "read")
+    assert await opens_page(world.viewer, page)
+
+
+@pytest.mark.usefixtures("tree_sharing_clearance")
+async def test_who_may_not_know_the_asker_does_not_answer(world: World) -> None:
+    await limit(world, world.viewer, world.secret)
+    page = await create_page(world.editor, world.general, "Diary", level_rank=0)
+    await change_privacy(world.editor, page, "self")
+    await ask(world.viewer, f"/pages/{page['id']}", "Please")
+    request = await only(world.editor)
+    outside = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}",
+        json={
+            "all_projects": False,
+            "is_external": True,
+            "projects": [{"project_id": world.general, "role": None}],
+        },
+    )
+    assert outside.is_success, outside.text
+    # Told while they were inside, they no longer see it.
+    assert await requests(world.editor) == []
+    seen = await world.editor.client.get(f"/access-requests/{request['id']}")
+    assert seen.status_code == 404
+    await reply(world.editor, request, "no", 404)
+    async with SessionLocal() as session:
+        await session.execute(update(AccessRequest).values(status=RequestStatus.CLOSED))
+        await session.commit()
+    # Asked again, it finds nobody who can answer.
+    await ask(world.viewer, f"/pages/{page['id']}")
+    assert await requests(world.editor) == []
+    assert [row.status for row in await rows()] == [RequestStatus.CLOSED]

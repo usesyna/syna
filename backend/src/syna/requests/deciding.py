@@ -1,6 +1,7 @@
 """What can be answered to a request, and what each answer does. Access changes only through
 the functions that change it elsewhere, with their own checks; nothing here gives any."""
 
+import hashlib
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -71,6 +72,10 @@ class AccessRequestOut(BaseModel):
         description="Letting them read it raises their clearance, in every project."
     )
     can_end: bool = Field(description="Whether it can be for a time.")
+    shown: str = Field(
+        description="What an answer gives, as it is shown here: an answer that gives something "
+        "sends it back, and gives nothing when it changed meanwhile."
+    )
     groups: list[RequestGroup] = Field(
         description="Where the caller may add them, and which opens it."
     )
@@ -78,11 +83,13 @@ class AccessRequestOut(BaseModel):
 
 class LetRead(BaseModel):
     answer: Literal["read"]
+    shown: str = Field(description="Of the request, as it was shown.")
     ends_on: date | None = Field(default=None, description="Their last day.")
 
 
 class AddToGroup(BaseModel):
     answer: Literal["group"]
+    shown: str = Field(description="Of the request, as it was shown.")
     group_id: uuid.UUID
     ends_on: date | None = Field(default=None, description="Their last day in it.")
     confirm: str | None = Field(
@@ -121,6 +128,28 @@ class _Open:
     @property
     def can_end(self) -> bool:
         return self.blocked is None and not self.raises and (self.needs_project or self.alone)
+
+    @property
+    def whole_project(self) -> bool:
+        return (
+            self.blocked is None
+            and self.needs_project
+            and self.request.kind is not ThingKind.PROJECT
+        )
+
+    @property
+    def shown(self) -> str:
+        """Another one when an answer would give something else than what was shown."""
+        gives = (
+            self.project.id,
+            self.level_rank,
+            self.raises,
+            self.whole_project,
+            self.alone,
+            self.can_end,
+            self.blocked,
+        )
+        return hashlib.sha256(repr(gives).encode()).hexdigest()
 
 
 async def _load(
@@ -266,11 +295,10 @@ async def read(
         note=request.note,
         created_at=request.created_at,
         blocked=found.blocked,
-        whole_project=found.blocked is None
-        and found.needs_project
-        and request.kind is not ThingKind.PROJECT,
+        whole_project=found.whole_project,
         raises_clearance=found.raises,
         can_end=found.can_end,
+        shown=found.shown,
         groups=[RequestGroup(id=g.id, name=g.name) for g in await _groups(session, found)],
     )
 
@@ -291,6 +319,12 @@ async def decide(
             await asking.end(session, request, RequestStatus.DECLINED, principal.user_id)
             await asking.record(session, request, "decline")
             return
+        if answer.shown != found.shown:
+            raise ApiError(
+                409,
+                "access_request.changed",
+                "What this gives changed since it was shown: look at the request again",
+            )
         if isinstance(answer, AddToGroup):
             await _add_to_group(session, principal, found, answer)
         else:

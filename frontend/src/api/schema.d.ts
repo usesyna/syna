@@ -14217,6 +14217,11 @@ export interface components {
        * @description Letting them read it raises their clearance, in every project.
        */
       raises_clearance: boolean
+      /**
+       * Shown
+       * @description What an answer gives, as it is shown here: an answer that gives something sends it back, and gives nothing when it changed meanwhile.
+       */
+      shown: string
       /** Title */
       title: string
       /**
@@ -14443,6 +14448,11 @@ export interface components {
        * Format: uuid
        */
       group_id: string
+      /**
+       * Shown
+       * @description Of the request, as it was shown.
+       */
+      shown: string
     }
     /**
      * AdminConfirmation
@@ -25649,6 +25659,11 @@ export interface components {
        * @description Their last day.
        */
       ends_on?: string | null
+      /**
+       * Shown
+       * @description Of the request, as it was shown.
+       */
+      shown: string
     }
     /** LevelChangeOut */
     LevelChangeOut: {

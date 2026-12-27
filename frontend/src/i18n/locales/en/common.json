@@ -373,6 +373,7 @@
     "accessRequestBlocked": "You cannot let them read this, as things are now.",
     "accessRequestNoEnd": "This access cannot have a last day.",
     "accessRequestNotEnough": "This would not let them open it, so nothing was changed.",
+    "accessRequestChanged": "What this gives has changed since you opened it. Look at the request again, then answer.",
     "accessRequestGroup": "This group no longer opens it, or you cannot add people to it. Choose another answer.",
     "accessRequestTooMany": "You have sent many requests in a short time. Wait a while, then try again.",
     "accessReviewOpen": "A review is already open.",

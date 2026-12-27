@@ -195,6 +195,8 @@ Who answers has these choices:
 - **Add them to a group** that opens it, among the groups they may add people to. Syna first says what the group gives. A group that raises the person's confidentiality limit is offered only to an owner;
 - **No**. The person is not told, and asking again for the same thing reaches nobody for 30 days.
 
+If what is asked for was moved or its level changed after the request was opened, the answer gives nothing and Syna shows the request again as it is now.
+
 A request closes by itself when the access arrives in another way, or when the person leaves or the thing is deleted. One that nobody answers in 60 days closes too, without a word to the person, who can ask again. Asking again for the same thing joins the open request. Each person can send 10 requests an hour and have 20 open.
 
 Nobody answers their own request. Agents, bots, access tokens and apps neither ask nor answer. Requests from people outside the workspace go nowhere, and the page does not tell them so. Direct messages and private groups cannot be asked for.

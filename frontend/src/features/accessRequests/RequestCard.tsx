@@ -75,7 +75,10 @@ function Open({ request, workspace }: { request: AccessRequest; workspace: Works
       }
       setChange(null)
       setFailure(error)
-      if (isApiError(error, 404) || errorKey(error) === 'groupChanged')
+      const changed = isApiError(error) && error.code === 'access_request.changed'
+      // What it gives now is chosen after seeing it.
+      if (changed) setPicked(null)
+      if (changed || isApiError(error, 404) || errorKey(error) === 'groupChanged')
         void queryClient.invalidateQueries({ queryKey: ['access-requests', request.id] })
     }
   }
@@ -195,11 +198,16 @@ function Open({ request, workspace }: { request: AccessRequest; workspace: Works
                 group
                   ? {
                       answer: 'group',
+                      shown: request.shown,
                       group_id: group,
                       ends_on: endsOn,
                       confirm: change?.confirm ?? null,
                     }
-                  : { answer: 'read', ends_on: request.can_end ? endsOn : null },
+                  : {
+                      answer: 'read',
+                      shown: request.shown,
+                      ends_on: request.can_end ? endsOn : null,
+                    },
                 t('given', { name }),
               )
             }

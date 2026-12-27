@@ -422,6 +422,11 @@
             "title": "Raises Clearance",
             "type": "boolean"
           },
+          "shown": {
+            "description": "What an answer gives, as it is shown here: an answer that gives something sends it back, and gives nothing when it changed meanwhile.",
+            "title": "Shown",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -452,6 +457,7 @@
           "whole_project",
           "raises_clearance",
           "can_end",
+          "shown",
           "groups"
         ],
         "title": "AccessRequestOut",
@@ -959,10 +965,16 @@
             "format": "uuid",
             "title": "Group Id",
             "type": "string"
+          },
+          "shown": {
+            "description": "Of the request, as it was shown.",
+            "title": "Shown",
+            "type": "string"
           }
         },
         "required": [
           "answer",
+          "shown",
           "group_id"
         ],
         "title": "AddToGroup",
@@ -28047,10 +28059,16 @@
             ],
             "description": "Their last day.",
             "title": "Ends On"
+          },
+          "shown": {
+            "description": "Of the request, as it was shown.",
+            "title": "Shown",
+            "type": "string"
           }
         },
         "required": [
-          "answer"
+          "answer",
+          "shown"
         ],
         "title": "LetRead",
         "type": "object"

@@ -124,6 +124,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'access_request.blocked': 'accessRequestBlocked',
   'access_request.no_end': 'accessRequestNoEnd',
   'access_request.not_enough': 'accessRequestNotEnough',
+  'access_request.changed': 'accessRequestChanged',
   'access_request.group_changed': 'accessRequestGroup',
   'access_request.too_many': 'accessRequestTooMany',
   'access_review.open': 'accessReviewOpen',
@@ -232,6 +233,7 @@ type ErrorKey =
   | 'accessRequestBlocked'
   | 'accessRequestNoEnd'
   | 'accessRequestNotEnough'
+  | 'accessRequestChanged'
   | 'accessRequestGroup'
   | 'accessRequestTooMany'
   | 'accessReviewOpen'
