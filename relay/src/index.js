@@ -18,8 +18,8 @@
  *
  *   SEAL_KEY       32 random bytes in base64url:
  *                  openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
- *                  With another key every address stops working, and notifications stay off on
- *                  every device until its person turns them on again.
+ *                  With another key every address stops working, and a device receives nothing
+ *                  until its app is opened and asks for another, which it does once a week.
  *   APNS_KEY       the content of the .p8 file of the APNs key; APNS_KEY_ID and APNS_TEAM_ID
  *                  are the names of the key and of the team.
  *   FCM_ACCOUNT    the JSON of a Google service account that may only send messages.
