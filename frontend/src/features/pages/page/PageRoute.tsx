@@ -17,6 +17,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { unreached } from '@/features/app/waiting'
 import { useAway } from '@/lib/offline'
+import { inApp } from '@/lib/server'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { Trans, useTranslation } from 'react-i18next'
 import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
@@ -146,12 +147,12 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
   const { t } = useTranslation('pages')
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
-  // Read again from nothing after the connection fell, they leave the page where it is: it may
+  // In the app, read again from nothing after the connection fell, they leave the page where it is: it may
   // hold what was being typed, and says itself when it may no longer be read.
   const [known, setKnown] = useState({ of: workspace.id, projects: projects.data })
   if (projects.data ? projects.data !== known.projects : known.of !== workspace.id)
     setKnown({ of: workspace.id, projects: projects.data })
-  const listed = projects.data ?? known.projects
+  const listed = projects.data ?? (inApp ? known.projects : undefined)
   const project = listed?.find((item) => item.slug === slug)
   const [signedOut, setSignedOut] = useState(false)
   const page = usePage(pageId, {
@@ -187,9 +188,10 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
   )
 
   if ((projects.isPending && !listed) || page.isPending) return <PageSkeleton />
-  if (!listed) return <LoadError error={projects.error} onRetry={projects.refetch} />
-  // A server that does not answer takes nothing away either.
-  if (page.isError && !(page.data && unreached(page.error))) {
+  if (!listed || (projects.isError && !inApp))
+    return <LoadError error={projects.error} onRetry={projects.refetch} />
+  // Nor does a server that does not answer take anything away there.
+  if (page.isError && !(inApp && page.data && unreached(page.error))) {
     if (isApiError(page.error, 404) || isApiError(page.error, 403)) {
       if (fallback) return fallback
       return page.data ? <AccessLost projectHref={projectHref} /> : <NotFoundPage />

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/api/client'
 import type { Project, Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
@@ -11,7 +12,9 @@ import { Toaster } from '@/lib/toast'
 import type { PageOut } from '../api'
 import { PageRoute } from './PageRoute'
 
-const { workspace, project, page, passThrough, nothing } = vi.hoisted(() => ({
+const { asked, workspace, project, page, passThrough, nothing } = vi.hoisted(() => ({
+  // What went wrong while something was read again.
+  asked: { projects: null as unknown, page: null as unknown, inApp: false },
   workspace: {
     id: 'w1',
     slug: 'lume',
@@ -61,11 +64,27 @@ const { workspace, project, page, passThrough, nothing } = vi.hoisted(() => ({
 vi.mock('@/api/hooks', async (original) => ({
   ...(await original<typeof import('@/api/hooks')>()),
   useMe: () => ({ data: { user: { id: 'u1', name: 'Ada' } } }),
-  useProjects: () => ({ data: [project], isPending: false, isError: false }),
+  useProjects: () => ({
+    data: [project],
+    isPending: false,
+    isError: Boolean(asked.projects),
+    error: asked.projects,
+  }),
+}))
+vi.mock('@/lib/server', async (original) => ({
+  ...(await original<typeof import('@/lib/server')>()),
+  get inApp() {
+    return asked.inApp
+  },
 }))
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()),
-  usePage: () => ({ data: page, isPending: false, isError: false }),
+  usePage: () => ({
+    data: page,
+    isPending: false,
+    isError: Boolean(asked.page),
+    error: asked.page,
+  }),
   useRestorePage: () => ({ mutate: vi.fn(), isPending: false }),
   useUpdatePage: () => ({ mutate: vi.fn(), isPending: false }),
 }))
@@ -100,7 +119,7 @@ vi.mock('./SyncIndicator', () => ({ SyncIndicator: nothing }))
 vi.mock('./LevelControl', () => ({ LevelControl: nothing }))
 vi.mock('./TitleField', () => ({ TitleField: nothing }))
 
-function show() {
+function open() {
   globalThis.fetch = (async () =>
     Response.json({ detail: 'not stubbed' }, { status: 404 })) as typeof fetch
   const router = createMemoryRouter(
@@ -118,6 +137,10 @@ function show() {
       </TooltipProvider>
     </QueryClientProvider>,
   )
+}
+
+function show() {
+  open()
   return screen.getByRole('button', { name: 'Page actions' })
 }
 
@@ -137,6 +160,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup()
+  Object.assign(asked, { projects: null, page: null, inApp: false })
 })
 
 describe('the page menu', () => {
@@ -160,3 +184,16 @@ describe('the page menu', () => {
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 })
+
+it.each(['page', 'projects'] as const)(
+  'says that the %s could not be read again on the website, and leaves the page in the app',
+  (what) => {
+    asked[what] = new ApiError(503)
+    open()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Page actions' })).toBeNull()
+    cleanup()
+    asked.inApp = true
+    expect(show()).toBeInTheDocument()
+  },
+)
