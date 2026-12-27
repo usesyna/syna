@@ -330,7 +330,9 @@ function Row({
             {t(
               item.failure === 'conversation.managers_post'
                 ? 'scheduled.reasons.managers_post'
-                : `scheduled.reasons.${final ? (item.failure as 'no_access' | 'archived') : 'other'}`,
+                : item.failure === 'message.not_delivered'
+                  ? 'scheduled.reasons.not_delivered'
+                  : `scheduled.reasons.${final ? (item.failure as 'no_access' | 'archived') : 'other'}`,
               {
                 code: item.failure ?? '',
               },

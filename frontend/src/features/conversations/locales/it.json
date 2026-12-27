@@ -609,7 +609,8 @@
       "no_access": "Il messaggio non è stato inviato: non puoi più scrivere in questa conversazione. Il testo resta tuo.",
       "archived": "Il messaggio non è stato inviato: il canale è stato archiviato. Il testo resta tuo.",
       "other": "Non è stato possibile inviare questo messaggio ({{code}}). Puoi inviarlo di nuovo o scegliere un altro momento.",
-      "managers_post": "Il messaggio non è stato inviato: in questo canale ora scrivono solo i gestori. Il testo resta tuo."
+      "managers_post": "Il messaggio non è stato inviato: in questo canale ora scrivono solo i gestori. Il testo resta tuo.",
+      "not_delivered": "Il messaggio non è stato inviato: non può essere consegnato. Il testo resta tuo."
     },
     "draftsTitle": "Bozze",
     "draftDeleted": "Bozza eliminata",

@@ -609,7 +609,8 @@
       "no_access": "This message was not sent: you can no longer write in this conversation. The text is yours to keep.",
       "archived": "This message was not sent: the channel was archived. The text is yours to keep.",
       "other": "This message could not be sent ({{code}}). You can send it again or choose another time.",
-      "managers_post": "The message was not sent: only the managers post in this channel now. The text is still yours."
+      "managers_post": "The message was not sent: only the managers post in this channel now. The text is still yours.",
+      "not_delivered": "The message was not sent: it cannot be delivered. The text is still yours."
     },
     "draftsTitle": "Drafts",
     "draftDeleted": "Draft deleted",
