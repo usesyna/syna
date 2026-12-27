@@ -33,6 +33,8 @@ struct Waiting {
         var title: String?
         var text: String?
         var note: String?
+        /// What only the page understands, as a message and where it goes.
+        var more: String?
         var files: [File] = []
     }
 
@@ -84,10 +86,24 @@ struct Waiting {
         }
     }
 
+    /// How long a thing waits for a person who was signed out.
+    private static let longest: TimeInterval = 30 * 86_400
+
+    func dropOld(of server: UUID) {
+        for place in contents(of: home(server)) {
+            let at = try? place.resourceValues(forKeys: [.creationDateKey]).creationDate
+            if let at, at.timeIntervalSinceNow < -Self.longest { try? FileManager.default.removeItem(at: place) }
+        }
+    }
+
+    func has(_ id: UUID, for server: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: home(server, id).path)
+    }
+
     // MARK: - Writing
 
     /// Keeps a thing with its files, all of it or nothing.
-    func add(_ item: Item, files: [URL], for place: Place) throws {
+    func add(_ item: Item, files: [URL], types: [String] = [], for place: Place) throws {
         let sizes = try files.map { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 }
         for (file, size) in zip(files, sizes) where size > place.maxBytes ?? Self.usualMax {
             throw TooLarge(name: file.lastPathComponent)
@@ -113,7 +129,7 @@ struct Waiting {
                 try Self.seal(file, into: started.appending(path: String(index)), key) {
                     Self.mark(item.id, index, $0)
                 }
-                item.files.append(.init(name: file.lastPathComponent, type: file.mimeType, size: sizes[index]))
+                item.files.append(.init(name: file.lastPathComponent, type: types.isEmpty ? file.mimeType : types[index], size: sizes[index]))
             }
             let sealed = try AES.GCM.seal(
                 JSONEncoder().encode(item), using: key, authenticating: Self.mark(item.id, -1, 0))
