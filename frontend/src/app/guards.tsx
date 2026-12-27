@@ -12,6 +12,7 @@ import { paths } from '@/lib/paths'
 export function RootRedirect() {
   const instance = useInstance()
   const me = useMe()
+  const { key } = useLocation()
   if (instance.isPending || me.isPending) return <BootSkeleton />
   if (instance.isError) return <LoadError error={instance.error} onRetry={instance.refetch} />
   if (instance.data.setup_required) return <Navigate to={paths.setup} replace />
@@ -19,7 +20,8 @@ export function RootRedirect() {
   if (!me.data) return <Navigate to={paths.login()} replace />
   const { workspaces } = me.data
   const target = landingWorkspace(workspaces)
-  return <Navigate to={target ? paths.workspace(target.slug) : paths.account} replace />
+  // A link that leads here again stops a redirect still loading its page: then it starts anew.
+  return <Navigate key={key} to={target ? paths.workspace(target.slug) : paths.account} replace />
 }
 
 /** Signed-in area: sends anyone else to sign in, and back here afterwards. */
