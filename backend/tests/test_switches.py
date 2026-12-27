@@ -2,6 +2,7 @@
 the setting, and none goes around it."""
 
 import ast
+import asyncio
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -15,12 +16,13 @@ import syna
 from syna import permissions
 from syna.agents.models import AgentRun
 from syna.automations import database_rules
-from syna.workspaces import settings
-from syna.workspaces.models import Action, ProjectMember, Workspace
+from syna.db import SessionLocal
+from syna.workspaces import settings, tasks
+from syna.workspaces.models import Action, GroupMember, ProjectMember, Workspace
 
 from .agents_support import create_agent
 from .agents_support import setup as agent_setup
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .connection_fakes import Scenario, install, load
 from .database_support import create_database
 from .mcp_support import call, connect
@@ -221,6 +223,48 @@ async def test_a_switch_is_changed_by_who_administers_in_the_browser(
 
 
 # --- Creating projects ------------------------------------------------------------------
+@pytest.mark.parametrize("way", ["switch", "model"])
+async def test_two_changes_of_the_settings_at_once_both_stay(world: World, way: str) -> None:
+    client, url = world.owner.client, f"/workspaces/{world.acme}"
+    async with SessionLocal() as other:
+        workspace = await other.get_one(
+            Workspace, uuid.UUID(world.acme), with_for_update={"key_share": True}
+        )
+        workspace.settings = {**workspace.settings, "stale_page_days": 30}
+        await other.flush()
+        if way == "switch":
+            request = client.patch(f"{url}/settings", json={"create_projects": "editors"})
+        else:
+            body = {"provider": "openai_compatible", "model": "small"}
+            request = client.put(f"{url}/models/chat", json=body)
+        task = asyncio.create_task(request)
+        await wait_until_blocked(task)
+        assert not task.done()
+        await other.commit()
+    response = await task
+    assert response.status_code == 200, response.text
+    saved = (await client.get(f"{url}/settings")).json()
+    assert saved["stale_page_days"] == 30
+    if way == "switch":
+        assert saved["create_projects"] == "editors"
+
+
+async def test_a_group_that_is_gone_is_chosen_for_nothing(world: World) -> None:
+    group = await to_group(world, Action.CREATE_PROJECTS, world.editor)
+    stays = await new_group(world, "Stays")
+    await switch(world, allowed_groups={"export": [group["id"], stays["id"]]})
+    path = f"/workspaces/{world.acme}/groups/{group['id']}"
+    response = await world.owner.client.delete(path)
+    if response.status_code == 409:
+        confirm = response.json()["params"]["change"]["confirm"]
+        response = await world.owner.client.delete(path, params={"confirm": confirm})
+    assert response.status_code == 204, response.text
+    found = (await world.owner.client.get(f"/workspaces/{world.acme}/settings")).json()
+    assert found["allowed_groups"] == {"create_projects": [], "export": [stays["id"]]}
+    # What was chosen can be sent back as it is.
+    await switch(world, allowed_groups=found["allowed_groups"])
+
+
 
 
 async def test_projects_are_created_by_who_may_in_every_way(

@@ -392,10 +392,15 @@ async def remove_group(session: AsyncSession, group: Group) -> set[uuid.UUID]:
     """Delete a group: its people keep what they have by other ways. Returns those whose
     access changed, for the caller to say so."""
     await _hold_groups(session, Group.id == group.id)
-    people = await session.scalars(
-        select(GroupMember.user_id).where(GroupMember.group_id == group.id)
+    # The settings no longer name it. Before the people, as who joins takes them.
+    workspace = await session.get_one(
+        Workspace, group.workspace_id, with_for_update={"key_share": True}, populate_existing=True
     )
-    people = people.all()
+    named = workspace.settings.get("allowed_groups") or {}
+    if any(str(group.id) in ids for ids in named.values()):
+        left = {action: [i for i in ids if i != str(group.id)] for action, ids in named.items()}
+        workspace.settings = {**workspace.settings, "allowed_groups": left}
+    people = await people_of(session, group)
     await lock_people(session, group.workspace_id, people)
     await session.delete(group)
     await session.flush()
