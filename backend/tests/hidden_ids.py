@@ -1578,6 +1578,7 @@ SENT: dict[str, Ask] = {
         {"block_id": "x", "base_version": 1}
     ),
     "POST /trash/{kind}/{target_id}/restore": Ask({}, path="kind=project", by="owner"),
+    "POST /memory/reports/{report_id}/resolve": Ask({"resolution": "dismissed"}),
     "PUT /agents/{agent_id}/enabled": Ask({"enabled": True}),
     "PUT /agents/{agent_id}/budget": Ask({"monthly_budget_usd": 1}),
     "PUT /projects/{project_id}/files/{file_id}/level": Ask({"level_rank": 10}),

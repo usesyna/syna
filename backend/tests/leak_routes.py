@@ -188,6 +188,10 @@ QUERIES: dict[str, list[dict]] = {
     "/workspaces/{workspace_id}/guests/{user_id}/conversion": [
         {"role": "editor", "clearance_rank": 0}
     ],
+    "/reports/options": [
+        *({"kind": "page", "target_id": f"@{n}"} for n in ("hub", "private", "row", "deal")),
+        *({"kind": "message", "target_id": f"@{n}"} for n in ("message", "closed_message")),
+    ],
     "/projects/{project_id}/merge-into/preview": [{"target_project_id": "@beta"}],
     "/synced-blocks/{block_id}/detach": [{"page_id": "@below"}, {"page_id": "@private"}],
     "/mcp/claude-code/channels": [{"project_id": "@general", "level_rank": 0}],
