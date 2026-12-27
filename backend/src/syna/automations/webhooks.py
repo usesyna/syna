@@ -336,6 +336,9 @@ async def get_webhook(
     if access is None:
         raise _not_found()
     if not access.role.at_least(Role.ADMIN):
+        project_id = webhook.project_id
+        if project_id and not await permissions.get_project_access(session, principal, project_id):
+            raise _not_found()
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
             "permission.role_required",
