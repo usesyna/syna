@@ -54,7 +54,7 @@ The choices are **Nobody**, **Who manages the workspace**, **Who can write**, **
 - **Only these groups** adds who manages the workspace. When a person is in two groups, one that allows it is enough.
 - A permission does not replace the role. It always takes being able to edit a page to publish it, managing a project to export it whole, and writing in the workspace to create a project, a source or an agent.
 - External people never create projects or agents.
-- Whoever creates a project manages it. Whoever creates an agent gives it their own access, and changes only their own.
+- Whoever creates a project manages it. Whoever creates an agent gives it their own access, and changes only their own. The agents of people who are not admins have [more limits](agents.md#agents-of-people-who-are-not-admins).
 
 A person who cannot do something sees why, in the place where they would do it: "Only who manages this workspace can export." The rule is applied by the server in every way in: the app, the API, the tools of assistants, agents, automations and work left to finish in the background.
 

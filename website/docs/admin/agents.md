@@ -31,9 +31,21 @@ To let it post or answer in a channel, add it to the channel as you add a [bot](
 
 ## Who it works for
 
-An agent has no access of its own. It works with the access of one person, narrowed by what you chose above: the one who last saved it or turned it on. Whoever saves it takes that place, so nobody can make an agent do what they could not do themselves. If you save an agent that reads a project you cannot open, it loses that project.
+An agent has no access of its own. It works with the access of one person, narrowed by what you chose above: the one who last saved it. Whoever saves it takes that place, so nobody can make an agent do what they could not do themselves. Turning it on takes that place only when the person can no longer have agents. If you save an agent that reads a project you cannot open, it loses that project.
 
-Access is checked at every step. When that person can no longer create agents, because the workspace stopped letting them or they left the group that lets them, the agent pauses until somebody who can turns it on. Who has the duty **AI and costs** sees what each agent costs, sets its monthly limit and turns it off, and does not read its instructions.
+Access is checked at every step. When somebody else asks the agent for something, it reads only what both can read. When that person can no longer create agents, because the workspace stopped letting them or they left the group that lets them, the agent pauses until somebody who can turns it on. Who has the duty **AI and costs** sees what each agent costs, sets its monthly limit and turns it off, and does not read its instructions.
+
+## Agents of people who are not admins
+
+At first only admins create agents. To let others, open **Who can do what**, then **Create agents**. Their agents have the same rules as any other, and these:
+
+- They read and write only in the projects where that person can write. A project the person only reads is out of reach.
+- When the person loses the permission, a project or the workspace, the agent stops at the next step, also in the middle of a run.
+- All the agents of one person share a monthly limit, on top of the budget of each. It is 5 US dollars at first; admins change it under **Agents**, **Monthly limit for each person's agents**. With 0 only the agents of admins work. Deleting an agent does not give its cost back.
+- One person can have up to 10.
+- They use only the models an admin set up for the workspace.
+
+Admins see every agent, what it costs and how its runs ended. What a run read and wrote is shown to an admin only when they can open all of it. An agent that an admin, or who has the duty **AI and costs**, turned off can be turned on again only by an admin.
 
 ## Which model it uses
 
@@ -65,6 +77,7 @@ An agent does one run at a time. What an agent writes never starts an agent or a
 | Changes and proposals in one run | You choose it, up to 50. Each row counts as one, also the rows a date moves with it. |
 | Time of one run                  | 10 minutes                                                                           |
 | Steps of one run                 | 16 turns with the model and 30 uses of its tools                                     |
+| Agents of one person, together   | 5 US dollars a month unless an admin changes it. Not for the agents of admins.       |
 | Runs of one agent                | 12 per hour                                                                          |
 | Runs in one workspace            | 60 per hour                                                                          |
 | Mentions by one person           | 6 in 10 minutes                                                                      |
@@ -88,4 +101,4 @@ A model can still be misled inside those bounds, for example into writing a wron
 - **Delete the agent** removes it with its log and takes it out of its channels. What it wrote stays. Its account cannot be used again, not even as a bot. During a [legal hold](message-retention.md#legal-hold) an agent can only be turned off.
 - Who runs the server can stop every agent of every workspace: **Administration**, **AI and agents**, **Agents of the workspaces**.
 
-What agents change is also in the [audit log](audit.md), with the agent, its run and the admin behind it.
+What agents change is also in the [audit log](audit.md), with the agent, its run and the person behind it.
