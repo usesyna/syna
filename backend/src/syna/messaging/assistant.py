@@ -84,7 +84,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, limits, permissions, realtime
 from syna.auth.models import User
-from syna.auth.principal import principal_of_user
+from syna.auth.principal import principals_of_users
 from syna.db import SessionLocal
 from syna.messaging import messages
 from syna.messaging.access import people, readers_now, to_readers
@@ -238,8 +238,7 @@ async def reader_principals(session: AsyncSession, conversation: Conversation) -
     them read is what may be said there (``search.retrieve_shared`` and
     ``search.readable_now_shared``, for an answer of the assistant and for what a rule posts).
     """
-    reader_ids = await readers_now(session, conversation)
-    return [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
+    return await principals_of_users(session, await readers_now(session, conversation))
 
 
 async def _question(

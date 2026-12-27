@@ -43,7 +43,7 @@ guests; one on neither serves members only.
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Literal
 
@@ -322,6 +322,26 @@ async def principal_of_user(
         user_id=user_id,
         two_step_verified=bool(await session.scalar(select(verified).where(User.id == user_id))),
     )
+
+
+async def principals_of_users(
+    session: AsyncSession, user_ids: Collection[uuid.UUID]
+) -> list[Principal]:
+    """:func:`principal_of_user` for each of these people, in the order of their ids, with one
+    query."""
+    if not user_ids:
+        return []
+    verified = dict(
+        (
+            await session.execute(
+                select(User.id, user_two_step_verified()).where(User.id.in_(user_ids))
+            )
+        ).all()
+    )
+    return [
+        Principal(user_id=user_id, two_step_verified=bool(verified.get(user_id)))
+        for user_id in sorted(user_ids)
+    ]
 
 
 def _valid_token() -> Select:
