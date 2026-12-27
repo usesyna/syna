@@ -797,8 +797,9 @@ async def regenerate_invite(
     invite.group_ids = [str(group_id) for group_id in there]
     await _ensure_within_duty(session, actor, invite)
     await _ensure_link_is_theirs(session, actor, invite.email)
-    if not actor.role.at_least(Role.ADMIN):
-        # The new link is theirs, and ends with their duty.
+    # The new link is theirs, and holds as long as they may give what it does. One of a guest is
+    # for the conversations of who invited: theirs only once it stopped working.
+    if invite.role is not Role.GUEST or not await still_grants(session, invite):
         invite.invited_by_id = actor.user_id
     token = new_token()
     invite.token_hash = hash_token(token)

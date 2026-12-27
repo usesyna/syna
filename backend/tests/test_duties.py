@@ -325,6 +325,22 @@ async def test_rows_everybody_reads_stop_no_invitation(
     assert renewed.is_success, renewed.text
 
 
+async def test_who_sends_an_invitation_again_is_who_invites(
+    api: Api, world: World, keeper: Actor
+) -> None:
+    made = (await invited(world, keeper)).json()
+    await put(world, world.owner, keeper, 200, status="suspended")
+    renewed = await world.admin.client.post(
+        f"/workspaces/{world.acme}/invites/{made['id']}/regenerate"
+    )
+    assert renewed.json()["invited_by_name"] == "Admin"
+    accepted = await api.client().post(
+        f"/auth/invites/{renewed.json()['token']}/accept",
+        json={"name": "New", "password": PASSWORD},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+
 async def test_the_list_of_invitations_names_no_project_they_do_not_open(
     world: World, keeper: Actor
 ) -> None:
