@@ -1,10 +1,10 @@
 ---
 title: Review inbox and knowledge health
 nav: Review and health
-description: Approve the facts Syna extracted, fix what people reported, and keep pages and answers trustworthy with the pages to review and the questions nobody could answer.
+description: Approve the facts Syna extracted, fix what people reported, and keep pages and answers trustworthy with the pages to review, the contradictions and the questions nobody could answer.
 ---
 
-Two places help the people who write keep the knowledge true. The **review inbox** holds what waits for a person's decision: extracted facts and reported items. **Knowledge health** shows what is getting old or missing: pages nobody has checked for a long time and questions Ask Syna could not answer.
+Two places help the people who write keep the knowledge true. The **review inbox** holds what waits for a person's decision: extracted facts and reported items. **Knowledge health** shows what is getting old, missing or in disagreement: pages nobody has checked for a long time, questions Ask Syna could not answer and contradictions.
 
 Both exist for the whole workspace (sidebar, **Projects**, **All projects**, tabs **Review inbox** and **Health**) and for each project (the project's tabs of the same names). The **Review inbox** tab shows how many items wait.
 
@@ -30,6 +30,10 @@ Who uses it: the editors of a project for that project, and owners and admins fo
 Pages nobody has edited or confirmed for a long time: 180 days by default, from 1 to 3650 (owners and admins change it from **Change it in settings**, which opens **When a page is old** in **Settings, Sharing and data**). Databases, rows and whiteboards are not listed. The list puts first the pages people still rely on, with how many pages link to each and how many facts come from it, counted only among what you can read. A page nothing links to says so.
 
 Open a page to update it, or choose **Still accurate** if it is right as it is. A page can also be confirmed from its own header, **Mark as reviewed**; readers then see "Reviewed … by …" there, and the count starts again.
+
+### Contradictions
+
+Facts that disagree, and [sources that say different things](ask.md#dates-and-sources-that-disagree), wait here side by side, one pair at a time. Choose which one applies, or say that both do; no source is changed. **See decisions** shows what was decided, and a decision can be undone. People who can decide also find one line about them in their [Inbox](sidebar.md#inbox), which does not count in its number.
 
 ### Unanswered questions
 

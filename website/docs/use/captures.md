@@ -5,13 +5,13 @@ description: Keep a link, a passage, a photo, a voice note or a thought in a pri
 
 Captures are your inbox for things worth keeping: a web page, a passage you selected, a photo, something you said aloud, a note to yourself. You drop them in without choosing where they go, and file them into a project when you have a moment. Only you see your captures: not workspace owners or admins, not instance admins. A capture is not searchable or citable until you file it.
 
-**Captures** at the top of the sidebar opens the inbox, with the number waiting.
+Your captures wait in the [**Inbox**](sidebar.md#inbox), at the top of the sidebar, under **To file**. **Open your captures** in the palette (⌘K) shows them all on their own page.
 
 ## Capture
 
 From anywhere:
 
-- **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). One thing is enough: a **Link**, a **Title**, a **Text**, a **Note**, or up to 10 files, 100 MB together. Choose them with **File**, paste them or drop them on the form; **Voice** records a note, and on a phone **Photo** opens the camera. Then **Save to inbox** (⌘Enter).
+- **In Syna**: **New capture** on the Captures page, or **Capture a link or a note** in the palette (⌘K). One thing is enough: a **Link**, a **Title**, a **Text**, a **Note**, or up to 10 files, 100 MB together. Choose them with **File**, paste them or drop them on the form; **Voice** records a note, and on a phone **Photo** opens the camera. Then **Save to inbox** (⌘Enter).
 - **From any web page**: the bookmarklet. Open **Settings, Agents and apps**, **From the browser**, and drag **Save to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
 - **From the Syna app**: in any other app choose **Share**, then **Syna**. You see which server it goes to, and can choose another one if you use several. What you share is kept encrypted on the phone and leaves the next time you open Syna, which tells you when it has arrived; until then it is listed in **Settings, Security**, **Waiting to be sent**. After 30 days it is no longer sent, and says so there: share it again. Removing the server from the app removes what was waiting for it.
 - **From the home screen**: the **Capture** widget of the Syna app starts a note, a photo or a voice note with one tap. See [Widgets](#widgets).

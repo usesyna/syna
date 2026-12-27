@@ -15,8 +15,9 @@ From top to bottom:
 | Workspace switcher | The workspace you are in; open it to switch, or to create a company workspace. |
 | **Search or jump to** (⌘K) | The palette: pages, memories, places and actions by name, and the full search. See [Search](search.md). |
 | **Home** | Your start page in this workspace. See [Home](#home). |
+| **Inbox** | What waits for you: mentions and replies, things to review or approve, captures to file. See [Inbox](#inbox). |
+| **My tasks** | The open database rows assigned to you. |
 | **Ask Syna** (⌘J) | Questions answered from what you can read. See [Ask Syna](ask.md). |
-| **Captures** | Your private inbox of links and notes. See [Captures](captures.md). |
 | **Favourites** | Your shortcuts, once you have any. |
 | **Projects** | **All projects** first, then each project with its tree of pages, databases and whiteboards. A small red dot after a project's name means one of its sources needs attention: select it to open the project's **Sources** tab. |
 | **Conversations** | Threads, saved messages, drafts and scheduled messages, your own sections, channels by project, direct messages. When the sidebar shows all your workspaces it is called **Messages** and lists your channels by name, then your direct messages: your favourites, what you have not read, and what was written or created in the last 30 days. **All messages** has the rest. See [Conversations](conversations.md). |
@@ -30,6 +31,10 @@ Everything also has a name in the palette: type "people", "graph" or "settings" 
 ## Home
 
 Home is as wide as the pages of the workspace (**Settings, General**, **Width**). To change it only for you, choose **Narrow** or **Wide** in the bar at the top of Home. Syna remembers the choice for this workspace in this browser; a phone always uses the whole screen.
+
+## Inbox
+
+The **Inbox** gathers what waits for you, in the tabs **All**, **Mentions and replies**, **To review**, **To approve**, **Tasks**, **To file** and **To sort**. Open an entry to act on it where you are: reply, approve or reject, file a capture, mark a task done, or **Snooze until tomorrow**. **By type** and **By workspace** group the list. **My tasks** lists every open row assigned to you, not only those that are due.
 
 ## Settings
 
