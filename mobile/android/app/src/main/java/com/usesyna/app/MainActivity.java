@@ -16,6 +16,9 @@ import org.json.JSONObject;
 /** The web side of one server, or of none: another server starts it again, with its storage. */
 public class MainActivity extends BridgeActivity {
 
+    /** The one this web view is for, whatever is chosen next: another gets another view. */
+    Server server;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         Servers.start(getApplicationContext());
@@ -27,7 +30,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void load() {
         WebView view = findViewById(com.getcapacitor.android.R.id.webview);
-        Server server = Servers.active();
+        server = Servers.active();
+        // The page would not know it is the app, and would stay blank.
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            setContentView(R.layout.old_webview);
+            return;
+        }
         // Before anything else: a web view that was used cannot change where it keeps its data.
         if (server != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             ProfileStore.getInstance().getOrCreateProfile(server.id);

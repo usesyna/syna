@@ -4,4 +4,5 @@
     <string name="title_activity_main">Syna</string>
     <string name="package_name">com.usesyna.app</string>
     <string name="custom_url_scheme">com.usesyna.app</string>
+    <string name="old_webview">Syna needs a newer version of Android System WebView. Update it from the Play Store, then open Syna again.</string>
 </resources>
