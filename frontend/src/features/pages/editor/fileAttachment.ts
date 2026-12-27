@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import { kindOfName } from '@/features/files/limits'
+import { inApp, serverOrigin } from '@/lib/server'
 import type { PageEditor } from './schema'
 import { isolateUndo } from './undo'
 
@@ -8,13 +9,14 @@ import { isolateUndo } from './undo'
 export function fileAddress(value: string) {
   if (!value.trim()) return null
   try {
-    const url = new URL(value, window.location.origin)
+    const url = new URL(value, serverOrigin)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
     const id =
-      url.origin === window.location.origin
+      url.origin === serverOrigin
         ? /^\/api\/v1\/attachments\/([\da-f-]{36})\/content$/i.exec(url.pathname)?.[1]
         : undefined
-    return { id, href: url.href }
+    // In the app the files of the server open from the page's own address.
+    return { id, href: id && inApp ? url.pathname : url.href }
   } catch {
     return null
   }

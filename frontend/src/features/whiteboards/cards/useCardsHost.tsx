@@ -22,6 +22,7 @@ import { pagePaths } from '@/features/pages/paths'
 import { draggedRow } from '@/features/pages/tree/ProjectPageTree'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
+import { serverOrigin } from '@/lib/server'
 import { useRestoreWhiteboard } from '../api'
 import { whiteboardPaths } from '../paths'
 import { useBoardCards } from './api'
@@ -205,7 +206,7 @@ export function useCardsHost({ whiteboardId, excalidraw, editable, onOpenCard }:
   const onPaste = useCallback<NonNullable<ExcalidrawProps['onPaste']>>(
     (data) => {
       if (!editable || !data.text) return true
-      const targets = parsePastedLinks(data.text, window.location.origin)
+      const targets = parsePastedLinks(data.text, serverOrigin)
       if (!targets) return true
       const at = pointer.current ?? undefined
       void refine(targets).then((refined) => addCards(refined, at))

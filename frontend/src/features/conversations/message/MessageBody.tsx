@@ -13,6 +13,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
+import { serverOrigin } from '@/lib/server'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
 import { isEmojiOnly } from '../emoji/data'
 import { useMentionGroups } from '../groups'
@@ -49,8 +50,8 @@ export function ownLink(
 ): { kind: 'page' | 'whiteboard'; id: string } | null {
   if (!href) return null
   try {
-    const url = new URL(href, window.location.origin)
-    if (url.origin !== window.location.origin) return null
+    const url = new URL(href, serverOrigin)
+    if (url.origin !== serverOrigin) return null
     const match = OWN_LINK.exec(url.pathname)
     if (!match) return null
     return { kind: match[1] === 'pages' ? 'page' : 'whiteboard', id: match[2]!.toLowerCase() }

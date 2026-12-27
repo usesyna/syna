@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { fullDate, timeAgo } from '@/features/pages/time'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { pageAddress } from '@/lib/server'
 import type { Comment, CommentThread } from './api'
 import { CommentBody } from './CommentBody'
 import { useComments } from './CommentsContext'
@@ -48,7 +49,7 @@ export function ThreadView({ thread, variant, active }: ThreadViewProps) {
   const focusReply = comments.replyRequest?.id === thread.id ? comments.replyRequest.at : undefined
 
   function copyLink() {
-    const url = new URL(window.location.href)
+    const url = pageAddress()
     url.searchParams.set('thread', thread.id)
     void navigator.clipboard
       .writeText(url.toString())

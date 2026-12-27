@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoadError } from '@/components/LoadError'
 import { ListLoading } from '@/components/ListLoading'
+import { serverOrigin } from '@/lib/server'
 import { useDatabaseContext } from '../context'
 import { useViewControls } from '../viewContext'
 import {
@@ -45,7 +46,7 @@ function EditForm({ databaseId, viewId }: { databaseId: string; viewId: string }
       state={state.data}
       properties={database.properties}
       people={people}
-      internalUrl={new URL(`/forms/${viewId}`, window.location.origin).href}
+      internalUrl={new URL(`/forms/${viewId}`, serverOrigin).href}
       save={async (settings) => {
         const updated = await saveForm(databaseId, viewId, settings)
         queryClient.setQueryData(key, updated)

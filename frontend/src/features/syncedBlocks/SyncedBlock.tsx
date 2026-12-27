@@ -33,6 +33,7 @@ import type { PageEditor } from '@/features/pages/editor/schema'
 import i18n from '@/i18n'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { serverOrigin } from '@/lib/server'
 import { useSyncedBlock, useSyncedBlocksEnabled, useUpdateSyncedBlock, visitOf } from './api'
 import type { SyncedBlock } from './api'
 import { splitLine } from './content'
@@ -383,9 +384,7 @@ function SyncedMenu({
             icon={<Link2 aria-hidden />}
             onSelect={() =>
               void navigator.clipboard
-                ?.writeText(
-                  `${window.location.origin}/pages/${pageId}#${syncedAnchor(shown.containerId)}`,
-                )
+                ?.writeText(`${serverOrigin}/pages/${pageId}#${syncedAnchor(shown.containerId)}`)
                 .then(() => notify({ tone: 'success', title: t('menu.copied') }))
             }
           >

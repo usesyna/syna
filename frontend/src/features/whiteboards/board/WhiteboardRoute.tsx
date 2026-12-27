@@ -52,6 +52,7 @@ import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
+import { pageAddress } from '@/lib/server'
 import { useRestoreWhiteboard, useSetWhiteboardIcon, useWhiteboard, whiteboardKeys } from '../api'
 import type { Whiteboard } from '../api'
 import { BoardIcon } from '../BoardIcon'
@@ -258,7 +259,7 @@ function BoardView({
     [board.title, notify, t],
   )
   const copyLink = () =>
-    void navigator.clipboard.writeText(window.location.href).then(
+    void navigator.clipboard.writeText(pageAddress().href).then(
       () => notify({ title: t('board.linkCopied') }),
       () => notify({ tone: 'error', title: t('board.linkCopyFailed') }),
     )

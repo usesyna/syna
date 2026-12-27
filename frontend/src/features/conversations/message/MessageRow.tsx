@@ -59,6 +59,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { AssistantBody } from '../assistant/AssistantBody'
 import { QuestionLine } from '../assistant/AnsweringRow'
 import { CallCard } from '@/features/calls/CallCard'
+import { serverOrigin } from '@/lib/server'
 import { Attachments } from './Attachments'
 import type { MessageAction } from './actions'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
@@ -225,7 +226,7 @@ function MessageRowContent({
 
   function copyLink() {
     void navigator.clipboard
-      ?.writeText(new URL(context.linkTo(message), window.location.origin).toString())
+      ?.writeText(new URL(context.linkTo(message), serverOrigin).toString())
       .then(() => context.say(t('actions.linkCopied')))
   }
 

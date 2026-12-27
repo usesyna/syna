@@ -23,6 +23,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { isCancelled, useConfirmed } from '@/features/account/confirmation'
 import { useToast } from '@/lib/toast'
+import { serverOrigin } from '@/lib/server'
 import { adminKeys } from './api'
 import type { IdentityProvider } from './api'
 import {
@@ -304,7 +305,7 @@ function Guide() {
         </ol>
         <div className="grid gap-1.5">
           <CopyField
-            value={defaultRedirectUri(window.location.origin)}
+            value={defaultRedirectUri(serverOrigin)}
             label={t('serverAccounts.ssoDetails.redirect')}
           />
           <p className="text-xs text-fg-subtle">{tAdmin('providers.guide.redirectHelp')}</p>

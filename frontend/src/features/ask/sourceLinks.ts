@@ -6,6 +6,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { formatDate } from '@/lib/format'
 import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
+import { serverOrigin } from '@/lib/server'
 import type { AskSource } from './api'
 import { ScopePlacesContext } from './scope'
 import type { ScopePlaces } from './scope'
@@ -89,9 +90,9 @@ export function useSourceTargets(places?: ScopePlaces) {
   const shareLink = (source: AskSource): string | null => {
     if (source.url) return source.url
     const found = target(source)
-    if (found.kind === 'link') return `${window.location.origin}${found.href}`
+    if (found.kind === 'link') return `${serverOrigin}${found.href}`
     if (found.kind === 'panel') {
-      return `${window.location.origin}${paths.memory(workspace.slug, found.itemId)}`
+      return `${serverOrigin}${paths.memory(workspace.slug, found.itemId)}`
     }
     return null
   }

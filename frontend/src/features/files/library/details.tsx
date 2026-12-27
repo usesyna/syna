@@ -15,6 +15,7 @@ import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceCo
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { paths } from '@/lib/paths'
+import { serverOrigin } from '@/lib/server'
 import { fileContentUrl, useRaiseFileLevel } from './api'
 import type { FileDetail, ProjectFile } from './api'
 import { formatFullDate, UploaderMark, useBytes, useUploaderName } from './marks'
@@ -195,7 +196,7 @@ export function useShareActions(project: Project) {
     // A file in the trash is found only there: its link says so.
     const links = files.map(
       (file) =>
-        `${window.location.origin}${paths.projectFile(workspace.slug, project.slug, file.id)}${
+        `${serverOrigin}${paths.projectFile(workspace.slug, project.slug, file.id)}${
           file.trashed_at ? '?state=trash' : ''
         }`,
     )
