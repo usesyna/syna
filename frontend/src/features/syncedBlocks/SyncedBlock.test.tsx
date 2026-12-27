@@ -54,6 +54,8 @@ function show(
     if (url.pathname === '/api/v1/auth/me') return Response.json(ME)
     const body = request.method === 'GET' ? null : await request.json()
     requests.push({ method: request.method, path: url.pathname, body })
+    // No server answers in the millisecond the visit began, which would count as from before.
+    await new Promise((resolve) => setTimeout(resolve, 2))
     return answer(url.pathname, request.method)
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
