@@ -8,9 +8,12 @@ browsers would not send it the session cookie. It signs in like this:
    browser a code, which it hands to the app.
 2. The app exchanges the code and its verifier (``POST /auth/app/token``) for an access token
    of :data:`ACCESS_LIFETIME` and a refresh token.
-3. ``POST /auth/app/refresh`` changes both. The refresh token before is good again for
-   :data:`REUSE_TOLERANCE`, for an answer lost on the way; after that, whoever sends a token
-   used before ends the device, which may have been copied.
+3. ``POST /auth/app/refresh`` changes both. For :data:`REUSE_TOLERANCE` the refresh token
+   before gets the same answer again, for one lost on the way or two requests at once; after
+   that, whoever sends a token used before ends the device, which may have been copied. The
+   answer is made again from the token itself with a key of the instance, never kept.
+4. :data:`DEVICE_LIFETIME` after the person signed in, they do it again: a company that closed
+   an account at its provider is asked once more.
 
 A device is a row on top of a session of its own (``AppDevice``), which keeps how and when
 the person signed in in the browser. What ends or limits a session therefore ends or limits
@@ -24,14 +27,14 @@ import base64
 import hashlib
 import hmac
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from fastapi import status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import crypto, events
 from syna.auth import two_step
 from syna.auth.models import AppCode, AppDevice, SocketTicket, UserSession
 from syna.auth.principal import Principal, principal_of_session
@@ -147,7 +150,8 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
     device = AppDevice(session_id=opened.id, name=row.name, platform=row.platform)
     family = new_token()
     device.family_hash = hash_token(family)
-    tokens = _renew(device, family)
+    tokens = Tokens(new_token(APP_ACCESS_PREFIX), _refresh_token(family, new_token()), 0)
+    tokens = _renew(device, tokens)
     session.add(device)
     await session.flush()
     await events.emit(
@@ -163,18 +167,34 @@ def _session_end() -> datetime:
     return datetime.now(UTC) + timedelta(days=get_settings().session_lifetime_days)
 
 
-def _renew(device: AppDevice, family: str) -> Tokens:
-    now = datetime.now(UTC)
-    access, secret = new_token(APP_ACCESS_PREFIX), new_token()
-    device.access_hash = hash_token(access)
-    device.access_expires_at = now + ACCESS_LIFETIME
-    device.refresh_hash = hash_token(secret)
-    device.last_seen_at = now
+
+def _refresh_token(family: str, secret: str) -> str:
+    return f"{APP_REFRESH_PREFIX}{family}.{secret}"
+
+
+def _halves(refresh_token: str) -> tuple[str, str]:
+    family, _, secret = refresh_token.removeprefix(APP_REFRESH_PREFIX).partition(".")
+    return family, secret
+
+
+def _next(refresh_token: str) -> Tokens:
+    """What replaces this refresh token: the same every time, and only made here."""
     return Tokens(
-        access_token=access,
-        refresh_token=f"{APP_REFRESH_PREFIX}{family}.{secret}",
-        expires_in=int(ACCESS_LIFETIME.total_seconds()),
+        access_token=APP_ACCESS_PREFIX + crypto.keyed("app access token", refresh_token),
+        refresh_token=_refresh_token(
+            _halves(refresh_token)[0], crypto.keyed("app refresh token", refresh_token)
+        ),
+        expires_in=0,
     )
+
+
+def _renew(device: AppDevice, tokens: Tokens) -> Tokens:
+    now = datetime.now(UTC)
+    device.access_hash = hash_token(tokens.access_token)
+    device.access_expires_at = now + ACCESS_LIFETIME
+    device.refresh_hash = hash_token(_halves(tokens.refresh_token)[1])
+    device.last_seen_at = now
+    return replace(tokens, expires_in=int(ACCESS_LIFETIME.total_seconds()))
 
 
 async def _locked_device(
@@ -182,8 +202,7 @@ async def _locked_device(
 ) -> tuple[Principal, AppDevice] | None:
     """The device of a refresh token, good or used, with its session locked first, as whatever
     ends one does."""
-    family = refresh_token.removeprefix(APP_REFRESH_PREFIX).partition(".")[0]
-    row = select(AppDevice).where(AppDevice.family_hash == hash_token(family))
+    row = select(AppDevice).where(AppDevice.family_hash == hash_token(_halves(refresh_token)[0]))
     found = await session.scalar(row)
     if found is None:
         return None
@@ -196,24 +215,29 @@ async def _locked_device(
 
 async def refresh(session: AsyncSession, refresh_token: str) -> Tokens | None:
     """New tokens for the device. None when it is not signed in any more, or when the token was
-    used before: the device is then signed out, and the caller commits before it answers."""
+    used before: the device is then signed out, and the caller commits before it answers.
+    Two requests with the same token wait for each other and get the same answer."""
     await ensure_enabled(session)
     found = await _locked_device(session, refresh_token)
     if found is None:
         return None
     principal, device = found
-    family, _, secret = refresh_token.removeprefix(APP_REFRESH_PREFIX).partition(".")
-    given, now = hash_token(secret), datetime.now(UTC)
-    if given == device.refresh_hash:
-        device.used_hash, device.used_at = given, now
-    elif (
-        given != device.used_hash
-        or device.used_at is None
-        or now - device.used_at > REUSE_TOLERANCE
-    ):
-        await _end(session, principal, "session.end", {"reason": "refresh_token_reused"})
+    given, now = hash_token(_halves(refresh_token)[1]), datetime.now(UTC)
+    tokens = _next(refresh_token)
+    if given != device.refresh_hash:
+        if (
+            given == device.used_hash
+            and device.used_at is not None
+            and now - device.used_at <= REUSE_TOLERANCE
+            and hash_token(tokens.access_token) == device.access_hash
+        ):
+            left = max(0, int((device.access_expires_at - now).total_seconds()))
+            return replace(tokens, expires_in=left)
+        reason = {"reason": "refresh_token_reused"}
+        await _end(session, principal.user_id, device.session_id, "session.end", reason)
         return None
-    tokens = _renew(device, family)
+    device.used_hash, device.used_at = given, now
+    tokens = _renew(device, tokens)
     opened = await session.get_one(UserSession, device.session_id)
     opened.expires_at = _session_end()
     await session.flush()
@@ -228,15 +252,19 @@ async def sign_out(session: AsyncSession, refresh_token: str) -> None:
 
 
 async def _end(
-    session: AsyncSession, principal: Principal, action: str, metadata: dict[str, str]
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    action: str,
+    metadata: dict[str, str],
 ) -> None:
-    await session.execute(delete(UserSession).where(UserSession.id == principal.session_id))
+    await session.execute(delete(UserSession).where(UserSession.id == session_id))
     await events.emit(
         session,
         action,
-        actor_user_id=principal.user_id,
+        actor_user_id=user_id,
         target_type="session",
-        target_id=principal.session_id,
+        target_id=session_id,
         metadata=metadata,
     )
 
