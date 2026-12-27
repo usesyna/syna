@@ -81,7 +81,7 @@ export function VersionsPanel({
             onCloseAutoFocus={() => returnFocus?.()}
             className={cn(
               comparison
-                ? 'glass-modal fixed inset-0 z-(--z-modal) flex flex-col overflow-hidden outline-none sm:inset-(--shell-gap) sm:rounded-xl'
+                ? 'glass-modal fixed inset-0 z-(--z-modal) flex flex-col overflow-hidden outline-none max-sm:pt-(--safe-top) max-sm:pb-(--safe-bottom) sm:top-(--sheet-top) sm:right-(--sheet-right) sm:bottom-(--sheet-bottom) sm:left-(--sheet-left) sm:rounded-xl'
                 : cn(overlaySheetClasses, 'overflow-hidden'),
             )}
           >

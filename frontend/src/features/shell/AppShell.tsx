@@ -253,9 +253,11 @@ export function AppShell({
                 'flex h-full w-(--sidebar-width) flex-col rounded-lg',
                 'transition-[translate] duration-(--duration-slow) ease-out',
                 collapsed
-                  ? 'glass fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-float) h-auto'
+                  ? 'glass fixed top-(--sheet-top) bottom-(--sheet-bottom) left-(--sheet-left) z-(--z-float) h-auto'
                   : 'glass-chrome',
-                collapsed && !peeking && '-translate-x-[calc(100%+var(--shell-gap)*2)]',
+                collapsed &&
+                  !peeking &&
+                  '-translate-x-[calc(100%+var(--sheet-left)+var(--shell-gap))]',
               )}
             >
               {sidebar}
