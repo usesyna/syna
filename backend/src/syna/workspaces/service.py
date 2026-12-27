@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import status
-from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
@@ -1548,17 +1548,31 @@ async def update_project(
 
 
 async def list_project_members(
-    session: AsyncSession, project_id: uuid.UUID, *, user_id: uuid.UUID | None = None
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    user_id: uuid.UUID | None = None,
+    caller: Principal | None = None,
 ) -> list[ProjectMemberOut]:
-    """Who was added to the project by hand or is let in by a group (or this person only)."""
+    """Who was added to the project by hand or is let in by a group (or this person only).
+    An external ``caller`` is told of whom they may know, and only of their own groups."""
     project = await session.get_one(Project, project_id)
     zone = ends.zone_of(await session.get_one(Workspace, project.workspace_id))
+    known = await people.seen(session, caller, project.workspace_id) if caller else None
     groups: dict[uuid.UUID, list[str]] = defaultdict(list)
+    theirs = select(GroupMember.group_id).where(
+        GroupMember.user_id == (caller.asked_by_id or caller.user_id if caller else None),
+        access.not_ended(GroupMember.ends_at),
+    )
     for member_id, name in await session.execute(
         select(GroupMember.user_id, func.coalesce(Group.title, Group.name))
         .join(Group, Group.id == GroupMember.group_id)
         .join(GroupProject, GroupProject.group_id == Group.id)
-        .where(GroupProject.project_id == project_id, access.not_ended(GroupMember.ends_at))
+        .where(
+            GroupProject.project_id == project_id,
+            access.not_ended(GroupMember.ends_at),
+            true() if known is None else Group.id.in_(theirs),
+        )
         .order_by(func.lower(func.coalesce(Group.title, Group.name)))
     ):
         groups[member_id].append(name)
@@ -1574,6 +1588,7 @@ async def list_project_members(
         )
         .where(
             ProjectMember.project_id == project_id,
+            people.among(ProjectMember.user_id, known),
             or_(access.added_by_hand(), access.not_ended(ProjectMember.valid_until)),
         )
         .order_by(User.name, User.id)

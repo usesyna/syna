@@ -267,3 +267,22 @@ async def test_who_knows_names_nobody_they_do_not_know(world: World, external: A
         key = (uuid.UUID(world.acme), world.viewer.id)
         assert key in await who._suggestible(session, [key], None, readers[1:])
         assert not await who._suggestible(session, [key], None, readers)
+
+
+async def test_the_members_of_a_project_are_who_they_know_without_the_groups_of_others(
+    world: World, external: Actor
+) -> None:
+    url = f"/projects/{world.secret}/members"
+    assert (await add(world, world.viewer, world.secret)).status_code == 201
+    for name, people_ in (("Layoffs", [world.editor]), ("Partners", [world.editor, external])):
+        group = await new_group(world, name, *people_)
+        await change(world, group, projects=[opens(world.secret)])
+    assert (await update_member(world, world.viewer, status="suspended")).is_success
+    listed = (await external.client.get(url)).json()
+    assert {one["user_id"]: one["groups"] for one in listed} == {
+        str(world.editor.id): ["Partners"],
+        str(external.id): ["Partners"],
+    }
+    whole = {one["user_id"]: one["groups"] for one in (await world.editor.client.get(url)).json()}
+    assert whole[str(world.editor.id)] == ["Layoffs", "Partners"]
+    assert str(world.viewer.id) in whole

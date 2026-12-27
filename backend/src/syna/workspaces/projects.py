@@ -380,10 +380,11 @@ async def make_default_project(
 
 @router.get("/projects/{project_id}/members")
 async def list_project_members(
-    access: AsProjectMember, session: SessionDep
+    access: AsProjectMember, principal: PrincipalDep, session: SessionDep
 ) -> list[ProjectMemberOut]:
-    """Explicit members of the project. Workspace owners and admins always have access."""
-    return await service.list_project_members(session, access.project_id)
+    """Explicit members of the project. Workspace owners and admins always have access. An
+    external person is told of the people they may know, and of their own groups."""
+    return await service.list_project_members(session, access.project_id, caller=principal)
 
 
 @router.post(
