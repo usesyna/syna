@@ -19,8 +19,10 @@ Somebody who invites new colleagues does not need to change the models, and who 
 
 Some rules hold for all of them:
 
-- Only an owner gives and takes duties. Owners and admins have all of them, so there is nothing to tick for them. Only an owner makes somebody an admin.
-- Nobody gives more than they have. Somebody who looks after people and writes up to **Internal** cannot invite an admin, raise anybody to **Confidential**, nor reactivate a person who opens a private project closed to them. The invitation is checked again when it is accepted.
+- Only an owner gives and takes duties. Owners and admins have all of them, so there is nothing to tick for them. Only an owner makes somebody an admin: an admin cannot.
+- Only an owner raises their own access. An admin, or whoever has a duty, cannot give themselves a higher role or level, nor move their own last day further.
+- Nobody gives more than they have. Somebody who looks after people and writes up to **Internal** cannot invite an admin, raise anybody to **Confidential**, nor reactivate a person who opens a private project closed to them. Where they only read in one project, they cannot give a role that writes there: neither with an invitation to every open project, nor with a group. The invitation is checked again when it is accepted.
+- Rows can be kept for the people they are assigned to, and somebody still invited can have some. When rows are assigned to an invitation somebody else made, only an owner or an admin sends it again. An invitation they made stops working once it is assigned rows closed to them, until an owner or an admin sends it again.
 - A group that opens a private project, or that allows something they cannot do, takes new people from them only when an owner ticks **Can add somebody to this group**, in the group. They can always take people out. The name of a project they do not open is not shown.
 - A duty is used in the browser. Access tokens, connected apps and agents never have one.
 - It ends the moment you take it away, or the person is suspended, becomes external or reaches their last day. External people and guests cannot have one.
@@ -64,6 +66,8 @@ When you take a permission away, Syna first counts what depends on it: the pages
 - **Leave it** lets what those people have go on as it is. New things take the permission. The page says how many people this is about.
 
 Two things have no choice. The apps of who can no longer connect them stop reaching this workspace at once; their access is not deleted, and works again if you allow it again. Exports being prepared are not finished, and those ready are not handed over.
+
+The link that shows somebody's tasks in their own calendar follows none of these permissions: it goes on with **Connect AI apps** and **Export** set to **Nobody**. Each person turns off their own.
 
 Projects that were created stay, with the people who manage them.
 
