@@ -1,0 +1,70 @@
+{
+  "report": "Segnala",
+  "titles": {
+    "message": "Segnala questo messaggio",
+    "comment": "Segnala questo commento",
+    "page": "Segnala questa pagina",
+    "person": "Segnala {{name}}"
+  },
+  "lead": "Arriva ai proprietari e agli amministratori dello spazio che possono leggerlo. Syna non dice mai alla persona segnalata chi l'ha segnalata.",
+  "leadPerson": "Arriva ai proprietari e agli amministratori dello spazio. Syna non dice mai alla persona segnalata chi l'ha segnalata.",
+  "copy": "Chi gestisce lo spazio non può leggere questa conversazione. Con la segnalazione gli mandi anche una copia di questo solo messaggio, con chi l'ha scritto e quando. Niente altro della conversazione, e nessun file.",
+  "again": "Lo hai già segnalato e la segnalazione è ancora aperta. Quello che scrivi qui si aggiunge a quella.",
+  "reason": "Cosa non va?",
+  "reasons": {
+    "spam": "Spam",
+    "harassment": "Molestie o odio",
+    "dangerous": "Pericoloso o illegale",
+    "other": "Altro"
+  },
+  "note": "Vuoi aggiungere qualcosa",
+  "send": "Invia la segnalazione",
+  "sendCopy": "Invia con una copia",
+  "cancel": "Annulla",
+  "close": "Chiudi",
+  "sent": "Segnalazione inviata",
+  "sentBody": "Chi gestisce lo spazio la trova nella sua Inbox.",
+  "nobody": "Questa segnalazione non arriverebbe a nessuno: a parte te e chi l'ha scritto, nessuno di chi gestisce lo spazio può leggerlo. Puoi segnalare la persona dalla sua scheda, oppure bloccarla.",
+  "nobodyPerson": "Questa segnalazione non arriverebbe a nessuno: a parte te e questa persona, nessun altro gestisce lo spazio. Puoi bloccarla, oppure lasciare lo spazio.",
+  "card": {
+    "title": "Una segnalazione",
+    "closed": "Questa segnalazione non è più aperta.",
+    "from": "Segnalato da",
+    "about": "Scritto da",
+    "person": "Riguarda",
+    "reason": "Motivo",
+    "note": "Nota",
+    "where": "Dove",
+    "sentCopy": "Il messaggio, come te lo ha mandato {{name}}",
+    "files_one": "Un file è rimasto nella conversazione.",
+    "files_other": "{{count}} file sono rimasti nella conversazione.",
+    "unread": "Non leggi la conversazione da cui viene.",
+    "gone": "Non c'è più.",
+    "someone": "Ex membro",
+    "open": {
+      "message": "Apri il messaggio",
+      "comment": "Apri il commento",
+      "page": "Apri la pagina",
+      "person": "Apri le persone dello spazio"
+    },
+    "done": "Chiudi: ci ho pensato io",
+    "remove": {
+      "message": "Elimina il messaggio",
+      "comment": "Elimina il commento",
+      "page": "Sposta la pagina nel cestino"
+    },
+    "removeTitle": {
+      "message": "Eliminare il messaggio?",
+      "comment": "Eliminare il commento?",
+      "page": "Spostare la pagina nel cestino?"
+    },
+    "removeBody": {
+      "message": "Sparisce per tutti, e la segnalazione si chiude.",
+      "comment": "Sparisce per tutti, e la segnalazione si chiude.",
+      "page": "Si può rimettere a posto dal cestino. La segnalazione si chiude."
+    },
+    "removed": "Rimosso, e la segnalazione è chiusa",
+    "dealt": "Segnalazione chiusa",
+    "effect": "Chiudendola sparisce anche agli altri che gestiscono lo spazio, e la nota e la copia vengono cancellate."
+  }
+}

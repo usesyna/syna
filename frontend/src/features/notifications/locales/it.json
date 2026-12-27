@@ -112,6 +112,8 @@
     "access_end_place": "Un accesso a {{place}} sta per finire",
     "access_requested": "chiede un accesso",
     "access_requested_place": "chiede di aprire “{{place}}”",
+    "content_reported": "ti ha segnalato qualcosa",
+    "content_reported_place": "ha segnalato qualcosa in “{{place}}”",
     "access_given": "Puoi aprire quello che avevi chiesto",
     "access_given_place": "Ora puoi aprire “{{place}}”",
     "access_review": "Controlla chi deve mantenere l’accesso",

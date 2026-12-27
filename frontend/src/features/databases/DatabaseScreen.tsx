@@ -1,6 +1,7 @@
 import {
   Download,
   Ellipsis,
+  Flag,
   FolderInput,
   Link2,
   Lock,
@@ -35,6 +36,7 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { ReportDialog } from '@/features/reports/ReportDialog'
 import type { PageOut } from '@/features/pages/api'
 import { DuplicateItems } from '@/features/pages/DuplicateItems'
 import { IconPicker } from '@/features/pages/IconPicker'
@@ -198,6 +200,8 @@ function DatabaseView({
     )
   }
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const [reporting, setReporting] = useState(false)
+  const { t: tReports } = useTranslation('reports')
   const [moving, setMoving] = useState(false)
   const [importing, setImporting] = useState(false)
   const [iconOpen, setIconOpen] = useState(false)
@@ -678,6 +682,14 @@ function DatabaseView({
                       />
                     </span>
                   </DropdownMenuItem>
+                  {workspace.kind !== 'personal' && !trashed && page.created_by_id !== me.id ? (
+                    <DropdownMenuItem
+                      icon={<Flag aria-hidden />}
+                      onSelect={() => afterMenu.later(() => setReporting(true))}
+                    >
+                      {tReports('report')}
+                    </DropdownMenuItem>
+                  ) : null}
                   {canEdit ? (
                     <>
                       <DropdownMenuSeparator />
@@ -855,6 +867,12 @@ function DatabaseView({
                   onClose={() => setAsking(false)}
                 />
               </Suspense>
+            ) : null}
+            {reporting ? (
+              <ReportDialog
+                target={{ kind: 'page', id: page.id }}
+                onClose={() => setReporting(false)}
+              />
             ) : null}
             {moving ? (
               <MoveDialog

@@ -12,6 +12,7 @@ import { AutoExtractedBadge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
 import { RequestCard } from '@/features/accessRequests/RequestCard'
+import { ReportCard } from '@/features/reports/ReportCard'
 import { useReply } from '@/features/comments/api'
 import { linkify } from '@/features/comments/body'
 import { postMessage, conversationKeys } from '@/features/conversations/api'
@@ -235,6 +236,8 @@ export function Detail({
     entry.kind === 'people' && entry.notice.kind === 'message_reminder' ? entry.notice : null
   const asked =
     entry.kind === 'people' && entry.notice.kind === 'access_requested' ? entry.notice : null
+  const reported =
+    entry.kind === 'people' && entry.notice.kind === 'content_reported' ? entry.notice : null
   const checking =
     entry.kind === 'people' && ['access_review', 'access_review_ended'].includes(entry.notice.kind)
   return (
@@ -264,7 +267,12 @@ export function Detail({
           <RequestCard id={asked.source.id} workspace={entry.workspace} />
         </div>
       )}
-      {entry.kind === 'people' && !reminder && !asked && !checking && (
+      {reported && (
+        <div className="mt-5">
+          <ReportCard id={reported.source.id} />
+        </div>
+      )}
+      {entry.kind === 'people' && !reminder && !asked && !reported && !checking && (
         <Reply entry={entry} body={replyBody} setBody={setReplyBody} />
       )}
       {entry.kind === 'task' && (

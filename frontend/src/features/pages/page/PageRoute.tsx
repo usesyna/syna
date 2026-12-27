@@ -3,6 +3,7 @@ import {
   Ellipsis,
   Eye,
   Files,
+  Flag,
   FolderInput,
   History,
   ImagePlus,
@@ -61,6 +62,8 @@ import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { RowChat, RowChatButton } from '@/features/conversations/view/RowChat'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useDeletedPeople } from '@/features/conversations/api'
+import { ReportDialog } from '@/features/reports/ReportDialog'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -280,6 +283,10 @@ function PageView({
   const [bodyHidden, setBodyHidden] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [visitsOpen, setVisitsOpen] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const { t: tReports } = useTranslation('reports')
+  const { t: tChat } = useTranslation('conversations')
+  const deleted = useDeletedPeople(workspace.id).data
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [carrying, setCarrying] = useState(false)
   const openGallery = useOpenTemplateGallery()
@@ -337,6 +344,7 @@ function PageView({
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
   const [chatOpen, setChatOpen] = useState(false)
+  const reportable = !isPersonal && !trashed && page.created_by_id !== me.user.id
   const chats = isRow && !page.private && !trashed && !isPersonal
   const mayEdit = roleCanEdit(page.role)
   const canEdit = mayEdit && !trashed && status.kind !== 'snapshot'
@@ -384,7 +392,10 @@ function PageView({
   const nameOf = (id: string | null) => {
     if (!id) return null
     if (id === me.user.id) return me.user.name
-    return members.data?.find((member) => member.user_id === id)?.name ?? null
+    return (
+      members.data?.find((member) => member.user_id === id)?.name ??
+      (deleted?.includes(id) ? tChat('people.deletedAccount') : null)
+    )
   }
   const editedBy = nameOf(page.updated_by_id)
   const createdBy = nameOf(page.created_by_id)
@@ -554,6 +565,14 @@ function PageView({
                     onSelect={() => afterMenu.later(() => setVersionsOpen(true))}
                   >
                     {t('versions.title')}
+                  </DropdownMenuItem>
+                ) : null}
+                {reportable ? (
+                  <DropdownMenuItem
+                    icon={<Flag aria-hidden />}
+                    onSelect={() => afterMenu.later(() => setReporting(true))}
+                  >
+                    {tReports('report')}
                   </DropdownMenuItem>
                 ) : null}
                 {canEdit ? (
@@ -883,6 +902,12 @@ function PageView({
             workspaceId={workspace.id}
             pageId={page.id}
             onClose={() => setVisitsOpen(false)}
+          />
+        ) : null}
+        {reporting ? (
+          <ReportDialog
+            target={{ kind: 'page', id: page.id }}
+            onClose={() => setReporting(false)}
           />
         ) : null}
         {moving ? (

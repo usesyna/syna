@@ -1,0 +1,70 @@
+{
+  "report": "Report",
+  "titles": {
+    "message": "Report this message",
+    "comment": "Report this comment",
+    "page": "Report this page",
+    "person": "Report {{name}}"
+  },
+  "lead": "It goes to the owners and admins of the workspace who can read it. Syna never tells the person you report who reported them.",
+  "leadPerson": "It goes to the owners and admins of the workspace. Syna never tells the person you report who reported them.",
+  "copy": "Who manages the workspace cannot read this conversation. Sending the report also sends them a copy of this one message, with who wrote it and when. Nothing else of the conversation, and no files.",
+  "again": "You already reported this and it is still open. What you write here is added to that report.",
+  "reason": "What is wrong?",
+  "reasons": {
+    "spam": "Spam",
+    "harassment": "Harassment or hate",
+    "dangerous": "Dangerous or illegal",
+    "other": "Something else"
+  },
+  "note": "Anything to add",
+  "send": "Send the report",
+  "sendCopy": "Send with a copy",
+  "cancel": "Cancel",
+  "close": "Close",
+  "sent": "Report sent",
+  "sentBody": "Who manages the workspace has it in their Inbox.",
+  "nobody": "This report would reach nobody: apart from you and who wrote it, no one who manages the workspace can read it. You can report the person from their card, or block them.",
+  "nobodyPerson": "This report would reach nobody: apart from you and this person, no one manages the workspace. You can block them, or leave the workspace.",
+  "card": {
+    "title": "A report",
+    "closed": "This report is not open any more.",
+    "from": "Reported by",
+    "about": "Written by",
+    "person": "About",
+    "reason": "Reason",
+    "note": "Note",
+    "where": "Where",
+    "sentCopy": "The message, as {{name}} sent it to you",
+    "files_one": "One file stayed in the conversation.",
+    "files_other": "{{count}} files stayed in the conversation.",
+    "unread": "You do not read the conversation it comes from.",
+    "gone": "It is no longer there.",
+    "someone": "A former member",
+    "open": {
+      "message": "Open the message",
+      "comment": "Open the comment",
+      "page": "Open the page",
+      "person": "Open the people of the workspace"
+    },
+    "done": "Close as dealt with",
+    "remove": {
+      "message": "Delete the message",
+      "comment": "Delete the comment",
+      "page": "Move the page to the trash"
+    },
+    "removeTitle": {
+      "message": "Delete the message?",
+      "comment": "Delete the comment?",
+      "page": "Move the page to the trash?"
+    },
+    "removeBody": {
+      "message": "It goes for everyone, and the report is closed.",
+      "comment": "It goes for everyone, and the report is closed.",
+      "page": "It can be put back from the trash. The report is closed."
+    },
+    "removed": "Removed, and the report is closed",
+    "dealt": "Report closed",
+    "effect": "Closing it takes it away from the other managers too, and deletes the note and the copy."
+  }
+}
