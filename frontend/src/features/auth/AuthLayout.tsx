@@ -33,7 +33,7 @@ export function AuthLayout({
   }, [documentTitle, t])
 
   return (
-    <div className="canvas-ambient flex min-h-dvh flex-col pt-(--safe-top) pb-(--safe-bottom)">
+    <div className="canvas-ambient flex min-h-dvh flex-col">
       <header className="flex items-center gap-2 px-5 pt-5 sm:px-8">
         <MarkTile />
         <span className="font-display text-lg font-semibold tracking-heading">{t('app.name')}</span>
