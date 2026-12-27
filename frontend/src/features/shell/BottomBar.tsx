@@ -1,4 +1,4 @@
-import { Bell, House, Menu, MessagesSquare, Search } from 'lucide-react'
+import { Bell, House, MessagesSquare, Plus, Search } from 'lucide-react'
 import { useLayoutEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +14,8 @@ interface BottomBarProps {
   home?: string
   /** The search page; left out, Search opens the palette. */
   search?: string
+  /** Left out for a guest, who has nowhere to keep what they capture. */
+  onCapture?: () => void
   chat: string
   notifications: string
   /** Conversations with something new. */
@@ -31,12 +33,20 @@ const itemClasses = cn(
 
 /**
  * The way around on a phone: a row of its own under the page, so it never covers the last
- * line or a composer. It leaves its room to the keyboard while that is open.
+ * line or a composer. The rest is in the sidebar, behind the name in the top bar. It leaves its
+ * room to the keyboard while that is open.
  */
-export function BottomBar({ home, search, chat, notifications, unreadChats }: BottomBarProps) {
+export function BottomBar({
+  home,
+  search,
+  onCapture,
+  chat,
+  notifications,
+  unreadChats,
+}: BottomBarProps) {
   const { t } = useTranslation('shell')
   const { pathname } = useLocation()
-  const { openCommandPalette, sidebarOpen, setSidebarOpen } = useShell()
+  const { openCommandPalette } = useShell()
   const keyboard = useKeyboardOpen()
   const unreadNotifications = useNotificationCounts().data?.total ?? 0
   useLiveNotifications()
@@ -73,6 +83,19 @@ export function BottomBar({ home, search, chat, notifications, unreadChats }: Bo
           <span className="max-w-full truncate">{t('bottomBar.search')}</span>
         </button>
       )}
+      {onCapture ? (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={t('bottomBar.capture')}
+          className="group/capture grid min-w-0 flex-1 cursor-pointer place-items-center focus-visible:outline-none"
+          onClick={onCapture}
+        >
+          <span className="grid size-10 place-items-center rounded-lg bg-secondary text-on-secondary shadow-button transition-[background-color,scale] duration-(--duration-fast) ease-out group-focus-visible/capture:shadow-focus group-active/capture:scale-95 group-active/capture:bg-secondary-hover [&>svg]:size-5">
+            <Plus aria-hidden />
+          </span>
+        </button>
+      ) : null}
       <BarLink
         to={chat}
         current={inside('/messages') || /^\/w\/[^/]+\/c(\/|$)/.test(pathname)}
@@ -91,16 +114,6 @@ export function BottomBar({ home, search, chat, notifications, unreadChats }: Bo
       >
         {t('bottomBar.notifications')}
       </BarLink>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={sidebarOpen}
-        className={itemClasses}
-        onClick={() => setSidebarOpen(true)}
-      >
-        <BarIcon icon={<Menu />} />
-        <span className="max-w-full truncate">{t('bottomBar.menu')}</span>
-      </button>
     </nav>
   )
 }

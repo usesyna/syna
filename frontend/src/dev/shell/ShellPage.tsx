@@ -112,6 +112,7 @@ export function ShellPage() {
       }
       topBar={
         <TopBar
+          workspace={{ id: 'northwind', name: 'Northwind' }}
           breadcrumb={[
             { label: workspace.name, href: navTargets.home },
             { label: projects[0]?.name ?? '', href: navTargets.home },

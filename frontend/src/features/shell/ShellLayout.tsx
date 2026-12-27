@@ -35,6 +35,7 @@ import { useInboxCounts } from '@/features/inbox/api'
 import { useContradictionCount } from '@/features/review/contradictions'
 import { InboxProvider } from '@/features/inbox/InboxProvider'
 import { useRoutingCount } from '@/features/inbox/Routing'
+import { openQuickCapture } from '@/features/capture/events'
 import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
@@ -88,7 +89,7 @@ import { rememberRecentWorkspace } from '@/features/settings/shell/memory'
 import { SettingsSidebar } from '@/features/settings/shell/SettingsIndex'
 import { useSettingsShortcut } from '@/features/settings/shell/shortcut'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useLayout } from '@/lib/layout'
 import { AppShell } from './AppShell'
 import { BottomBar } from './BottomBar'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
@@ -364,7 +365,8 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const notifications = useNotificationCounts()
   const serversWaiting = useServersWaiting()
   // A personal preference: the column the sidebar takes can be given back to the page.
-  const phone = useMediaQuery(PHONE)
+  const layout = useLayout()
+  const phone = layout === 'phone'
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed(me.user.id)
   const toggleSidebar = useCallback(
     () => setSidebarCollapsed(!sidebarCollapsed),
@@ -374,7 +376,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
     () => (framed ? undefined : onTold(({ type }) => type === 'sidebar' && toggleSidebar())),
     [toggleSidebar],
   )
-  useSidebarShortcut(framed || !phone, framed ? toggleFirstSidebar : toggleSidebar)
+  useSidebarShortcut(framed || layout !== 'phone', framed ? toggleFirstSidebar : toggleSidebar)
   const soloConversations = useSidebarConversations(solo ? workspace : undefined, me.user.id)
   const halfCommands = useHalfCommands()
   const conversationCommands = useConversationCommands(workspace)
@@ -537,7 +539,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
         )
       },
     },
-    ...(phone
+    ...(layout === 'phone'
       ? []
       : [
           {
@@ -655,6 +657,15 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
     onSignOut: doSignOut,
   }
 
+  const sidebarWorkspace = solo
+    ? { id: workspace.id, name: workspaceName, icon: workspace.icon }
+    : { id: 'all', name: ts('allSpaces') }
+  // As in the sidebar: one workspace's conversations, or those of all of them.
+  const chat = {
+    href: solo ? paths.conversations(ws) : paths.allMessages(),
+    count: contents.threads.filter((thread) => thread.unread > 0).length,
+  }
+
   return (
     <ShellPageContext.Provider value={pageValue}>
       <FavouritesProvider value={favourites}>
@@ -685,11 +696,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                 <Sidebar
                   key={scope}
                   unified
-                  workspace={
-                    solo
-                      ? { id: workspace.id, name: workspaceName, icon: workspace.icon }
-                      : { id: 'all', name: ts('allSpaces') }
-                  }
+                  workspace={sidebarWorkspace}
                   onCreate={allowedKinds[0] ? () => setDestination(allowedKinds[0]!) : undefined}
                   workspaces={workspaces.map((item) => ({
                     id: item.id,
@@ -777,14 +784,16 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
               <BottomBar
                 home={guestSidebar ? undefined : paths.workspace(navWs)}
                 search={guest ? undefined : paths.search(ws)}
-                // As in the sidebar: one workspace's conversations, or those of all of them.
-                chat={solo ? paths.conversations(ws) : paths.allMessages()}
-                unreadChats={contents.threads.filter((thread) => thread.unread > 0).length}
+                onCapture={guest ? undefined : openQuickCapture}
+                chat={chat.href}
+                unreadChats={chat.count}
                 notifications={paths.notifications(ws)}
               />
             }
             topBar={
               <TopBar
+                workspace={sidebarWorkspace}
+                home={pathname.replace(/\/$/, '') === paths.workspace(ws)}
                 workspaceControl={
                   !framed &&
                   controlWorkspace &&

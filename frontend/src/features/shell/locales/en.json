@@ -25,13 +25,13 @@
   "bottomBar": {
     "label": "Main places",
     "search": "Search",
+    "capture": "Capture",
     "chat": "Chat",
     "chatUnread_one": "Chat, {{count}} conversation to read",
     "chatUnread_other": "Chat, {{count}} conversations to read",
     "notifications": "Notifications",
     "notificationsUnread_one": "Notifications, {{count}} unread",
-    "notificationsUnread_other": "Notifications, {{count}} unread",
-    "menu": "Menu"
+    "notificationsUnread_other": "Notifications, {{count}} unread"
   },
   "palette": {
     "create": "Create",

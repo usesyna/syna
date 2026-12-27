@@ -112,8 +112,8 @@ test('signs in and finds the main places in the bottom bar', async () => {
   const box = (await bar().boundingBox())!
   expect(box.y + box.height).toBeCloseTo(740, 0)
 
-  // Menu opens the sidebar, which has everything else.
-  await bar().getByRole('button', { name: 'Menu' }).tap()
+  // The name at the top opens the sidebar, which has everything else.
+  await page.getByRole('button', { name: 'Open navigation' }).tap()
   const drawer = page.getByRole('dialog', { name: 'Workspace' })
   await expect(drawer.getByRole('link', { name: 'My tasks' })).toBeVisible()
   await page.keyboard.press('Escape')

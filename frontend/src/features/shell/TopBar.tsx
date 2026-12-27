@@ -1,4 +1,4 @@
-import { Menu, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
+import { ChevronsUpDown, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
 import { Fragment, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,11 +6,14 @@ import { Link } from 'react-router'
 import { LevelBadge } from '@/components/ui/Badge'
 import type { Level } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
+import { iconSm } from '@/components/ui/icon'
 import { modKeyLabel } from '@/components/ui/Kbd'
 import { useHalf } from '@/features/beside/store'
 import { cn } from '@/lib/cn'
 import { EDGE_INTENT_MS } from './edgeIntent'
 import { useShell } from './ShellContext'
+import type { SidebarWorkspace } from './Sidebar'
+import { WorkspacePicture } from './SidebarRail'
 
 export interface Crumb {
   label: string
@@ -18,6 +21,10 @@ export interface Crumb {
 }
 
 interface TopBarProps {
+  /** What the sidebar shows: on a phone its name opens it. */
+  workspace: SidebarWorkspace
+  /** The home names the workspace, and nothing else. */
+  home?: boolean
   workspaceControl?: ReactNode
   /** Ancestors first; the last crumb is the current page. */
   breadcrumb: Crumb[]
@@ -43,6 +50,8 @@ interface TopBarProps {
  * appears only then (the sheet carries data-scrolled).
  */
 export function TopBar({
+  workspace,
+  home = false,
   workspaceControl,
   breadcrumb,
   back,
@@ -56,7 +65,7 @@ export function TopBar({
 }: TopBarProps) {
   const { t } = useTranslation()
   const {
-    sidebarIsDrawer,
+    sidebarOpen,
     hasBottomBar,
     setSidebarOpen,
     sidebarCollapsed,
@@ -77,18 +86,28 @@ export function TopBar({
     <header
       className={cn(
         'glass-bar absolute inset-x-0 top-0 z-(--z-bar) flex h-(--topbar-height) items-center gap-2 border-b border-transparent pr-3 pl-2 text-sm sm:pl-5',
-        // Nothing sits before the title once the menu is in the bottom bar.
-        hasBottomBar && 'pl-4',
         'transition-[border-color,box-shadow] duration-(--duration-base) ease-out',
         'group-data-scrolled/sheet:border-glass-divider group-data-scrolled/sheet:shadow-bar',
       )}
     >
-      {sidebarIsDrawer && !hasBottomBar ? (
-        <IconButton
-          label={t('shell.openSidebar')}
-          icon={<Menu aria-hidden />}
+      {/* The way back takes its place, as in a conversation. */}
+      {hasBottomBar ? (
+        <button
+          type="button"
+          aria-label={t('shell.openSidebar')}
+          aria-haspopup="dialog"
+          aria-expanded={sidebarOpen}
           onClick={() => setSidebarOpen(true)}
-        />
+          className="flex h-11 min-w-11 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 transition-colors duration-(--duration-fast) ease-out active:bg-glass-active in-[header:has([data-back])]:hidden"
+        >
+          <WorkspacePicture workspace={workspace} />
+          {home ? (
+            <span className="min-w-0 truncate font-display font-semibold tracking-heading">
+              {workspace.name}
+            </span>
+          ) : null}
+          <ChevronsUpDown aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+        </button>
       ) : null}
 
       {sidebarCollapsed ? (
@@ -113,10 +132,13 @@ export function TopBar({
       {back}
       <nav
         aria-label={t('shell.breadcrumb')}
-        className="-ml-1.5 flex min-w-0 items-center gap-0.5 whitespace-nowrap text-fg-muted"
+        className={cn(
+          '-ml-1.5 flex min-w-0 items-center gap-0.5 whitespace-nowrap text-fg-muted',
+          hasBottomBar && home && 'hidden',
+        )}
       >
-        {half ? null : workspaceControl}
-        {workspaceControl && !half && (
+        {half || hasBottomBar ? null : workspaceControl}
+        {workspaceControl && !half && !hasBottomBar && (
           <span aria-hidden className="text-fg-disabled">
             /
           </span>
