@@ -9,6 +9,8 @@ import { useEffect } from 'react'
 import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useInstance } from '@/api/hooks'
+import { settingsPaths } from '@/lib/paths'
+import { inApp, openInBrowser } from '@/lib/server'
 
 export type LinkedServer = Schemas['LinkedServerOut']
 export type LinkedNode = Schemas['LinkedNode']
@@ -57,9 +59,12 @@ export function useLinkedServers() {
 
 export function useLinkServer() {
   return useMutation({
-    mutationFn: (address: string) =>
-      unwrap(api.POST('/api/v1/linked-servers', { body: { address } })),
-    onSuccess: ({ url }) => window.location.assign(url),
+    mutationFn: async (address: string) => {
+      // The other server comes back to the address of this one: from the app, in the browser.
+      if (inApp) return openInBrowser(settingsPaths.you('servers'))
+      const { url } = await unwrap(api.POST('/api/v1/linked-servers', { body: { address } }))
+      window.location.assign(url)
+    },
   })
 }
 

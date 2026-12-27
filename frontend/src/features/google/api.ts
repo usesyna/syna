@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { appWindow } from '@/lib/frame'
+import { inApp, openInBrowser } from '@/lib/server'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
@@ -42,10 +43,13 @@ export function useDisconnectGoogle() {
  */
 export function useConnectGoogle() {
   return useMutation({
-    mutationFn: ({ next, features }: { next: string | null; features?: GoogleFeature[] }) =>
-      unwrap(
+    mutationFn: async ({ next, features }: { next: string | null; features?: GoogleFeature[] }) => {
+      // Google comes back to the address of the server: from the app it is done in the browser.
+      if (inApp) return openInBrowser(next ?? '/')
+      const { url } = await unwrap(
         api.POST('/api/v1/google/connect', { body: features ? { next, features } : { next } }),
-      ),
-    onSuccess: ({ url }) => appWindow().location.assign(url),
+      )
+      appWindow().location.assign(url)
+    },
   })
 }

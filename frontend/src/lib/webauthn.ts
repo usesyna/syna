@@ -1,3 +1,4 @@
+import { inApp } from './server'
 /*
  * Passkeys in the browser. The API speaks JSON with byte values as base64url; the browser wants
  * buffers and answers with buffers. Everything here is that translation and the two calls to
@@ -38,9 +39,10 @@ export function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-/** Whether this browser can make and use passkeys at all. */
+/** Whether this browser can make and use passkeys at all. The app has no address they fit. */
 export function passkeysSupported(): boolean {
   return (
+    !inApp &&
     typeof window !== 'undefined' &&
     typeof window.PublicKeyCredential === 'function' &&
     typeof navigator.credentials?.create === 'function'
