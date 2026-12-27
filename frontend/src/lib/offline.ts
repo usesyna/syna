@@ -54,6 +54,7 @@ interface Shared {
   served: Map<string, number>
   listeners: Set<() => void>
   backs: Set<(since: number) => void>
+  drops: Set<() => void>
   /** One thing after the other: nothing is kept before the challenge that precedes it. */
   work: Promise<unknown>
 }
@@ -83,6 +84,7 @@ function begin(): Shared {
     served: new Map(),
     listeners: new Set(),
     backs: new Set(),
+    drops: new Set(),
     work: Promise.resolve(),
   }
 }
@@ -232,6 +234,7 @@ export const mayKeep = () => shared.may
 
 /** Says whether the server lets the app keep what it reads. */
 export function allowKept(on: boolean): void {
+  const dropped = shared.may && !on
   shared.may = on
   shared.setAllowed(on)
   shared.allowed = Promise.resolve(on)
@@ -245,6 +248,9 @@ export function allowKept(on: boolean): void {
     await plugin()?.allow({ on })
   })
   if (on) return void confirmRecent()
+  if (!dropped) return
+  shared.served.clear()
+  for (const drop of shared.drops) drop()
 }
 
 /** Keeps an answer, once it is known whether it may be. */
@@ -372,6 +378,12 @@ export const useExpired = (): boolean => useSyncExternalStore(subscribe, () => s
 export function onBack(then: (since: number) => void): () => void {
   shared.backs.add(then)
   return () => shared.backs.delete(then)
+}
+
+/** Calls `then` when nothing may be kept any more: what the page has in memory goes too. */
+export function onDropped(then: () => void): () => void {
+  shared.drops.add(then)
+  return () => shared.drops.delete(then)
 }
 
 /**

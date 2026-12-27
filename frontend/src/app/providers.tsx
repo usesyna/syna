@@ -4,10 +4,11 @@ import type { ReactNode } from 'react'
 import { isApiError, onTwoStepRequired, onUnauthorized } from '@/api/client'
 import { queryKeys, useInstance } from '@/api/hooks'
 import { clearSessionData } from '@/api/session'
+import { dropIdleDocuments } from '@/api/documentCache'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { applyFontPair } from '@/lib/fontPair'
-import { isAway, onBack } from '@/lib/offline'
+import { isAway, onBack, onDropped } from '@/lib/offline'
 import { applyPalette } from '@/lib/palette'
 import { inApp } from '@/lib/server'
 import { ThemeProvider } from '@/lib/theme'
@@ -69,6 +70,16 @@ export function Providers({
               void queryClient.resetQueries(one)
           })
         }
+      }),
+    [queryClient],
+  )
+
+  // Nothing may be kept any more, in the app: nor what nobody is looking at.
+  useEffect(
+    () =>
+      onDropped(() => {
+        dropIdleDocuments()
+        queryClient.removeQueries({ type: 'inactive' })
       }),
     [queryClient],
   )

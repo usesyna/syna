@@ -95,3 +95,16 @@ it('closes the page and forgets what it had read once the days are over', async 
   await waitFor(() => expect(client.getQueryData(['me'])).toBeUndefined())
   expect(client.getQueriesData({ queryKey: ['pages'] })).toEqual([])
 })
+
+it('asks again every few minutes whether it may keep anything, and forgets when not', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const client = await show()
+  client.setQueryData(['pages', 'closed'], 'More words')
+  const count = () => asked.filter((path) => path === '/api/v1/instance').length
+  const before = count()
+  answers['/api/v1/instance'] = { ...(answers['/api/v1/instance'] as object), app_offline: false }
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000))
+  expect(count()).toBeGreaterThan(before)
+  await waitFor(() => expect(client.getQueryData(['pages', 'closed'])).toBeUndefined())
+  expect(screen.getByText('Secret words')).toBeInTheDocument()
+})

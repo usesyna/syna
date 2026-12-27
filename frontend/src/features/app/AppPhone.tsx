@@ -15,6 +15,9 @@ import { useToast } from '@/lib/toast'
 import { serverName } from './model'
 import { onWritten, refusals, sendWaiting } from './waiting'
 
+// How often the server is asked again what its administrator allows, while the app is open.
+const SETTING_MS = 5 * 60_000
+
 /** What the phone brings while the person is signed in: things shared to Syna, and links. */
 export function AppPhone() {
   useSharedThings()
@@ -69,9 +72,15 @@ function useSharedThings() {
     const stops = [onBack(look), onWritten(look)]
     // A server that was only busy.
     const timer = setInterval(() => !isAway() && look(), 60_000)
+    // No answer that is asked for anyway says whether the app may keep what it reads.
+    const setting = setInterval(() => {
+      if (document.visibilityState === 'visible')
+        void queryClient.invalidateQueries({ queryKey: queryKeys.instance })
+    }, SETTING_MS)
     return () => {
       stops.forEach((stop) => stop())
       clearInterval(timer)
+      clearInterval(setting)
       document.removeEventListener('visibilitychange', again)
       window.removeEventListener('online', look)
     }

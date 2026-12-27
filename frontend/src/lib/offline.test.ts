@@ -270,6 +270,17 @@ it('closes also what is on screen when the days are over, with the app open or o
   expect(result.current).toBe(true)
 })
 
+it('empties the memory too when the server turns it off', async () => {
+  const { onDropped } = await import('./offline')
+  const dropped = vi.fn()
+  onDropped(dropped)
+  await fetch('/api/v1/instance')
+  expect(dropped).not.toHaveBeenCalled()
+  network.mockResolvedValueOnce(Response.json({ app_offline: false }))
+  await fetch('/api/v1/instance')
+  await vi.waitFor(() => expect(dropped).toHaveBeenCalledTimes(1))
+})
+
 it('keeps the people without what manages them', async () => {
   const people = '/api/v1/workspaces/0b6f1a52-8d0f-4c1e-9a77-1f0a5b8c2d3e/members'
   await fetch('/api/v1/instance')
