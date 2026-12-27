@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import CTE, ColumnElement, Select, and_, func, or_, select, true
+from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.orm.attributes import set_committed_value
@@ -230,6 +230,14 @@ async def as_read(
             if (text := texts[item.id]) is not None:
                 set_committed_value(item, "body", text)
     return items
+
+
+def title_or_start() -> ColumnElement[str]:
+    """The title of an item, or how its text starts: of a page its first line only, since
+    what follows in the text of a row is not read alike by everybody (:func:`as_read`)."""
+    first_line = func.split_part(MemoryItem.body, "\n", 1)
+    start = case((MemoryItem.kind == MemoryKind.PAGE, first_line), else_=MemoryItem.body)
+    return func.coalesce(func.nullif(MemoryItem.title, ""), func.left(start, 160))
 
 
 async def get_manageable(

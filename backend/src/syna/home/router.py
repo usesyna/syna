@@ -20,6 +20,7 @@ from syna.connections.models import Connection, ConnectionState
 from syna.databases.assigned import HomeAssignedRow, HomePageItem, assigned_rows
 from syna.db import ONLY_READS, SessionDep
 from syna.home import briefing
+from syna.memory.access import title_or_start
 from syna.memory.models import MemoryItem, ReviewStatus
 from syna.memory.router import _review_inbox
 from syna.messaging.models import Conversation
@@ -230,9 +231,7 @@ async def home_feed(
         MemoryItem.id,
         MemoryItem.workspace_id,
         MemoryItem.project_id,
-        func.coalesce(func.nullif(MemoryItem.title, ""), func.left(MemoryItem.body, 160)).label(
-            "title"
-        ),
+        title_or_start().label("title"),
         (MemoryItem.review_status.is_not_distinct_from(ReviewStatus.PENDING)).label("pending"),
         raised_at.label("raised_at"),
     ).order_by(raised_at.desc(), MemoryItem.id)
