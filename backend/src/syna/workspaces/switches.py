@@ -77,19 +77,24 @@ async def settle(
     workspace: Workspace,
     updated: WorkspaceSettings,
     before: Going,
+    public: Going,
     *,
     keep: bool,
 ) -> WorkspaceSettings:
-    """Leave going what of ``before`` the new settings stop, when ``keep``."""
+    """Leave going what of ``before`` the new settings stop, when ``keep``, and of what was
+    ``public`` (:func:`confirmed`) also what nobody opens now, as in the trash."""
     # What was left going by an earlier choice is chosen again with this one.
     updated.kept = {action: ids for action, ids in updated.kept.items() if action not in before}
     workspace.settings = updated.model_dump(mode="json")
     await session.flush()
     if keep:
         stopped = await stopping(session, workspace.id, before)
+        for action, things in public.items():
+            still = await _published(session, workspace.id, _let_publish)
+            stopped[action] = {key: things[key] for key in things.keys() - still.keys()}
         for action, things in stopped.items():
             if things and action is not Action.CONNECT_APPS:
-                updated.kept[action] = sorted(set(things.values()))
+                updated.kept[action] = sorted({user_id for user_id in things.values() if user_id})
         workspace.settings = updated.model_dump(mode="json")
         await session.flush()
     return updated

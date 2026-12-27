@@ -453,7 +453,7 @@ async def update_settings(
     workspace.settings = updated.model_dump(mode="json")
     await session.flush()
     if going:
-        updated = await switches.settle(session, workspace, updated, going, keep=keep)
+        updated = await switches.settle(session, workspace, updated, going, public, keep=keep)
     if "time_zone" in changes:
         from syna.automations.service import reschedule
 
@@ -488,7 +488,7 @@ async def preview(
     }
     going = await switches.going(session, workspace, changes)
     updated = current.model_copy(update={name: c["to"] for name, c in changes.items()})
-    await switches.settle(session, workspace, updated, going, keep=False)
+    await switches.settle(session, workspace, updated, going, {}, keep=False)
     return switches.counted(await switches.stopping(session, workspace.id, going))
 
 

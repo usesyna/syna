@@ -445,6 +445,29 @@ async def test_what_stopped_stays_so_when_it_is_allowed_again(
     assert (await anonymous.get(PUBLIC)).status_code == 404
 
 
+@pytest.mark.parametrize("state", ["suspended", "trashed"])
+@pytest.mark.parametrize("who", ["off", "admins"])
+async def test_what_nobody_opens_now_is_left_too(
+    api: Api, world: World, published: dict[str, str], who: str, state: str
+) -> None:
+    owner, anonymous = world.owner.client, api.client()
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    if state == "suspended":
+        await owner.patch(member, json={"status": "suspended"})
+    else:
+        gone = await owner.post(f"/trash/project/{world.general}", json={"name": "General"})
+        assert gone.status_code < 300, gone.text
+    left = await switch(world, existing="keep", public_links=who)
+    assert left["kept"] == {"public_links": [str(world.editor.id)]}
+    if state == "suspended":
+        await owner.patch(member, json={"status": "active"})
+    else:
+        back = await owner.post(f"/trash/project/{world.general}/restore")
+        assert back.status_code < 300, back.text
+    assert (await read(anonymous, published["token"])).status_code == 200
+    assert (await anonymous.get(PUBLIC)).status_code == 200
+
+
 async def test_only_what_a_choice_of_groups_no_longer_lets_stops(
     api: Api, world: World, published: dict[str, str]
 ) -> None:
