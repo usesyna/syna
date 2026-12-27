@@ -8,7 +8,7 @@ themselves take an owner's word (``Group.people_duty_adds``).
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from fastapi import status
@@ -53,6 +53,28 @@ async def _own(session: AsyncSession, actor: WorkspaceAccess) -> dict[uuid.UUID,
 
 async def own_projects(session: AsyncSession, actor: WorkspaceAccess) -> set[uuid.UUID]:
     return set(await _own(session, actor))
+
+
+def _exceeds(own: Mapping[uuid.UUID, ProjectAccess], roles: Mapping[uuid.UUID, Role]) -> bool:
+    """Whether a role in a project is more than what they have there. Everything they give is
+    asked this: an invitation, a place in a group, a role."""
+    return any(
+        project_id not in own or not own[project_id].role.at_least(role)
+        for project_id, role in roles.items()
+    )
+
+
+async def _open_projects(session: AsyncSession, workspace_id: uuid.UUID) -> set[uuid.UUID]:
+    """Where a role in the workspace counts for whoever reaches every open project."""
+    return set(
+        await session.scalars(
+            select(Project.id).where(
+                Project.workspace_id == workspace_id,
+                Project.visibility == ProjectVisibility.WORKSPACE,
+                Project.trashed_at.is_(None),
+            )
+        )
+    )
 
 
 def ensure_role(actor: WorkspaceAccess, role: Role) -> None:
@@ -121,52 +143,61 @@ async def reach(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UU
 
 
 async def ensure_gained_within(
-    session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID, before: Reached
+    session: AsyncSession, actor: WorkspaceAccess, gained: Mapping[uuid.UUID, Reached]
 ) -> None:
-    """Nothing the person reaches since ``before`` is more than what the caller does."""
-    after = await reach(session, actor.workspace_id, user_id)
-    higher = after.clearance_rank > before.clearance_rank
-    gained = {
-        project_id: role
-        for project_id, role in after.projects.items()
-        if higher
-        or project_id not in before.projects
-        or not before.projects[project_id].at_least(role)
-    }
+    """Nothing these people reach since what they reached (``gained``, by person) is more than
+    what the caller does."""
     own = await _own(session, actor)
-    if (higher and after.clearance_rank > actor.clearance_rank) or any(
-        project_id not in own or not own[project_id].role.at_least(role)
-        for project_id, role in gained.items()
-    ):
-        raise _more_than_own()
+    for user_id, before in gained.items():
+        after = await reach(session, actor.workspace_id, user_id)
+        higher = after.clearance_rank > before.clearance_rank
+        roles = {
+            project_id: role
+            for project_id, role in after.projects.items()
+            if higher
+            or project_id not in before.projects
+            or not before.projects[project_id].at_least(role)
+        }
+        if (higher and after.clearance_rank > actor.clearance_rank) or _exceeds(own, roles):
+            raise _more_than_own()
 
 
-async def ensure_projects(
+async def ensure_invitation(
     session: AsyncSession,
     actor: WorkspaceAccess,
-    roles: dict[uuid.UUID, Role],
+    role: Role,
+    projects: Mapping[uuid.UUID, Role | None],
     *,
     all_projects: bool,
+    group_ids: Collection[uuid.UUID],
 ) -> None:
-    """The projects of an invitation: open ones up to the role they have there, private ones
-    only where they administer the project, as adding somebody there takes."""
+    """The projects of an invitation, also those it does not name: open ones up to the role they
+    have there, private ones only where they administer the project, as adding somebody there
+    takes. ``group_ids``: those they may add people to (:func:`groups_to_add_to`)."""
+    # What an owner lets them give with a group is not asked of them.
+    asked = await session.scalars(
+        select(Group.id).where(matches_ids(Group.id, group_ids), ~Group.people_duty_adds)
+    )
+    role, roles = await access.foreseen(
+        session,
+        actor.workspace_id,
+        role=role,
+        projects=projects,
+        all_projects=all_projects,
+        group_ids=asked.all(),
+    )
+    if all_projects:
+        everywhere = await _open_projects(session, actor.workspace_id)
+        roles = {**dict.fromkeys(everywhere, role), **roles}
     own = await _own(session, actor)
-    private = set(
-        await session.scalars(
-            select(Project.id).where(
-                matches_ids(Project.id, roles.keys()),
-                Project.visibility == ProjectVisibility.PRIVATE,
-            )
+    private = await session.scalars(
+        select(Project.id).where(
+            matches_ids(Project.id, projects.keys()),
+            Project.visibility == ProjectVisibility.PRIVATE,
         )
     )
-    for project_id, role in roles.items():
-        mine = own.get(project_id)
-        if (
-            mine is None
-            or not mine.role.at_least(role)
-            or (project_id in private and not mine.role.at_least(Role.ADMIN))
-        ):
-            raise _more_than_own()
+    if _exceeds(own, roles) or _exceeds(own, dict.fromkeys(private, Role.ADMIN)):
+        raise _more_than_own()
     if all_projects and not await session.scalar(
         select(WorkspaceMember.all_projects).where(
             WorkspaceMember.workspace_id == actor.workspace_id,
@@ -187,6 +218,7 @@ async def groups_to_add_to(
     )
     groups = groups.all()
     own = await _own(session, actor)
+    everywhere = await _open_projects(session, actor.workspace_id)
     private = {}
     opens: dict[uuid.UUID, dict[uuid.UUID, Role]] = {group.id: {} for group in groups}
     for group_id, project_id, role, visibility in await session.execute(
@@ -209,14 +241,16 @@ async def groups_to_add_to(
         if group.people_duty_adds
         or (
             group.clearance_rank is None
-            and (group.role is None or actor.role.at_least(group.role))
-            and allowed.get(group.id, True)
-            and all(
-                not private[project_id]
-                and project_id in own
-                and own[project_id].role.at_least(role)
-                for project_id, role in opens[group.id].items()
+            and (
+                group.role is None
+                or (
+                    actor.role.at_least(group.role)
+                    and not _exceeds(own, dict.fromkeys(everywhere, group.role))
+                )
             )
+            and allowed.get(group.id, True)
+            and not any(private[project_id] for project_id in opens[group.id])
+            and not _exceeds(own, opens[group.id])
         )
     }
 

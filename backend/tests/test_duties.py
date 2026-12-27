@@ -182,6 +182,101 @@ async def test_an_invitation_gives_no_more_than_who_invited_has_when_it_is_accep
     assert await accept(third) >= 400
 
 
+@pytest.fixture
+async def reading_general(world: World, keeper: Actor) -> str:
+    """The one who looks after the people writes everywhere, and in General only reads."""
+    added = await world.owner.client.post(
+        f"/projects/{world.general}/members", json={"user_id": str(keeper.id), "role": "viewer"}
+    )
+    assert added.status_code == 201, added.text
+    return world.general
+
+
+async def test_a_role_in_the_workspace_is_no_more_than_theirs_in_each_project(
+    api: Api, world: World, keeper: Actor, reading_general: str
+) -> None:
+    more = (403, "duty.more_than_own")
+    base = f"/workspaces/{world.acme}/invites"
+    named = {"all_projects": False, "projects": [opens(reading_general, "editor")]}
+    for fields in ({}, named, {"projects": [{"project_id": reading_general}]}):
+        response = await invited(world, keeper, role="editor", **fields)
+        assert refusal(response) == more, fields
+    shown = await keeper.client.post(
+        f"{base}/preview", json={"role": "editor", "clearance_rank": 0}
+    )
+    assert refusal(shown) == more
+    assert (await invited(world, world.admin, "a@example.com", role="editor")).status_code == 201
+    waiting = (await world.owner.client.get(base)).json()[0]["id"]
+    assert refusal(await keeper.client.post(f"{base}/{waiting}/regenerate")) == more
+    assert refusal(await invited(world, keeper, "a@example.com", role="editor")) == more
+    raised = await put(world, keeper, world.viewer, 403, role="editor")
+    assert raised["code"] == more[1]
+
+    # With a lower role said there it is within what they have.
+    lower = [opens(reading_general, "viewer")]
+    made = await invited(world, keeper, role="editor", projects=lower)
+    assert made.status_code == 201, made.text
+    assert (await invited(world, keeper, "b@example.com", role="viewer")).status_code == 201
+    # And it is asked again when it is accepted.
+    await api.create_project(world.owner, world.acme, "Later")
+    [later] = [
+        one["id"]
+        for one in (await world.owner.client.get(f"/workspaces/{world.acme}/projects")).json()
+        if one["name"] == "Later"
+    ]
+    await world.owner.client.post(
+        f"/projects/{later}/members", json={"user_id": str(keeper.id), "role": "viewer"}
+    )
+    accepted = await api.client().post(
+        f"/auth/invites/{made.json()['token']}/accept", json={"name": "New", "password": PASSWORD}
+    )
+    assert accepted.status_code == 404
+
+
+async def test_the_role_of_a_group_is_no_more_than_theirs_in_each_project(
+    world: World, keeper: Actor, reading_general: str
+) -> None:
+    group = await new_group(world, "Writers")
+    await change(world, group, role="editor")
+    [seen] = await groups_of(world, keeper)
+    assert seen["adds"] is False
+    owner_needed = (403, "duty.group_needs_owner")
+    more = state(seen, people=[person(world.viewer)])
+    assert refusal(await keeper.client.put(url(world, seen), json=more)) == owner_needed
+    response = await invited(world, keeper, group_ids=[group["id"]])
+    assert refusal(response) == owner_needed
+
+
+async def test_the_role_of_a_group_counts_in_the_private_projects_of_a_person(
+    world: World, keeper: Actor
+) -> None:
+    """Who has no role of their own there takes the one of the workspace."""
+    added = await world.owner.client.post(
+        f"/projects/{world.secret}/members", json={"user_id": str(world.viewer.id), "role": None}
+    )
+    assert added.status_code == 201, added.text
+    group = await new_group(world, "Writers")
+    await change(world, group, role="editor")
+    [seen] = await groups_of(world, keeper)
+    assert seen["adds"] is True
+    for path, method in ((url(world, seen, "preview"), "POST"), (url(world, seen), "PUT")):
+        response = await keeper.client.request(
+            method, path, json=state(seen, people=[person(world.viewer)])
+        )
+        assert refusal(response) == (403, "duty.more_than_own")
+    assert (await reach(world, world.viewer))[world.secret][0] == "viewer"
+    # Of an invitation the same.
+    response = await invited(
+        world, keeper, projects=[{"project_id": world.secret}], group_ids=[group["id"]]
+    )
+    assert response.status_code == 403
+    # Unless an owner lets them add anybody.
+    [whole] = await groups_of(world, world.owner)
+    await change(world, whole, people_duty_adds=True)
+    [seen] = await groups_of(world, keeper)
+    await change(world, seen, keeper, people=[person(world.viewer)])
+
+
 async def test_the_list_of_invitations_names_no_project_they_do_not_open(
     world: World, keeper: Actor
 ) -> None:

@@ -833,7 +833,7 @@ async def update_member(
 
         await invites.close_links_of(session, actor.workspace_id, user_id)
     if reached is not None:
-        await people_duty.ensure_gained_within(session, actor, user_id, reached)
+        await people_duty.ensure_gained_within(session, actor, {user_id: reached})
     await access.announce(session, actor.workspace_id, [user_id])
     return _member_out(member, user)
 

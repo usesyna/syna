@@ -401,19 +401,19 @@ async def _ensure_within_duty(
     permissions.ensure_duty(actor, Duty.PEOPLE)
     people_duty.ensure_role(actor, invite.role)
     permissions.ensure_can_grant(actor, clearance_rank=invite.clearance_rank)
-    await people_duty.ensure_projects(
-        session,
-        actor,
-        {
-            uuid.UUID(entry["project_id"]): Role(entry["role"] or invite.role)
-            for entry in invite.project_memberships
-        },
-        all_projects=invite.all_projects,
-    )
     # Those the person would be put in: one that is gone since gives nothing.
     group_ids = set(await session.scalars(_groups_of(invite)))
     if group_ids - await people_duty.groups_to_add_to(session, actor, group_ids):
         raise people_duty.needs_an_owner()
+    projects = [InviteProject.model_validate(entry) for entry in invite.project_memberships]
+    await people_duty.ensure_invitation(
+        session,
+        actor,
+        invite.role,
+        {entry.project_id: entry.role for entry in projects},
+        all_projects=invite.all_projects,
+        group_ids=group_ids,
+    )
 
 
 async def _within_duty_still(session: AsyncSession, invite: Invite) -> bool:
