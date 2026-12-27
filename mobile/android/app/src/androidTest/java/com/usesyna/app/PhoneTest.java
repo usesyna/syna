@@ -288,7 +288,7 @@ public class PhoneTest {
             sheet.onActivity((activity) -> {
                 // It is said before anything is saved without it.
                 TextView problem = activity.findViewById(R.id.problem);
-                assertEquals(context.getString(R.string.share_missing, 0, 1), problem.getText().toString());
+                assertEquals(context.getString(R.string.share_missing, 1, 1), problem.getText().toString());
                 assertEquals(View.VISIBLE, problem.getVisibility());
                 ((EditText) activity.findViewById(R.id.note)).setText("Read it");
                 activity.findViewById(R.id.save).performClick();

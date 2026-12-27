@@ -11,7 +11,7 @@
 "tooLarge" = "%1$@ is larger than the %2$lld MB this server takes.";
 "failed" = "This could not be saved on the phone. Try again.";
 "files" = "%lld files";
-"missing" = "Only %1$lld of the %2$lld things you shared could be read. The others will not be saved.";
+"missing" = "Things that could not be read and will not be saved: %1$lld of %2$lld.";
 "tooMany" = "Syna keeps up to 10 files at a time: %1$lld of the %2$lld things you shared will be saved.";
 "tooMuch" = "Together the files are larger than %lld MB. Share fewer at a time.";
 "gone" = "%@ is no longer in Syna. Choose another server.";

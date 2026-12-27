@@ -20,7 +20,7 @@
     <string name="share_too_large">%1$s supera i %2$d MB che questo server accetta.</string>
     <string name="share_failed">Non è stato possibile salvarlo sul telefono. Riprova.</string>
     <string name="share_files">%1$d file</string>
-    <string name="share_missing">Dei file che hai condiviso se ne leggono solo %1$d su %2$d. Gli altri non verranno salvati.</string>
+    <string name="share_missing">File che non si riescono a leggere e non verranno salvati: %1$d su %2$d.</string>
     <string name="share_too_many">Syna tiene al massimo 10 file per volta: di quelli che hai condiviso ne salverà %1$d su %2$d.</string>
     <string name="share_too_much">Tutti insieme i file superano %1$d MB. Condividine meno per volta.</string>
     <string name="share_gone">%1$s non è più in Syna. Chiudi e condividi di nuovo.</string>

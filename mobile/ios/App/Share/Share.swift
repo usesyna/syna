@@ -53,8 +53,9 @@ final class Share: ObservableObject {
         }
         if let file = files.first { picture = Self.thumbnail(file) }
         if lost > 0 {
-            let key = files.count == Waiting.most ? "tooMany" : "missing"
-            missing = String(format: NSLocalizedString(key, comment: ""), shared - lost, shared)
+            let full = files.count == Waiting.most
+            missing = String(
+                format: NSLocalizedString(full ? "tooMany" : "missing", comment: ""), full ? shared - lost : lost, shared)
         }
         state = url == nil && text == nil && files.isEmpty ? .nothing : .ready
     }

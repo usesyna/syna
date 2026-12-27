@@ -151,8 +151,9 @@ public class ShareActivity extends AppCompatActivity {
             if (files.size() < Waiting.MOST && lent(uri)) files.add(new Lent(getApplicationContext().getContentResolver(), uri));
         }
         if (files.size() < streams.size()) {
-            int why = files.size() == Waiting.MOST ? R.string.share_too_many : R.string.share_missing;
-            missing = getString(why, files.size(), streams.size());
+            missing = files.size() == Waiting.MOST
+                ? getString(R.string.share_too_many, files.size(), streams.size())
+                : getString(R.string.share_missing, streams.size() - files.size(), streams.size());
         }
         CharSequence extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         String text = extra == null ? "" : extra.toString().trim();

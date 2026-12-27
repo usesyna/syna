@@ -24,7 +24,7 @@
     <string name="share_too_large">%1$s is larger than the %2$d MB this server takes.</string>
     <string name="share_failed">This could not be saved on the phone. Try again.</string>
     <string name="share_files">%1$d files</string>
-    <string name="share_missing">Only %1$d of the %2$d files you shared could be read. The others will not be saved.</string>
+    <string name="share_missing">Files that could not be read and will not be saved: %1$d of %2$d.</string>
     <string name="share_too_many">Syna keeps up to 10 files at a time: %1$d of the %2$d you shared will be saved.</string>
     <string name="share_too_much">Together the files are larger than %1$d MB. Share fewer at a time.</string>
     <string name="share_gone">%1$s is no longer in Syna. Close this and share it again.</string>
