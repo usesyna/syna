@@ -55,6 +55,7 @@ export function appCallback(state: string, code?: string): string {
 
 /** Where the app opens the browser to be let in. */
 export const AUTHORIZE = '/app/authorize'
+
 /** The page of an address that the app can open, or null where the browser has to stay. */
 export function pageToOpen(location: {
   pathname: string
