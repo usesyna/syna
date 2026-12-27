@@ -6,6 +6,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Before the app has started: a notification may be what started it.
         UNUserNotificationCenter.current().delegate = Push.shared
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in Task { await Push.shared.renew() } }
         return true
     }
 

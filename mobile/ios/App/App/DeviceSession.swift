@@ -34,8 +34,10 @@ enum Http {
         ) async -> URLRequest? { nil }
     }
 
-    static func call(_ url: URL, body: [String: String]? = nil, token: String? = nil) async throws -> Data {
-        var request = URLRequest(url: url)
+    static func call(
+        _ url: URL, body: (any Encodable)? = nil, token: String? = nil, within seconds: Double = 30
+    ) async throws -> Data {
+        var request = URLRequest(url: url, timeoutInterval: seconds)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {

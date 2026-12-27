@@ -30,6 +30,7 @@ final class Servers: ObservableObject {
             Keychain.deleteAll()
             Waiting.deleteKey()
             PushVault.delete(nil)
+            PushVault.setQuiet(false)
         }
         let all = saved.flatMap { try? JSONDecoder().decode([Server].self, from: $0) } ?? []
         self.all = all
@@ -80,6 +81,8 @@ final class Servers: ObservableObject {
         }
         try await session(of: server).replace(with: tokens)
         activate(server.id)
+        // Signed in again, it is a new device for the server.
+        Task { await Push.shared.renew(now: true) }
     }
 
     /// Signs out and forgets everything this device kept of the server.
