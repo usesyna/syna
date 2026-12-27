@@ -327,7 +327,10 @@ async def write_down(session: AsyncSession, review: AccessReview) -> None:
 def _held(kind: str, what: object, member: WorkspaceMember) -> list[str]:
     if kind == ListKind.GROUP:
         return [RESPONSIBLE] if what else []
-    if kind == ListKind.PROJECT or member.role in _MANAGERS:
+    if kind == ListKind.PROJECT:
+        # Without a role of their own there, they have the one of the workspace.
+        return [str(what or member.role)]
+    if member.role in _MANAGERS:
         return [str(what)]
     return sorted(member.duties)
 

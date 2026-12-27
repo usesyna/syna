@@ -114,7 +114,7 @@ async def as_csv(
             entry.name,
             entry.email,
             words["yes" if entry.is_external else "no"],
-            ", ".join(words[held] for held in entry.holds) or words["in_group"],
+            ", ".join(words.get(held, held) for held in entry.holds) or words["in_group"],
             entry.ends_on.isoformat() if entry.ends_on else "",
             words[entry.answer or silent],
             entry.answered_by or "",
