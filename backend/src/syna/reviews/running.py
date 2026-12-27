@@ -25,9 +25,12 @@ from syna.workspaces.models import Workspace
 WAIT = timedelta(days=7)
 
 
-async def _today(session: AsyncSession, workspace_id: uuid.UUID) -> date:
+async def _day(
+    session: AsyncSession, workspace_id: uuid.UUID, moment: datetime | None = None
+) -> date:
+    """Today, or the day of ``moment``, where the workspace is."""
     workspace = await session.get_one(Workspace, workspace_id)
-    return datetime.now(UTC).astimezone(ends.zone_of(workspace)).date()
+    return (moment or datetime.now(UTC)).astimezone(ends.zone_of(workspace)).date()
 
 
 def _later(day: date, months: int) -> date:
@@ -59,13 +62,13 @@ async def schedule(session: AsyncSession, workspace_id: uuid.UUID, months: int |
     before, plan.months = plan.months, months
     plan.next_on = None
     if months is not None:
-        today = await _today(session, workspace_id)
+        today = await _day(session, workspace_id)
         last = await session.scalar(
             select(func.max(AccessReview.created_at)).where(
                 AccessReview.workspace_id == workspace_id
             )
         )
-        plan.next_on = _later(last.date() if last else today, months)
+        plan.next_on = _later(await _day(session, workspace_id, last), months)
         if plan.next_on <= today:
             plan.next_on = _later(today, months)
     await session.flush()
@@ -111,7 +114,7 @@ async def start(
     review = AccessReview(workspace_id=workspace_id, started_by_id=started_by)
     session.add(review)
     if plan.months is not None:
-        plan.next_on = _later(await _today(session, workspace_id), plan.months)
+        plan.next_on = _later(await _day(session, workspace_id), plan.months)
     await session.flush()
     await lists.write_down(session, review)
     await _record(session, workspace_id, "start")
@@ -121,7 +124,7 @@ async def start(
 
 async def start_due(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     plan = await _plan(session, workspace_id)
-    if plan.next_on is not None and plan.next_on <= await _today(session, workspace_id):
+    if plan.next_on is not None and plan.next_on <= await _day(session, workspace_id):
         await start(session, workspace_id, None)
 
 
