@@ -12,7 +12,7 @@ import { ModalLayer } from '@/components/ui/layer'
 import { EmojiGrid } from '@/features/conversations/emoji/EmojiGrid'
 import { recentEmoji, rememberEmoji, useEmojiSections } from '@/features/conversations/emoji/data'
 import { cn } from '@/lib/cn'
-import { usePhone } from '@/lib/layout'
+import { useHeldPhone } from '@/lib/layout'
 
 // Offered first, two rows: documents, decisions, people and states.
 export const SUGGESTED_ICONS = [
@@ -59,11 +59,11 @@ interface IconPickerProps {
  */
 export function IconPicker({ value, onChange, children, open, onOpenChange }: IconPickerProps) {
   const { t } = useTranslation('pages')
-  const phone = usePhone()
   // Opened from a page's menu, it gives the focus back to the menu's button.
   const returnFocus = useMenuReturnFocus()
   const [ownOpen, setOwnOpen] = useState(false)
   const isOpen = open ?? ownOpen
+  const phone = useHeldPhone(isOpen)
   const setOpen = onOpenChange ?? setOwnOpen
   const pick = (icon: string | null) => {
     if (icon) rememberEmoji(icon, RECENT_KEY)

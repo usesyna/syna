@@ -376,6 +376,19 @@ test('the account sheet stays open while the phone unfolds, and once closed is g
   await expect(sheet).toBeHidden()
 })
 
+test('an icon being looked for stays while the phone opens', async () => {
+  await page.setViewportSize(CLOSED)
+  await page.goto(places.page)
+  await page.getByRole('button', { name: 'Add icon' }).click()
+  const search = page.getByRole('dialog', { name: 'Icon' }).getByRole('searchbox')
+  await search.fill('anchor')
+  for (const size of [OPEN, DESKTOP, CLOSED]) {
+    await page.setViewportSize(size)
+    await expect(search).toHaveValue('anchor')
+  }
+  await page.keyboard.press('Escape')
+})
+
 test('the frame keeps clear of the notch and of the home bar', async ({ browser }) => {
   const context = await browser.newContext({
     storageState: await page.context().storageState(),
