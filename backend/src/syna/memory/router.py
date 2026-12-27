@@ -12,8 +12,9 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from sqlalchemy import ColumnElement, Select, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, func, select, tuple_, union
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import limits, openapi, permissions
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, still_valid
@@ -467,13 +468,17 @@ def _review_inbox(
         .correlate(MemoryItem)
     )
     reported_at = open_reports.order_by(MemoryReport.created_at.desc()).limit(1).scalar_subquery()
+    # What waits is found first, by its indexes: either condition on each item, together, would
+    # read every item of the projects.
+    waiting = aliased(MemoryItem)
+    waits = union(
+        select(waiting.id).where(waiting.review_status == ReviewStatus.PENDING),
+        select(MemoryReport.item_id).where(MemoryReport.status == ReportStatus.OPEN),
+    )
     stmt = (
         select(MemoryItem)
         .join(scope, access.manageable(principal, scope))
-        .where(
-            MemoryItem.trashed_at.is_(None),
-            or_(MemoryItem.review_status == ReviewStatus.PENDING, open_reports.exists()),
-        )
+        .where(MemoryItem.trashed_at.is_(None), MemoryItem.id.in_(waits))
     )
     if require_evidence:
         stmt = stmt.where(access.evidence_readable(principal, scope))
