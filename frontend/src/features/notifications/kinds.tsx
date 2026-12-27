@@ -48,6 +48,7 @@ export const KNOWN = [
   'access_requested',
   'access_given',
   'access_review',
+  'access_review_ended',
   'group_full',
 ] as const
 
@@ -85,6 +86,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   access_requested: KeyRound,
   access_given: KeyRound,
   access_review: ListChecks,
+  access_review_ended: ListChecks,
   group_full: AlertTriangle,
   other: MessageSquare,
 }

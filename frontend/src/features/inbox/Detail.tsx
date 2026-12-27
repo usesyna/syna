@@ -235,7 +235,8 @@ export function Detail({
     entry.kind === 'people' && entry.notice.kind === 'message_reminder' ? entry.notice : null
   const asked =
     entry.kind === 'people' && entry.notice.kind === 'access_requested' ? entry.notice : null
-  const checking = entry.kind === 'people' && entry.notice.kind === 'access_review'
+  const checking =
+    entry.kind === 'people' && ['access_review', 'access_review_ended'].includes(entry.notice.kind)
   return (
     <article className="max-w-3xl break-words p-4 sm:p-8">
       <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">

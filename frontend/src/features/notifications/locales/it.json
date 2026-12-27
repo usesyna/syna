@@ -115,7 +115,9 @@
     "access_given": "Puoi aprire quello che avevi chiesto",
     "access_given_place": "Ora puoi aprire “{{place}}”",
     "access_review": "Controlla chi deve mantenere l’accesso",
-    "access_review_place": "Controlla chi deve mantenere l’accesso in {{place}}"
+    "access_review_place": "Controlla chi deve mantenere l’accesso in {{place}}",
+    "access_review_ended": "La revisione degli accessi è finita",
+    "access_review_ended_place": "La revisione degli accessi di {{place}} è finita"
   },
   "places": {
     "comment": "Commento in {{title}}",

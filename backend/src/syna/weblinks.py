@@ -141,6 +141,11 @@ def access_review(workspace_slug: str) -> str:
     return f"/w/{workspace_slug}/access-review"
 
 
+def access_reviews(workspace_slug: str) -> str:
+    """How the reviews went, for the owners."""
+    return f"{people(workspace_slug)}?open=ws.accessReview"
+
+
 def notifications(workspace_slug: str) -> str:
     return f"/w/{workspace_slug}/notifications"
 

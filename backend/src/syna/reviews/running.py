@@ -204,3 +204,4 @@ async def _finish(session: AsyncSession, review: AccessReview) -> None:
     removed = await session.scalar(of_review.where(AccessReviewEntry.answer == Answer.REMOVE))
     silent = await session.scalar(of_review.where(AccessReviewEntry.answer.is_(None)))
     await _record(session, review.workspace_id, "finish", {"removed": removed, "no_answer": silent})
+    await notices.ended(session, review)

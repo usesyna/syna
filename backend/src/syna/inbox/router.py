@@ -163,6 +163,7 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
                     "message_reminder",
                     "access_requested",
                     "access_review",
+                    "access_review_ended",
                 )
             ),
             and_(Notification.kind == "comment_thread_opened", Notification.source_type == "page"),

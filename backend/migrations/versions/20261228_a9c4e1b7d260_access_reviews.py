@@ -121,7 +121,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '2s'")
-    op.execute("DELETE FROM notifications WHERE source_type = 'access_review'")
+    op.execute("DELETE FROM notifications WHERE source_type LIKE 'access_review%'")
     for table in (
         "access_review_entries",
         "access_review_lists",

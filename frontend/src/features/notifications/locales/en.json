@@ -115,7 +115,9 @@
     "access_given": "You can open what you asked for",
     "access_given_place": "You can now open “{{place}}”",
     "access_review": "Check who should keep their access",
-    "access_review_place": "Check who should keep their access in {{place}}"
+    "access_review_place": "Check who should keep their access in {{place}}",
+    "access_review_ended": "The review of who has access ended",
+    "access_review_ended_place": "The review of who has access to {{place}} ended"
   },
   "places": {
     "comment": "Comment on {{title}}",

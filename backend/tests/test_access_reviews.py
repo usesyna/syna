@@ -1,17 +1,21 @@
 """The periodic check of who has access: who answers for whom, and what an answer does."""
 
+import asyncio
 import csv
 import io
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select, text, update
 
+from syna import permissions
+from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.db import SessionLocal
 from syna.permissions import Role
-from syna.reviews import running, tasks
+from syna.reviews import answers, lists, running, tasks
 from syna.reviews.models import AccessReview, AccessReviewPlan
 from syna.workspaces.models import GroupMember, WorkspaceMember
 
@@ -271,7 +275,7 @@ async def test_who_lost_it_meanwhile_is_not_waited_for(world: World) -> None:
     [done] = (await world.owner.client.get(url(world))).json()["reviews"]
     assert done["id"] == review["id"]
     assert done["finished_at"]
-    assert done["answered"] == done["people"]
+    assert done["answered"] + done["gone"] == done["people"]
 
 
 async def test_the_outcome_is_a_file_a_spreadsheet_does_not_run(world: World) -> None:
@@ -331,3 +335,137 @@ async def test_a_workspace_in_the_trash_waits(world: World) -> None:
         )
         await session.commit()
         assert await running.going(session) == []
+
+
+# --- At the same time -------------------------------------------------------------
+
+
+async def give(session, world: World, item: dict, *, keep: bool) -> None:
+    caller = await permissions.require_workspace_access(
+        session, world.owner.principal, uuid.UUID(world.acme)
+    )
+    await answers.give(session, world.owner.principal, caller, uuid.UUID(item["id"]), keep=keep)
+
+
+async def test_a_review_does_not_end_under_an_answer(world: World) -> None:
+    await of_design(world)
+    await world.owner.client.put(url(world, "schedule"), json={"months": 3})
+    await start(world)
+    viewer = entry((await mine(world, world.owner))["Design"], world.viewer)
+    async with SessionLocal() as session:
+        await session.execute(update(AccessReviewPlan).values(next_on=datetime.now(UTC).date()))
+        await session.commit()
+    async with SessionLocal() as answering:
+        await give(answering, world, viewer, keep=False)
+        ending = asyncio.create_task(tasks.go_on.func())
+        await asyncio.sleep(0.5)
+        assert not ending.done()
+        await answering.commit()
+    await asyncio.wait_for(ending, 20)
+    async with SessionLocal() as session:
+        ended = await session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "access_review.finish")
+        )
+    assert ended.details["removed"] == 1
+
+
+async def test_the_last_two_answers_at_once_end_it(world: World) -> None:
+    await start(world)
+    listed = next(iter((await mine(world, world.owner)).values()))
+    async with SessionLocal() as one, SessionLocal() as two:
+        await give(one, world, entry(listed, world.owner), keep=True)
+        other = asyncio.create_task(give(two, world, entry(listed, world.admin), keep=True))
+        await asyncio.sleep(0.5)
+        await one.commit()
+        await asyncio.wait_for(other, 10)
+        await two.commit()
+    [done] = (await world.owner.client.get(url(world))).json()["reviews"]
+    assert done["finished_at"]
+
+
+# --- What is said -----------------------------------------------------------------
+
+
+async def test_a_list_is_of_the_owner_while_only_they_can_answer_in_it(world: World) -> None:
+    await of_design(world)
+    await start(world)
+    design = (await mine(world, world.owner))["Design"]
+    assert (design["is_yours"], design["waiting_for"]) == (True, [name_of(design, world.editor)])
+    assert entry(design, world.editor)["is_yours"]
+    assert not entry(design, world.viewer)["is_yours"]
+    await answer(world, world.owner, entry(design, world.editor), "keep")
+    assert not (await mine(world, world.owner))["Design"]["is_yours"]
+
+
+def name_of(listed: dict, actor: Actor) -> str:
+    return entry(listed, actor)["name"]
+
+
+async def test_who_lost_it_alone_is_not_counted_as_checked(world: World) -> None:
+    group = await of_design(world)
+    await start(world)
+    await change(world, group, people=[person(world.editor, is_responsible=True)])
+    for listed in (await mine(world, world.owner)).values():
+        for item in listed["people"]:
+            if item["can_answer"]:
+                await answer(world, world.owner, item, "keep")
+    [done] = (await world.owner.client.get(url(world))).json()["reviews"]
+    assert (done["people"], done["answered"], done["gone"]) == (4, 3, 1)
+
+
+async def test_who_answers_for_a_group_does_not_load_the_whole_review(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await of_design(world)
+    await new_group(world, "Sales", world.admin, world.viewer, world.owner)
+    await start(world)
+    made = []
+
+    class Counted(lists.ReviewPerson):
+        def __init__(self, **fields) -> None:
+            made.append(fields["name"])
+            super().__init__(**fields)
+
+    monkeypatch.setattr(lists, "ReviewPerson", Counted)
+    assert list(await mine(world, world.editor)) == ["Design"]
+    assert len(made) == 2
+
+
+async def test_the_day_of_the_last_review_is_that_of_the_workspace(world: World) -> None:
+    owner = world.owner.client
+    await owner.patch(f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"})
+    await start(world)
+    # Half past midnight in Rome, still the day before in UTC.
+    today = datetime.now(ZoneInfo("Europe/Rome")).date()
+    started = datetime.combine(today, time(0, 30), ZoneInfo("Europe/Rome"))
+    async with SessionLocal() as session:
+        await session.execute(update(AccessReview).values(created_at=started))
+        await session.commit()
+    planned = (await owner.put(url(world, "schedule"), json={"months": 12})).json()
+    assert planned["next_on"] == running._later(today, 12).isoformat()
+
+
+async def test_owners_are_told_once_when_it_ends(world: World) -> None:
+    await start(world)
+    listed = next(iter((await mine(world, world.owner)).values()))
+
+    async def ended(actor: Actor) -> list[dict]:
+        found = (await actor.client.get("/notifications")).json()["items"]
+        return [item for item in found if item["kind"] == "access_review_ended"]
+
+    assert await ended(world.owner) == []
+    await answer(world, world.owner, entry(listed, world.owner), "keep")
+    await answer(world, world.owner, entry(listed, world.admin), "keep")
+    await tasks.go_on.func()
+    [notice] = await ended(world.owner)
+    assert notice["path"].endswith("/people?open=ws.accessReview")
+    assert await told(world.owner) == 0
+    for actor in (world.admin, world.editor, world.viewer):
+        assert await ended(actor) == []
+    inbox = (await world.owner.client.get("/me/inbox", params={"kind": "people"})).json()
+    assert "access_review_ended" in str(inbox)
+    # Who is no longer an owner does not see it.
+    member = f"/workspaces/{world.acme}/members"
+    await world.owner.client.patch(f"{member}/{world.admin.id}", json={"role": "owner"})
+    await world.admin.client.patch(f"{member}/{world.owner.id}", json={"role": "editor"})
+    assert await ended(world.owner) == []
