@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { useHomeLoading } from '@/features/home/loading'
 
 export type CentreItem = Schemas['NotificationItem']
 export type CentrePage = Schemas['NotificationList']
@@ -47,9 +48,11 @@ export function useNotificationCentre(
 
 /** Unread notifications in total and per workspace, as the server counts them. */
 export function useNotificationCounts() {
+  const waits = useHomeLoading()
   return useQuery({
     queryKey: notificationKeys.counts,
     queryFn: () => unwrap(api.GET('/api/v1/notifications/counts')),
+    enabled: !waits,
     staleTime: 60_000,
   })
 }

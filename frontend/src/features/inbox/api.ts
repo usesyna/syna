@@ -4,6 +4,7 @@ import { useMatch } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useMe, useMemberSomewhere } from '@/api/hooks'
 import { useRealtime } from '@/api/RealtimeProvider'
+import { useHomeLoading } from '@/features/home/loading'
 import { isRoutingQuery } from '@/features/sources/api'
 import { useInboxVisibility } from './visibility'
 import { entries, type Kind } from './feed'
@@ -22,11 +23,12 @@ function useCounts(
   refetchInterval: number | false,
 ) {
   const time_zone = timeZone()
+  const waits = useHomeLoading()
   return useQuery({
     queryKey: ['inbox', userId, 'counts', time_zone, today, hidden],
     queryFn: () =>
       unwrap(api.GET('/api/v1/me/inbox/counts', { params: { query: { time_zone, hidden } } })),
-    enabled,
+    enabled: enabled && !waits,
     staleTime: 15_000,
     refetchInterval,
     refetchOnWindowFocus: true,
