@@ -106,17 +106,23 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
     // MARK: - What arrives
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound, .badge]
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        show([.banner, .list, .sound, .badge])
     }
 
+    /// Not the async form: it answers away from the main thread, and there UIKit stops the app.
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler done: @escaping @MainActor @Sendable () -> Void
+    ) {
         let info = response.notification.request.content.userInfo
-        guard let server = info["server"] as? String, let path = info["path"] as? String else { return }
-        await open(path, on: server)
+        let server = info["server"] as? String, path = info["path"] as? String
+        Task { @MainActor in
+            if let server, let path { open(path, on: server) }
+            done()
+        }
     }
 
     /// Opens a place of a server, which becomes the one in use.
