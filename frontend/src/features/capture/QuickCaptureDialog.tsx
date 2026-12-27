@@ -41,6 +41,10 @@ export function QuickCaptureDialog({ open, onOpenChange, begin }: QuickCaptureDi
                   <Button>{tCommon('ui.cancel')}</Button>
                 </DialogClose>
               }
+              onWaiting={() => {
+                onOpenChange(false)
+                notify({ title: t('saved.waiting') })
+              }}
               onSaved={(capture) => {
                 onOpenChange(false)
                 notify({

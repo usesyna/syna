@@ -1,6 +1,8 @@
+import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { keepWaiting, unreached } from '@/features/app/waiting'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
@@ -12,6 +14,8 @@ import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { voiceName } from '@/features/conversations/voiceName'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { newAttempt } from '@/lib/attempt'
+import { mayKeep } from '@/lib/offline'
+import type { KeptItem } from '@/lib/server'
 import { TOUCH, useMediaQuery } from '@/lib/useMediaQuery'
 import { useCreateCapture } from './api'
 import type { Capture, CaptureDraft } from './api'
@@ -23,6 +27,8 @@ interface CaptureFormProps {
   initial?: Partial<Record<keyof typeof LIMITS, string>>
   /** Null when it was saved by an earlier try, and filed or deleted since. */
   onSaved: (capture: Capture | null) => void
+  /** It is on the phone, in the app, until the server answers. */
+  onWaiting?: () => void
   /** Buttons placed before the save button, such as Cancel. */
   secondary?: ReactNode
   /** Set when the form is the whole window: the fields start with the link or the text. */
@@ -36,7 +42,14 @@ interface CaptureFormProps {
  * its own is read by the server afterwards; ⌘↵ saves from any field. Under a finger it starts
  * from the note, and the rest is one tap away.
  */
-export function CaptureForm({ initial = {}, onSaved, secondary, client, begin }: CaptureFormProps) {
+export function CaptureForm({
+  initial = {},
+  onSaved,
+  onWaiting,
+  secondary,
+  client,
+  begin,
+}: CaptureFormProps) {
   const { t } = useTranslation('capture')
   const touch = useMediaQuery(TOUCH)
   // The keyboard would cover the camera and the recording.
@@ -55,6 +68,15 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client, begin }:
   const [withLink, setWithLink] = useState(Boolean(initial.url))
   const [recording, setRecording] = useState(false)
   const create = useCreateCapture()
+  const keep = useMutation({
+    mutationFn: ({
+      files,
+      ...item
+    }: Pick<KeptItem, 'id' | keyof typeof LIMITS> & { files: File[] }) =>
+      keepWaiting(item, { kind: 'capture' }, files),
+    onSuccess: onWaiting,
+  })
+  const busy = create.isPending || keep.isPending
   const { files, attempt, ...fields } = draft
   // Not in the middle of a recording, which would be left out.
   const total = totalLimit(maxBytes)
@@ -66,7 +88,7 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client, begin }:
 
   // A recording has its place from when it starts.
   function add(chosen: File[], room = MAX_FILES - files.length - Number(recording)) {
-    if (!chosen.length || create.isPending) return
+    if (!chosen.length || busy) return
     const fitting = chosen.filter((file) => file.size <= maxBytes)
     const taken = fitting.slice(0, Math.max(0, room))
     setRefused(
@@ -81,14 +103,20 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client, begin }:
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    if (!ready || create.isPending) return
+    if (!ready || busy) return
     const body = toBody(fields)
     // A recording alone is called by its time, wherever it is filed.
     const name = files[0] && !hasContent(fields) ? voiceName(files[0].name, files[0].type) : null
     if (name) body.title = name
     create.mutate(
       { ...body, files, attempt_id: attempt, client: client ?? 'web' },
-      { onSuccess: onSaved },
+      {
+        onSuccess: onSaved,
+        onError: (error) => {
+          if (onWaiting && mayKeep() && unreached(error))
+            keep.mutate({ ...(body as Partial<typeof fields>), id: attempt, files })
+        },
+      },
     )
   }
 
@@ -151,13 +179,13 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client, begin }:
       className="flex min-h-0 flex-col"
     >
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 pt-4 pb-5">
-        {create.isError ? (
+        {create.isError && !busy ? (
           <FormAlert>
             {isApiError(create.error, 429) ? t('form.tooFast') : errorMessage(create.error)}
           </FormAlert>
         ) : null}
         {/* What changes while it is being sent would be lost. */}
-        <fieldset disabled={create.isPending} className="space-y-4">
+        <fieldset disabled={busy} className="space-y-4">
           {touch ? note : link}
           {touch && withLink ? link : null}
           {!touch || initial.title ? (
@@ -208,7 +236,7 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client, begin }:
           {t('form.shortcut')}
         </span>
         {secondary}
-        <Button type="submit" variant="primary" disabled={!ready} loading={create.isPending}>
+        <Button type="submit" variant="primary" disabled={!ready} loading={busy}>
           {t('form.save')}
         </Button>
       </DialogFooter>

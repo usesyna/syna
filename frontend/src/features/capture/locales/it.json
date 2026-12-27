@@ -34,6 +34,7 @@
   },
   "saved": {
     "title": "Salvato nelle tue catture",
+    "waiting": "Tenuto su questo dispositivo. Parte quando il server risponde.",
     "fileNow": "Archivia ora"
   },
   "empty": {

@@ -34,6 +34,7 @@
   },
   "saved": {
     "title": "Saved to your captures",
+    "waiting": "Kept on this device. It is sent when the server answers.",
     "fileNow": "File it now"
   },
   "empty": {
