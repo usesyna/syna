@@ -385,7 +385,10 @@ def test_every_id_in_the_address_of_a_write_is_asked_or_set_aside() -> None:
     assert missing == set(), "say in hidden_ids.HIDDEN what is hidden there"
 
 
+# In parts, so that none takes minutes.
+@pytest.mark.parametrize("part", ["bodies", "other bodies", "addresses"])
 async def test_a_hidden_id_is_answered_like_one_that_does_not_exist(
+    part: str,
     company: LeakWorld,  # noqa: F811
     chat: object,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -395,9 +398,11 @@ async def test_a_hidden_id_is_answered_like_one_that_does_not_exist(
     await add_work(company)
     found = []
     async with undone() as undo:
-        for key, asks in ASKS.items():
-            for ask in asks:
-                found += await differences(company, undo, key, ask)
-        for route, name, ask, hidden in in_the_address(company):
-            found += await told_apart(company, undo, route, name, ask, hidden)
+        if part == "addresses":
+            for route, name, ask, hidden in in_the_address(company):
+                found += await told_apart(company, undo, route, name, ask, hidden)
+        else:
+            for key, asks in list(ASKS.items())[part == "bodies" :: 2]:
+                for ask in asks:
+                    found += await differences(company, undo, key, ask)
     assert not found, "\n".join(found)
