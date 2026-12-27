@@ -11,7 +11,7 @@ their conversations only (``syna.messaging.guests``).
 """
 
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 
 from sqlalchemy import ColumnElement, and_, case, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,6 +85,26 @@ async def limits(
         known = await _known_to(session, where, user_id)
         found[where] = found[where] & known if where in found else known
     return found
+
+
+async def outside(session: AsyncSession, principals: Sequence[Principal]) -> list[Principal]:
+    """Those among the callers with a limit to who they may know of (:func:`limits`), found
+    with one query however many they are."""
+    asking = {
+        user_id
+        for person in principals
+        for user_id in (person.user_id, person.asked_by_id)
+        if user_id is not None
+    }
+    if not asking:
+        return []
+    external = _external().subquery()
+    found = set(
+        await session.scalars(
+            select(external.c.user_id).where(matches_ids(external.c.user_id, asking))
+        )
+    )
+    return [one for one in principals if found & {one.user_id, one.asked_by_id}]
 
 
 async def seen(
