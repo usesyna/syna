@@ -806,3 +806,14 @@ it('opens the new project dialog from the project step', async () => {
     unmount()
   }
 })
+
+it('reads nothing else once an answer was verified', async () => {
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/ask/verified-answer')
+      ? Response.json({ found: true })
+      : Response.json([]),
+  )
+  await waitFor(() => expect(document.querySelector('.h-40')).toBeNull())
+  expect(seen).toEqual(['/api/v1/ask/verified-answer'])
+  unmount()
+})

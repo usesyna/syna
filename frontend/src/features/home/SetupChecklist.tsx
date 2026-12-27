@@ -73,20 +73,27 @@ export function SetupChecklist({ workspace }: { workspace: Workspace }) {
 function Dismissable({ workspace, userId }: { workspace: Workspace; userId: string }) {
   const [hidden, hide, show] = useChecklistDismissed(userId, workspace.id)
   if (hidden) return null
-  return <Checklist workspace={workspace} userId={userId} hide={hide} show={show} />
+  return <Unanswered workspace={workspace} userId={userId} hide={hide} show={show} />
 }
 
-function Checklist({
-  workspace,
-  userId,
-  hide,
-  show,
-}: {
+type ChecklistProps = {
   workspace: Workspace
   userId: string
   hide: () => void
   show: () => void
-}) {
+}
+
+/** A verified answer ends the guide: the rest of it is read only once there is none. */
+function Unanswered(props: ChecklistProps) {
+  const verified = useVerifiedAnswer(props.workspace.id)
+  // Once drawn it stays: the question that ends it is asked there.
+  const [drawn, setDrawn] = useState(false)
+  if (!drawn && !verified.isPending && verified.data !== true) setDrawn(true)
+  if (drawn) return <Checklist {...props} />
+  return verified.isPending ? <Skeleton className="h-40 w-full rounded-lg" /> : null
+}
+
+function Checklist({ workspace, userId, hide, show }: ChecklistProps) {
   const { t } = useTranslation('home')
   const { t: tPages } = useTranslation('pages')
   const navigate = useNavigate()
