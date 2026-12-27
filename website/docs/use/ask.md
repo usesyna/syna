@@ -100,7 +100,7 @@ It is not a way to judge people. There are no scores, no ranking, no list of ski
 In **Settings, Profile and appearance**, **Who knows what** is there once a workspace uses it:
 
 - **Ask me about** says in your own words what colleagues can come to you for. Anyone working in the workspace can read it, so write nothing confidential.
-- **Don't suggest me** takes you out. Nobody is told, not even owners and admins.
+- **Don’t suggest me** takes you out. Nobody is told, not even owners and admins.
 
 You choose for each workspace, and your choice stays if you leave and come back. To turn the feature on, see [Models and usage](../admin/models-and-usage.md#who-knows-what).
 

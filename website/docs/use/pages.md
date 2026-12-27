@@ -18,7 +18,7 @@ The project's **Overview** tab shows what changed in the last seven days, with w
 
 ### A page as the home of a project
 
-An admin of the project can make it open on a page or a database instead of the overview: open it and choose **Use as the project's home** in its **…** menu. The page then has a tab of its own, **Home**, and **Overview** stays next to it. People who cannot read that page still open the project on the overview and are not told about it. Choose **Stop using as the project's home** to go back.
+An admin of the project can make it open on a page or a database instead of the overview: open it and choose **Use as the project’s home** in its **…** menu. The page then has a tab of its own, **Home**, and **Overview** stays next to it. People who cannot read that page still open the project on the overview and are not told about it. Choose **Stop using as the project’s home** to go back.
 
 ## Who can read and edit a page
 
@@ -173,9 +173,9 @@ If the page is published through a public link, raising it hides it from the lin
 
 Syna keeps revisions of doc pages and rows:
 
-- **Automatic revisions**: while a page is being edited, the state it replaces is kept at most every 10 minutes.
-- **Saved versions**: you can save a version at any time, with an optional label of up to 120 characters ("Approved by legal").
-- **Restore revisions**: restoring an earlier revision records the restore as a new revision.
+- **Kept automatically**: while a page is being edited, the state it replaces is kept at most every 10 minutes.
+- **Saved version**: choose **Save a version** at any time, with an optional name of up to 120 characters ("Approved by legal").
+- **Restore this version**: what the page says now stays in the list, and the restore is recorded as a new version.
 
 Restoring never loses work: the current content is kept as a revision first. If the revision was made while the page was more confidential, the page goes back to that level before the content comes back, so old content never reaches more people than could read it then. The list of revisions leaves out, without a trace, those kept while the page was above your clearance.
 
