@@ -69,6 +69,8 @@ ALLOWED_PREFIXES = (
     "/shared-pages",
 )
 ALLOWED = {
+    # The answer says nothing of what is there.
+    ("POST", "/access-requests"),
     ("GET", "/health"),
     ("GET", "/instance"),
     ("GET", "/workspaces"),
