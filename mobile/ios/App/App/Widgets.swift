@@ -126,7 +126,6 @@ final class Widgets {
             let feed = try JSONDecoder().decode(Feed.self, from: try await ask(server))
             guard turns[server.id, default: 0] == turn, Servers.shared.all.contains(where: { $0.id == server.id })
             else { return .noData }
-            asked[server.id] = .now
             let last = Glance.day(Date() + Double(Glance.ahead) * 24 * 3600)
             let quiet = store.known?.quiet ?? true
             let rows = feed.tasks.compactMap { task -> Glance.Row? in
@@ -134,7 +133,8 @@ final class Widgets {
                 return quiet
                     ? .init(day: day) : .init(day: day, id: task.id, title: task.title, project: task.project_name)
             }
-            store.keep(.init(at: .now, rows: rows), of: server.id)
+            guard store.keep(.init(at: .now, rows: rows), of: server.id) else { return .failed }
+            asked[server.id] = .now
             return .newData
         } catch let refused as Refused where [401, 403].contains(refused.status) {
             // The server no longer lets this person, or the app, read them.

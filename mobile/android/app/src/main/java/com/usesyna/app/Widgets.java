@@ -145,8 +145,7 @@ final class Widgets {
 
     private static synchronized void keep(Server server, Glance rows, int turn) {
         if (turn(server.id) != turn || Servers.find(server.id) == null) return;
-        answered.put(server.id, SystemClock.elapsedRealtime());
-        rows.keep(server.id, quiet());
+        if (rows.keep(server.id, quiet())) answered.put(server.id, SystemClock.elapsedRealtime());
         show();
     }
 

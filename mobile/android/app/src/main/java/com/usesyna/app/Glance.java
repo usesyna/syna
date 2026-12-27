@@ -84,7 +84,7 @@ final class Glance {
     }
 
     /** What cannot be written is deleted: the one before may say more than it should. */
-    void keep(String server, boolean quiet) {
+    boolean keep(String server, boolean quiet) {
         try {
             JSONArray list = new JSONArray();
             for (Row row : rows) {
@@ -93,8 +93,10 @@ final class Glance {
                 list.put(one);
             }
             Vault.write(new JSONObject().put("at", at).put("rows", list).toString(), ROWS + server);
+            return true;
         } catch (GeneralSecurityException | JSONException failed) {
             forget(server);
+            return false;
         }
     }
 

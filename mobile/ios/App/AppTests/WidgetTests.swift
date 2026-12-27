@@ -253,6 +253,23 @@ final class WidgetTests: XCTestCase {
         XCTAssertNotNil(widgets.store.rows(of: server.id))
     }
 
+    /// The place for it cannot be written: nothing new is there, and it is tried again at once.
+    func testWhatCouldNotBeKeptIsNotCalledAnUpdate() async throws {
+        let stub = await Stub { $0.path.contains("/me/tasks/feed") ? Self.feed() : .json([:]) }
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: file)
+        let store = widgets.store
+        defer { widgets.store = store }
+        widgets.store = Glance(folder: file.appending(path: "Widgets"))
+        let server = try await signIn(stub)
+        let bad = await widgets.refresh()
+        XCTAssertEqual(bad, .failed)
+        widgets.store = store
+        let good = await widgets.refresh(after: Widgets.pause)
+        XCTAssertEqual(good, .newData)
+        XCTAssertNotNil(store.rows(of: server.id))
+    }
+
     /// What changed while an answer was on its way, or just after it, is asked for once more.
     func testANotificationIsNeverLeftOut() async throws {
         let title = Box("Before"), asked = Box(0)

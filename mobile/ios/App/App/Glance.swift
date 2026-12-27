@@ -76,7 +76,8 @@ struct Glance {
     func rows(of server: UUID) -> Rows? { read(server.uuidString) }
 
     /// They have names: with the phone locked they can be replaced and not read.
-    func keep(_ rows: Rows, of server: UUID) { write(rows, server.uuidString, .completeFileProtectionUnlessOpen) }
+    @discardableResult
+    func keep(_ rows: Rows, of server: UUID) -> Bool { write(rows, server.uuidString, .completeFileProtectionUnlessOpen) }
 
     func forget(_ server: UUID) {
         try? FileManager.default.removeItem(at: folder.appending(path: server.uuidString))
@@ -101,10 +102,11 @@ struct Glance {
     }
 
     /// What cannot be written is deleted: the one before may say more than it should.
+    @discardableResult
     private func write(
         _ value: some Encodable, _ name: String,
         _ protection: Data.WritingOptions = .completeFileProtectionUntilFirstUserAuthentication
-    ) {
+    ) -> Bool {
         let place = folder.appending(path: name)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -115,8 +117,10 @@ struct Glance {
             let sealed = try AES.GCM.seal(
                 JSONEncoder().encode(value), using: Self.kept.key(), authenticating: Data(name.utf8))
             try sealed.combined!.write(to: place, options: [.atomic, protection])
+            return true
         } catch {
             try? FileManager.default.removeItem(at: place)
+            return false
         }
     }
 
