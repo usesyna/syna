@@ -224,6 +224,65 @@ async def test_a_saved_answer_is_kept_from_who_no_longer_knows_whom_it_names(
     assert HIDDEN not in str(chat.requests).lower()
 
 
+async def test_whom_an_answer_names_is_kept_as_the_model_read_it(
+    world: World, tasks: Tasks, external: Actor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.ask import service
+
+    install_models(monkeypatch)
+    row = await tasks.row("Paint the fence", world.editor, tasks.gone)
+    await run_due()
+    generate = service._generate
+
+    async def meanwhile(*args, **kwargs):
+        await update_row(world.owner, row, {tasks.who["id"]: [str(world.editor.id)]})
+        await run_due()
+        async for one in generate(*args, **kwargs):
+            yield one
+
+    monkeypatch.setattr(service, "_generate", meanwhile)
+    told = await ask(external.client, "Who paints the fence?", workspace_id=world.acme)
+    assert HIDDEN in json.dumps(told).lower()
+    where = f"/ask/conversations/{told['conversation_id']}"
+    await tasks.leaves()
+    assert HIDDEN not in (await external.client.get(where)).text.lower()
+
+    # Asked again, the answer names nobody they may not know of: it stays.
+    monkeypatch.setattr(service, "_generate", generate)
+    question = {"workspace_id": world.acme, "conversation_id": told["conversation_id"]}
+    again = await ask(external.client, "Who paints the fence?", **question)
+    assert again["answer"]
+    turns = (await external.client.get(where)).json()["turns"]
+    assert [turn["withheld"] for turn in turns] == [True, False]
+    assert turns[1]["answer"] == again["answer"]
+
+
+async def test_a_page_digest_names_who_all_its_readers_know(
+    world: World, tasks: Tasks, external: Actor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await tasks.row("Paint the fence", world.editor, tasks.gone)
+    await tasks.leaves()
+    await run_due()
+    model = install_model(monkeypatch)
+    for level in (0, 20):
+        target = await page(world.owner, world.secret, f"Digest {level}", level_rank=level)
+        action = {"type": "digest", "target": "page", "page_id": target["id"]}
+        rule = await create_rule(
+            world.owner,
+            world.acme,
+            name=f"News {level}",
+            project_id=world.secret,
+            trigger={"type": "manual"},
+            action=action,
+        )
+        tried = await world.owner.client.post(f"/automation-rules/{rule['id']}/dry-run", json={})
+        assert tried.status_code == 200, tried.text
+        await run(world.owner, rule)
+        assert [one.status for one in await runs_of(rule["id"])] == ["succeeded"]
+    # The second page is above what the external person reads.
+    assert [HIDDEN in one.lower() for one in model.prompts] == [False, False, True, True]
+
+
 async def test_an_answer_that_names_nobody_hidden_stays(
     world: World, tasks: Tasks, external: Actor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -288,6 +347,13 @@ async def test_a_long_row_is_found_with_the_passage_that_answers(
         assert "green" in json.dumps(hit["snippet"]), hit
         [same] = await hits(world.owner, query)
         assert "green" in json.dumps(same["snippet"])
+    # Not one of the chunks stored: it names none, and has the rank of the last of its item.
+    async with SessionLocal() as session:
+        for reader, stored in ((external, False), (world.owner, True)):
+            asked = {"workspace_ids": [uuid.UUID(world.acme)], "k": 5}
+            found = await search.retrieve(session, reader.principal, "fence paint", **asked)
+            assert [one.chunk_id is not None for one in found] == [stored] * len(found)
+            assert found
 
 
 async def test_a_word_left_out_does_not_tell_who_is_named(
@@ -300,6 +366,15 @@ async def test_a_word_left_out_does_not_tell_who_is_named(
     for left_out in ("-Quintilia", '-"Quintilia"', "\u2013Quintilia"):
         assert await titles(external, f"fence {left_out}") == ["Paint the fence"]
     assert await titles(external, "fence -paint") == []
+    # Nor does it stop leaving out what they read as it is stored.
+    await tasks.row("Paint the gate", world.editor)
+    note = {"project_id": world.secret, "title": "Paint for the gate", "body": "Green"}
+    for title in (note["title"], "The gate"):
+        made = await world.owner.client.post("/memory/items", json=note | {"title": title})
+        assert made.status_code == 201, made.text
+    await run_due()
+    assert len(await titles(external, "gate")) == 3
+    assert await titles(external, "gate -paint") == ["The gate"]
 
 
 async def test_a_channel_of_many_costs_one_look(
@@ -311,18 +386,23 @@ async def test_a_channel_of_many_costs_one_look(
     assert (await update_member(world, external, is_external=False)).is_success
     channel = await create_channel(world.owner, world.secret, "many", level_rank=0)
 
+    spent: list[int] = []
+
     async def looks() -> int:
         seen: list[str] = []
+        every: list[str] = []
 
         def count(conn, cursor, statement, parameters, context, executemany) -> None:
             if "workspace_members.is_external" in statement:
                 seen.append(statement)
+            every.append(statement)
 
         async with SessionLocal() as session:
             conversation = await session.get(Conversation, uuid.UUID(channel["id"]))
-            readers = await reader_principals(session, conversation)
             event.listen(engine.sync_engine, "before_cursor_execute", count)
             try:
+                readers = await reader_principals(session, conversation)
+                spent.append(len(every))
                 found = await search.retrieve_shared(
                     session, readers, "fence", workspace_id=uuid.UUID(world.acme), k=5
                 )
@@ -337,3 +417,4 @@ async def test_a_channel_of_many_costs_one_look(
         one = await api.join(world.owner, world.acme, f"m{number}@example.com", clearance_rank=10)
         assert (await add(world, one, world.secret)).status_code == 201
     assert await looks() == few == 1
+    assert spent[0] == spent[1]
