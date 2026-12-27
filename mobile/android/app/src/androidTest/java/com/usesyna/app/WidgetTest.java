@@ -382,6 +382,33 @@ public class WidgetTest {
         }
     }
 
+    /** What changes while the update runs is asked for once more, however many say it. */
+    @Test
+    public void aNotificationDuringAnUpdateIsNotLeftOut() throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        AtomicBoolean slow = new AtomicBoolean();
+        try (Stub stub = new Stub((request) -> {
+            if (request.path.contains("/me/tasks/feed")) asked.incrementAndGet();
+            return feed(request).after(slow.get() ? 1000 : 0);
+        })) {
+            Server server = signIn(stub, "anna");
+            until(() -> kept(server) == 2);
+            Widgets.refreshAndWait();
+            int before = asked.get();
+            slow.set(true);
+            WidgetWork.wait = 0;
+            WidgetWork.ask(context);
+            until(() -> asked.get() == before + 1);
+            for (int i = 0; i < 3; i++) WidgetWork.ask(context);
+            until(() -> asked.get() == before + 2);
+            Thread.sleep(2500);
+            assertEquals(before + 2, asked.get());
+        } finally {
+            WidgetWork.wait = 10;
+            WorkManager.getInstance(context).cancelUniqueWork(WidgetWork.NAME);
+        }
+    }
+
     private static boolean done(WorkManager works) throws Exception {
         List<WorkInfo> all = works.getWorkInfosForUniqueWork(WidgetWork.NAME).get();
         assertEquals(1, all.size());

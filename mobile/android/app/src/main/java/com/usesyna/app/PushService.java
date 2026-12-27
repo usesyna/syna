@@ -10,7 +10,11 @@ public class PushService extends FirebaseMessagingService {
     public void onMessageReceived(RemoteMessage message) {
         Servers.start(getApplicationContext());
         Push.show(getApplicationContext(), message.getData().get("packet"));
-        WidgetWork.ask(getApplicationContext());
+        try {
+            WidgetWork.ask(getApplicationContext());
+        } catch (Exception notAsked) {
+            // The widgets are updated when the app is opened.
+        }
     }
 
     /** Google gave this phone another name: what the servers have leads nowhere. */
