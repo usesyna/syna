@@ -99,6 +99,7 @@ function ModelBody({ id, slot }: { id: ModelLineId; slot: ModelSlot }) {
       ),
   })
   const own = slot.source === 'workspace'
+  const choices = slot.choices ?? []
   // Who only looks after AI and costs chooses among the models an admin set up.
   const admin = isAdminRole(workspace.role)
   const label = useLineName()(id)
@@ -130,17 +131,17 @@ function ModelBody({ id, slot }: { id: ModelLineId; slot: ModelSlot }) {
       {slot.configured ? null : <Help>{t(`models.missing.${slot.slot}`)}</Help>}
       {admin ? null : (
         <>
-          {slot.choices.length > 1 ? (
+          {choices.length > 1 ? (
             <Choices
               label={label}
               value={String(
-                slot.choices.findIndex(
+                choices.findIndex(
                   (one) => one.model === slot.model && one.base_url === slot.base_url,
                 ),
               )}
               disabled={saving}
-              onChoose={(index) => void choose(slot.choices[Number(index)]!)}
-              options={slot.choices.map((one, index) => ({
+              onChoose={(index) => void choose(choices[Number(index)]!)}
+              options={choices.map((one, index) => ({
                 value: String(index),
                 label: one.model,
                 hint: one.base_url ?? undefined,

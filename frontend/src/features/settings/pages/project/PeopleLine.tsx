@@ -28,7 +28,10 @@ export function PeopleLine({ project }: { project: Project }) {
   const { t } = useTranslation('settings')
   const company = useCurrentWorkspace().kind !== 'personal'
   const members = useProjectMembers(company ? project.id : undefined)
-  const different = members.data?.filter((member) => member.by_hand && member.role !== null).length
+  // A server that does not say how they came in only knows who was added by hand.
+  const different = members.data?.filter(
+    (member) => member.by_hand !== false && member.role !== null,
+  ).length
   return (
     <Line
       id="project.people"
@@ -135,13 +138,13 @@ function People({ project, members }: { project: Project; members: ProjectMember
                         : t('projectPage.people.asWorkspace', { role: tCommon(`roles.${own}`) })}
                     </span>
                   ) : null}
-                  {member.groups.length ? (
+                  {member.groups?.length ? (
                     <span className="text-sm text-fg-muted">
                       {t('projectPage.people.inGroups', { groups: join(member.groups) })}
                     </span>
                   ) : null}
                 </span>
-                {member.by_hand ? (
+                {member.by_hand !== false ? (
                   <>
                     <Until
                       value={member.ends_on}
@@ -163,7 +166,7 @@ function People({ project, members }: { project: Project; members: ProjectMember
                     </Select>
                   </>
                 ) : null}
-                {member.by_hand && needsIt(member) ? (
+                {member.by_hand !== false && needsIt(member) ? (
                   <Button
                     size="sm"
                     variant="ghost"

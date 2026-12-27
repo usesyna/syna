@@ -18,7 +18,8 @@ export function WhoMay({
 }) {
   const off = !mayDo(workspace, action)
   const rules = useWorkspaceRules(workspace.id, off && workspace.role !== 'guest').data
-  if (!off || !rules) return null
+  // A server of before the choice does not say who may.
+  if (!off || !rules?.[action]) return null
   return (
     <p className={className}>
       {name ? `${name}: ` : null}

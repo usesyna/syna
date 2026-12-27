@@ -69,7 +69,8 @@ function ToRead({ id, action }: AllowedProps) {
   const { t } = useTranslation('settings')
   const rules = useWorkspaceRules(useCurrentWorkspace().id)
   if (rules.isError) return <LineFailed id={id} query={rules} />
-  return <Line id={id} value={rules.data && t(`wsAllowed.now.${rules.data[action]}`)} />
+  const now = rules.data?.[action]
+  return <Line id={id} value={now && t(`wsAllowed.now.${now}`)} />
 }
 
 function ToChange({ id, action, choices }: AllowedProps) {
@@ -93,8 +94,8 @@ function ToChange({ id, action, choices }: AllowedProps) {
 
   const { data } = settings
   const now = data?.[action]
-  const chosen = data?.allowed_groups[action] ?? []
-  const left = data?.kept[action]?.length ?? 0
+  const chosen = data?.allowed_groups?.[action] ?? []
+  const left = data?.kept?.[action]?.length ?? 0
   const picked = picking ?? chosen
   const path = { workspace_id: workspace.id }
   const names = join((groups ?? []).filter((one) => chosen.includes(one.id)).map((one) => one.name))
