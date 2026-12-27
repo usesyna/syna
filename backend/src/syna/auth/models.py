@@ -10,11 +10,13 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Dialect,
     ForeignKey,
     Integer,
     LargeBinary,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
     Uuid,
     text,
@@ -22,6 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
+from syna import language
 from syna.db import Base, UpdatedAtMixin, string_enum
 
 
@@ -30,6 +33,32 @@ class UserKind(enum.StrEnum):
     # A bot of a workspace (``syna.messaging.bots``): it signs in only with its tokens and
     # reaches nothing but the messaging API of the conversations it was added to.
     BOT = "bot"
+
+
+#: The name of every deleted account, as it is stored.
+DELETED_NAME = "Deleted account"
+_DELETED_NAMES = {"it": "Account eliminato"}
+
+
+def shown_name(name: str | None) -> str | None:
+    """A stored name as it is read: that of a deleted account in the reader's language."""
+    return _DELETED_NAMES.get(language.current(), name) if name == DELETED_NAME else name
+
+
+class PersonName(TypeDecorator[str]):
+    """A column with the name of a person (:func:`shown_name`)."""
+
+    impl = String
+    cache_ok = True
+
+    def process_result_value(self, value: str | None, dialect: Dialect) -> str | None:
+        return shown_name(value)
+
+
+class PersonNameText(PersonName):
+    """The same, without a length."""
+
+    impl = Text
 
 
 class User(UpdatedAtMixin, Base):
@@ -43,7 +72,7 @@ class User(UpdatedAtMixin, Base):
     kind: Mapped[UserKind] = mapped_column(
         string_enum(UserKind, "kind"), server_default=UserKind.PERSON.value
     )
-    name: Mapped[str] = mapped_column(String(120))
+    name: Mapped[str] = mapped_column(PersonName(120))
     # NULL for an account created through single sign-on until its owner sets a password.
     password_hash: Mapped[str | None] = mapped_column(String(255))
     # What authenticators keep with the passkeys of this account (``syna.auth.passkeys``):
@@ -71,6 +100,10 @@ class User(UpdatedAtMixin, Base):
     two_step_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The time step of the last accepted code: an older or equal one is refused.
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
+    # When its person deleted it (``syna.deletion``). The row stays without anything
+    # of theirs, to sign what they wrote in the workspaces of ``deleted_from``.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_from: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
 
     @property
     def two_step_enabled(self) -> bool:

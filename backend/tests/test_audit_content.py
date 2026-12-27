@@ -379,7 +379,7 @@ NAMES_NO_CONTENT = {
     "cause", "changed", "changes", "chosen", "days", "decision", "channels", "clearance_rank",
     "client_name", "code", "columns", "connection_id", "connector", "content_hash",
     "conversation_id", "count", "counts",
-    "created", "created_at",
+    "created", "created_at", "deleted",
     "default_level_rank",
     "degraded", "detail", "draft_revision", "edited", "elements", "email", "embeddings", "enabled",
     "ended_sessions",

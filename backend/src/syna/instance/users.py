@@ -20,7 +20,11 @@ from syna.errors import ApiError
 
 async def list_users(session: AsyncSession, *, limit: int, offset: int) -> list[User]:
     users = await session.scalars(
-        select(User).order_by(User.created_at, User.id).limit(limit).offset(offset)
+        select(User)
+        .where(User.deleted_at.is_(None))
+        .order_by(User.created_at, User.id)
+        .limit(limit)
+        .offset(offset)
     )
     return list(users)
 
@@ -69,7 +73,7 @@ async def update_user(
         )
     ).all()
     user = next((row for row in rows if row.id == user_id), None)
-    if user is None:
+    if user is None or user.deleted_at is not None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "user.not_found", "User not found")
     is_last_admin = (
         user.is_instance_admin

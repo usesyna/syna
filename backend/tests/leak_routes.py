@@ -521,6 +521,7 @@ WRITES = """
 /auth/me/password
 /auth/passkeys/registration/begin
 /auth/passkeys/registration/finish
+/auth/me/deletion
 /auth/passkeys/{passkey_id}/remove
 /auth/setup
 /auth/tokens

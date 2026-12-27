@@ -195,6 +195,7 @@ DELETE /auth/sessions/{session_id}
 GET /auth/two-step
 POST /auth/two-step/setup
 POST /auth/two-step/enable
+GET,POST /auth/me/deletion
 POST /auth/two-step/disable
 POST /auth/two-step/recovery-codes
 POST /auth/two-step/confirm
@@ -716,6 +717,7 @@ GET /workspaces/{workspace_id}/projects
 GET /projects/{project_id}
 GET /projects/{project_id}/merge-into/preview
 POST /projects/{project_id}/merge-into
+GET /workspaces/{workspace_id}/deleted-people
 GET /projects/{project_id}/activity
 GET /projects/{project_id}/activity/{kind}
 GET /projects/{project_id}/agent-guide

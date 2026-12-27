@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from syna.auth.models import PersonNameText
 from syna.db import Base, UpdatedAtMixin, string_enum
 
 
@@ -98,7 +99,7 @@ class AccessReviewEntry(Base):
         ForeignKey("access_review_lists.id", ondelete="CASCADE")
     )
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    name: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(PersonNameText)
     email: Mapped[str] = mapped_column(Text)
     is_external: Mapped[bool] = mapped_column(Boolean)
     # A role, duties, or whether they are responsible for the group.
@@ -108,7 +109,7 @@ class AccessReviewEntry(Base):
     answered_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
-    answered_by: Mapped[str | None] = mapped_column(Text)
+    answered_by: Mapped[str | None] = mapped_column(PersonNameText)
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Without it, they still opened the project through a group when the review ended.
     by_group: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))

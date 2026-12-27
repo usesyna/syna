@@ -13,7 +13,7 @@ who can read it at that moment. Content that events can refer to from any target
 
 import base64
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.audit.models import AuditEvent
 from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
-from syna.db import SessionDep
+from syna.db import SessionDep, matches_ids
 from syna.errors import ApiError, responses
 from syna.permissions import (
     Duty,
@@ -51,7 +51,7 @@ from syna.permissions import (
     require_instance_admin,
     workspace_scope,
 )
-from syna.workspaces.models import Project
+from syna.workspaces.models import Invite, Project
 
 router = APIRouter(tags=["audit"])
 
@@ -177,6 +177,56 @@ def _of_reached_projects(reader: Principal, workspace_id: uuid.UUID) -> ColumnEl
     )
 
 
+#: What the log wrote down about a person when it happened. The entries never change: once
+#: the account is deleted, this is no longer shown.
+_PERSONAL = {"email", "name"}
+
+
+def _ids(values: Iterable[object]) -> set[uuid.UUID]:
+    found = set()
+    for value in values:
+        try:
+            found.add(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    return found
+
+
+async def _deleted_people(
+    session: AsyncSession, page: list[AuditEvent]
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """The deleted accounts that acted in these entries, and the entries about one: named by
+    its id, or by the invitation it came with."""
+    invited = dict(
+        (
+            await session.execute(
+                select(Invite.id, Invite.accepted_by_id).where(
+                    matches_ids(
+                        Invite.id, _ids(e.target_id for e in page if e.target_type == "invite")
+                    )
+                )
+            )
+        ).all()
+    )
+    about = {
+        event.id: _ids(
+            [
+                event.details.get("user_id"),
+                event.target_id if event.target_type == "user" else None,
+                *(invited.get(id) for id in _ids([event.target_id])),
+            ]
+        )
+        for event in page
+    }
+    people = {event.actor_user_id for event in page if event.actor_user_id}.union(*about.values())
+    deleted = set(
+        await session.scalars(
+            select(User.id).where(matches_ids(User.id, people), User.deleted_at.is_not(None))
+        )
+    )
+    return deleted, {event_id for event_id, named in about.items() if named & deleted}
+
+
 async def _event_page(
     session: AsyncSession,
     in_log: ColumnElement[bool],
@@ -230,6 +280,7 @@ async def _event_page(
     ):
         scope = access_scope(reader, workspace_id=workspace_id).subquery()
         visible_projects = set(await session.scalars(select(cast(scope.c.project_id, String))))
+    deleted, about_deleted = await _deleted_people(session, [event for event, *_ in page])
     items = [
         AuditEventOut(
             id=event.id,
@@ -240,7 +291,7 @@ async def _event_page(
             actor=AuditActor(
                 user_id=event.actor_user_id,
                 name=name,
-                email=email,
+                email=None if event.actor_user_id in deleted else email,
                 token_id=event.actor_token_id,
                 token_name=token_name if event.actor_token_id else None,
             )
@@ -249,7 +300,9 @@ async def _event_page(
             target_type=event.target_type,
             target_id=event.target_id,
             metadata=(
-                {}
+                {k: v for k, v in event.details.items() if k not in _PERSONAL}
+                if event.id in about_deleted
+                else {}
                 if (event.target_type == "project" and event.target_id not in visible_projects)
                 or (
                     event.action in ("project.merged_into", "project.moved_imported_items")
@@ -259,7 +312,7 @@ async def _event_page(
                 if event.target_type == "automation_rule"
                 else event.details
             ),
-            ip=event.ip,
+            ip=None if event.actor_user_id in deleted else event.ip,
         )
         for event, name, email, token_name in page
     ]

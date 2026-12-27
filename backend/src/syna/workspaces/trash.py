@@ -650,6 +650,15 @@ async def sweep(session: AsyncSession) -> int:
     return count
 
 
+async def delete_now(session: AsyncSession, workspace: Workspace) -> None:
+    """Delete for good a workspace nobody is in any more: closed in this transaction, its
+    content goes as soon as the worker gets to it. The caller made sure it is not on hold."""
+    workspace.trashed_at = datetime.now(UTC) - RETENTION
+    await session.flush()
+    await _record(session, workspace, "workspace", "trash")
+    await enqueue_purge(session, "workspace", workspace.id)
+
+
 async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) -> bool:
     model = _model(kind)
     if kind == "project":

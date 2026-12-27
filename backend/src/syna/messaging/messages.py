@@ -57,6 +57,7 @@ from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
 from syna.agents.models import Agent
+from syna.auth.models import shown_name
 from syna.databases.access import Reader as ContentReader
 from syna.errors import ApiError
 from syna.messaging import conversations, groups, notifications, throttle, unread
@@ -567,7 +568,10 @@ def message_out(
         call=CallOut(url=message.system_event["url"], host=message.system_event["host"])
         if message.system_event and message.author_kind is not AuthorKind.SYSTEM and not deleted
         else None,
-        forwarded=ForwardedOut(message_id=message.forwarded_from_id, **message.forwarded)
+        forwarded=ForwardedOut(
+            message_id=message.forwarded_from_id,
+            **message.forwarded | {"author_name": shown_name(message.forwarded["author_name"])},
+        )
         if message.forwarded and not deleted
         else None,
         poll=PollOut(

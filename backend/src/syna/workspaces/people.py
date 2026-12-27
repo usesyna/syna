@@ -130,7 +130,11 @@ def among_in(
 
 def named(found: Limits, workspace: ColumnElement[uuid.UUID], user=User) -> ColumnElement:
     """The name of an account as a column, null for a person the caller may not know of."""
-    allowed = or_(user.kind != UserKind.PERSON, among_in(found, workspace, user.id))
+    allowed = or_(
+        user.kind != UserKind.PERSON,
+        user.deleted_at.is_not(None),
+        among_in(found, workspace, user.id),
+    )
     return case((allowed, user.name), else_=None)
 
 
@@ -152,6 +156,8 @@ async def unknown(
             select(User.id).where(
                 User.id.in_(ids - set().union(*found.values())),
                 User.kind == UserKind.PERSON,
+                # A deleted account names nobody.
+                User.deleted_at.is_(None),
                 User.id.not_in(elsewhere),
             )
         )

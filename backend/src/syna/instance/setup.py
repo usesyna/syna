@@ -30,7 +30,7 @@ logger = logging.getLogger("syna.setup")
 
 
 async def setup_required(session: AsyncSession) -> bool:
-    return await session.scalar(select(User.id).limit(1)) is None
+    return await session.scalar(select(User.id).where(User.deleted_at.is_(None)).limit(1)) is None
 
 
 def _configured_token() -> str | None:

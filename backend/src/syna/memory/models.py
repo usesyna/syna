@@ -26,6 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from syna.auth.models import PersonName
 from syna.db import Base, ChangeSequence, UpdatedAtMixin, string_enum
 
 
@@ -181,7 +182,7 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
     body: Mapped[str] = mapped_column(Text, server_default="")
     body_format: Mapped[str] = mapped_column(String(16), server_default="markdown")
     summary: Mapped[str | None] = mapped_column(Text)
-    author_name: Mapped[str | None] = mapped_column(String(255))
+    author_name: Mapped[str | None] = mapped_column(PersonName(255))
     author_external_id: Mapped[str | None] = mapped_column(String(255))
     author_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")

@@ -50,8 +50,10 @@ from typing import Any, Literal, Protocol
 
 from pydantic_core import to_jsonable_python
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from syna import language
 from syna.audit.sink import PostgresAuditSink
 from syna.extensions import registry
 
@@ -184,7 +186,9 @@ class RequestContextMiddleware:
             return
         client = scope.get("client")
         token = _context.set(RequestContext(ip=client[0] if client else None))
+        spoken = language.read_by(Headers(scope=scope).get("accept-language", ""))
         try:
             await self.app(scope, receive, send)
         finally:
+            language.reset(spoken)
             _context.reset(token)

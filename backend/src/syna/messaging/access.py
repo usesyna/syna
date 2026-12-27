@@ -393,6 +393,10 @@ async def direct_participants_present(session: AsyncSession, conversation: Conve
         if role is Role.GUEST and (not allowed or member_id is None):
             return False
         participants.remove(user_id)
+    # Nobody reads what is written to a deleted account.
+    gone = select(User.id).where(User.id.in_(participants), User.deleted_at.is_not(None))
+    if await session.scalar(gone.limit(1)) is not None:
+        return False
     # A removal deletes both membership rows. The audit log retains the former role
     # without changing historical direct conversations or re-granting their access.
     for user_id in participants:

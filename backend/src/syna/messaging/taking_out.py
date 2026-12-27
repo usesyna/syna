@@ -17,6 +17,7 @@ from fastapi import status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth.models import shown_name
 from syna.databases import rows
 from syna.databases.access import get_database
 from syna.errors import ApiError
@@ -149,7 +150,7 @@ async def make_row(
         raise _refused("message.row_elsewhere", "Choose a database of the same workspace")
     text, author = await _plain(session, principal, message)
     if message.forwarded and not text:
-        text, author = message.forwarded["body"] or "", message.forwarded["author_name"]
+        text, author = message.forwarded["body"] or "", shown_name(message.forwarded["author_name"])
     level = source.conversation.level_rank
     row_id = await rows.create_row(
         session,
