@@ -379,24 +379,37 @@ def test_a_sign_in_says_for_which_app_it_is() -> None:
         assert app_access.asked_by(other) is None
 
 
+@pytest.mark.parametrize(("first", "status"), [("app", 200), ("sign-out", 401)])
 async def test_signing_out_while_the_code_is_used_blocks_nobody(
-    world: World, api: Api, anonymous: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    world: World,
+    api: Api,
+    anonymous: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+    status: int,
 ) -> None:
+    """Whoever takes the session first, the other waits: neither holds what the first needs."""
     browser = api.client()
     login = {"email": world.editor.email, "password": PASSWORD}
     await browser.post("/auth/login", params={"for_app": CHALLENGE}, json=login)
     code = await app_code(browser)
     check, leaving = app_access.principal_of_session, []
 
-    async def sign_out_meanwhile(*args: object, **options: object):
-        found = await check(*args, **options)
+    async def sign_out() -> None:
         leaving.append(asyncio.create_task(browser.post("/auth/logout")))
         await asyncio.sleep(0.5)
+
+    async def sign_out_meanwhile(*args: object, **options: object):
+        if first == "sign-out":
+            await sign_out()
+        found = await check(*args, **options)
+        if first == "app":
+            await sign_out()
         return found
 
     monkeypatch.setattr(app_access, "principal_of_session", sign_out_meanwhile)
     exchanged = await anonymous.post("/auth/app/token", json=code)
-    assert exchanged.status_code == 200
+    assert exchanged.status_code == status
     assert (await leaving[0]).status_code == 204
 
 
