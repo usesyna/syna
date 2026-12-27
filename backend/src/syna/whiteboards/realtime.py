@@ -17,7 +17,6 @@ from pycrdt import Doc
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.auth.principal import principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -25,6 +24,7 @@ from syna.pages import realtime
 from syna.pages.models import PageKind
 from syna.pages.realtime import CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, Denied, PageGone, Room
 from syna.pages.service import AgentRevision
+from syna.realtime.tickets import Caller
 from syna.whiteboards import document, service
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role
@@ -180,10 +180,10 @@ class WhiteboardRoomManager(realtime.RoomManager):
 rooms = WhiteboardRoomManager()
 
 
-async def _authorize(token: str | None, whiteboard_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
-    """The user behind the session cookie and whether they may edit the whiteboard."""
+async def _authorize(caller: Caller, whiteboard_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
+    """The user behind the socket and whether they may edit the whiteboard."""
     async with SessionLocal() as session:
-        principal = await principal_from_session_token(session, token) if token else None
+        principal = await caller.principal(session)
         if principal is None:
             raise Denied(CLOSE_UNAUTHENTICATED)
         found = await service.find_whiteboard(session, principal, whiteboard_id)

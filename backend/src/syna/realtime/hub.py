@@ -29,17 +29,15 @@ from sqlalchemy.util.concurrency import await_only
 from syna import crypto, events, limits, permissions
 from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.auth.principal import (
-    SESSION_COOKIE,
     Principal,
+    app_admitted,
     principal_from_access_token,
-    principal_from_session_token,
 )
 from syna.config import get_settings
-from syna.cross_site import origin_allowed
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.ratelimit import RateLimiter
-from syna.realtime import presence
+from syna.realtime import presence, tickets
 from syna.realtime.models import RealtimeEvent
 from syna.realtime.publishing import CHANNEL, frame, notify, publish
 from syna.realtime.recipients import Recipients, resolve, to_users, to_workspace
@@ -552,6 +550,7 @@ class Hub:
                         UserSession.token_hash.in_(hashes),
                         UserSession.expires_at > func.now(),
                         User.is_active,
+                        app_admitted(),
                     )
                 )
             )
@@ -619,22 +618,20 @@ hub = Hub()
 # --- The WebSocket endpoint -------------------------------------------------
 
 
-def _origin_allowed(websocket: WebSocket) -> bool:
-    """Browsers send the session cookie with any WebSocket they open: accept only our pages."""
-    origin = websocket.headers.get("origin")
-    return origin is None or origin_allowed(origin, websocket.headers.get("host"))
-
-
 async def serve(websocket: WebSocket, hub: Hub) -> None:
     """Run one client stream until it ends."""
-    if not _origin_allowed(websocket):
+    caller = await tickets.caller_of(websocket)
+    if caller is None:
         await websocket.close(code=1008)
         return
-    token = websocket.cookies.get(SESSION_COOKIE)
-    principal = None
-    if token:
+    principal = credential = None
+    if caller != tickets.NOBODY:
         async with SessionLocal() as session:
-            principal = await principal_from_session_token(session, token)
+            principal = await caller.principal(session)
+            if principal is not None:
+                credential = await session.scalar(
+                    select(UserSession.token_hash).where(UserSession.id == principal.session_id)
+                )
     else:
         # Bots, which are not browsers, send their token: a bot token only.
         scheme, _, token = websocket.headers.get("authorization", "").partition(" ")
@@ -643,12 +640,12 @@ async def serve(websocket: WebSocket, hub: Hub) -> None:
                 principal = await principal_from_access_token(session, token.strip())
             if principal is not None and not principal.is_bot:
                 principal = None
-            token = token.strip()
-    await websocket.accept()
-    if principal is None or token is None:
+            credential = hash_token(token.strip())
+    await websocket.accept(caller.protocol)
+    if principal is None or credential is None:
         await websocket.close(CLOSE_UNAUTHENTICATED, "Not authenticated")
         return
-    connection = Connection(principal, hash_token(token))
+    connection = Connection(principal, credential)
     try:
         await hub.attach(connection)
         await _greet(websocket, connection, seq_of(websocket.query_params.get("cursor")))

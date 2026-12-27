@@ -63,14 +63,13 @@ from starlette.websockets import WebSocketState
 
 from syna import derived, events, permissions
 from syna.auth.models import User
-from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
-from syna.cross_site import origin_allowed
 from syna.db import SessionLocal, after_outer_commit
 from syna.errors import ApiError
 from syna.events import Event
 from syna.pages import dependencies, document, locking, reading, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
+from syna.realtime.tickets import NOBODY, Caller, caller_of
 from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
@@ -193,6 +192,7 @@ class Connection:
         self.websocket = websocket
         self.user_id = user_id
         self.can_write = can_write
+        self.caller = NOBODY
         self.wants_ack = False
         self.room: Room | None = None
         self.report_capability = False
@@ -417,8 +417,7 @@ class Room:
         from syna.pages import writing
 
         async with SessionLocal() as session:
-            cookie = connection.websocket.cookies.get(SESSION_COOKIE)
-            principal = await principal_from_session_token(session, cookie) if cookie else None
+            principal = await connection.caller.principal(session)
             if principal is None or principal.user_id != connection.user_id:
                 raise writing.changed()
             found = await service.get_page(
@@ -1384,19 +1383,13 @@ events.subscribe(_on_access_change, actions=ACCESS_EVENTS)
 # --- The WebSocket endpoint -------------------------------------------------
 
 
-def _origin_allowed(websocket: WebSocket) -> bool:
-    """Browsers send the session cookie to any site that opens a WebSocket: check who asks."""
-    origin = websocket.headers.get("origin")
-    return origin is None or origin_allowed(origin, websocket.headers.get("host"))
+type Authorize = Callable[[Caller, uuid.UUID], Awaitable[tuple[uuid.UUID, bool]]]
 
 
-type Authorize = Callable[[str | None, uuid.UUID], Awaitable[tuple[uuid.UUID, bool]]]
-
-
-async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
-    """The user behind the session cookie and whether they may edit the page."""
+async def _authorize(caller: Caller, page_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
+    """The user behind the socket and whether they may edit the page."""
     async with SessionLocal() as session:
-        principal = await principal_from_session_token(session, token) if token else None
+        principal = await caller.principal(session)
         if principal is None:
             raise _Denied(CLOSE_UNAUTHENTICATED)
         found = await service.find_page(session, principal, page_id)
@@ -1409,7 +1402,7 @@ async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, 
 
 
 @contextlib.asynccontextmanager
-async def _frame_access(room: Room, connection: Connection, token: str | None):
+async def _frame_access(room: Room, connection: Connection, caller: Caller):
     # The page lock orders a live edit with a privacy change on another worker.
     # Re-read the audience after acquiring it, including same-audience member edits.
     from syna.whiteboards import service as boards
@@ -1418,7 +1411,7 @@ async def _frame_access(room: Room, connection: Connection, token: str | None):
     # Under the room lock first: a store of this room locks the row after it, and commits
     # its new version before updating the room in memory.
     async with room.lock, SessionLocal() as session:
-        principal = await principal_from_session_token(session, token) if token else None
+        principal = await caller.principal(session)
         if principal is None or principal.user_id != connection.user_id:
             raise _Denied(CLOSE_UNAUTHENTICATED)
         model = Whiteboard if room.is_board else Page
@@ -1445,7 +1438,7 @@ async def _frame_access(room: Room, connection: Connection, token: str | None):
         yield session, principal, row[0].workspace_id
 
 
-async def _receive(connection: Connection, room: Room, token: str | None) -> None:
+async def _receive(connection: Connection, room: Room, caller: Caller) -> None:
     while True:
         message = await connection.websocket.receive()
         if message["type"] == "websocket.disconnect":
@@ -1497,7 +1490,7 @@ async def _receive(connection: Connection, room: Room, token: str | None) -> Non
                 connection.send(bytes((reply, result)) + committed)
             else:
                 # Under the room lock: in turn with writing edits, which store under it.
-                async with _frame_access(room, connection, token):
+                async with _frame_access(room, connection, caller):
                     await room.receive(connection, data)
         except _Denied as denied:
             connection.close(denied.code)
@@ -1579,12 +1572,12 @@ async def _delivery(
 SEND_TIMEOUT_SECONDS = 3.0
 
 
-async def _send(connection: Connection, room: Room, token: str | None) -> None:
+async def _send(connection: Connection, room: Room, caller: Caller) -> None:
     while True:
         sequence, message = await connection.outbox.get()
         await connection.checked.wait()
         try:
-            async with _frame_access(room, connection, token) as access:
+            async with _frame_access(room, connection, caller) as access:
                 packet = await _delivery(room, connection, sequence, message, *access)
                 if packet is None:
                     return
@@ -1619,7 +1612,7 @@ async def _send(connection: Connection, room: Room, token: str | None) -> None:
 
 
 async def _watch(
-    connection: Connection, token: str | None, page_id: uuid.UUID, authorize: Authorize
+    connection: Connection, caller: Caller, page_id: uuid.UUID, authorize: Authorize
 ) -> None:
     """Return when the connection must be closed: asked to, or the access is gone."""
     while connection.close_code is None:
@@ -1630,7 +1623,7 @@ async def _watch(
             return
         generation = connection.generation
         try:
-            _, writable = await authorize(token, page_id)
+            _, writable = await authorize(caller, page_id)
             connection.can_write = writable and connection.projection is None
             if (
                 connection.report_capability
@@ -1660,26 +1653,27 @@ async def serve(
     """Run the collaboration session of one client on one page.
 
     Another kind of content passes its own room ``manager`` and ``authorize``
-    (session token and content id to the user and whether they may edit; it
+    (who opened the socket and content id to the user and whether they may edit; it
     raises :class:`Denied` with the close code).
     """
     manager = manager or rooms
     authorize = authorize or _authorize
     manager.listen()
-    if not _origin_allowed(websocket):
+    caller = await caller_of(websocket)
+    if caller is None:
         await websocket.close(status.WS_1008_POLICY_VIOLATION)
         return
     # Accepted before the checks: a close code only reaches the client after the handshake.
-    await websocket.accept()
-    token = websocket.cookies.get(SESSION_COOKIE)
+    await websocket.accept(caller.protocol)
     try:
-        user_id, can_write = await authorize(token, page_id)
+        user_id, can_write = await authorize(caller, page_id)
     except _Denied as denied:
         await websocket.close(denied.code)
         return
     # Unchecked until the watcher checks access again after the join: a change committed
     # before the connection is in its room is not caught by the room's recheck.
     connection = Connection(websocket, user_id, can_write)
+    connection.caller = caller
     connection.wants_ack = websocket.query_params.get("ack") == "1"
     connection.report_capability = websocket.query_params.get("capability") == "1"
     connection.report_document_identity = websocket.query_params.get("identity") == "1"
@@ -1688,9 +1682,9 @@ async def serve(
         async with manager.open(page_id) as room:
             room.join(connection)
             tasks = [
-                asyncio.create_task(_receive(connection, room, token)),
-                asyncio.create_task(_send(connection, room, token)),
-                asyncio.create_task(_watch(connection, token, page_id, authorize)),
+                asyncio.create_task(_receive(connection, room, caller)),
+                asyncio.create_task(_send(connection, room, caller)),
+                asyncio.create_task(_watch(connection, caller, page_id, authorize)),
             ]
             try:
                 await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
