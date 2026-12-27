@@ -8,23 +8,27 @@ from datetime import date
 import pytest
 from sqlalchemy import event, update
 
+from syna.ask.models import AskTurn
+from syna.automations import actions
 from syna.db import SessionLocal, engine
 from syna.memory.models import MemoryItem
 from syna.messaging.assistant import reader_principals
 from syna.messaging.models import Conversation
 from syna.search import service as search
 
-from .ask_support import ask, install_models
+from .ask_support import ask, ask_stream, install_models
 from .automation_support import create_rule, install_model, run_due, runs_of
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
 from .messaging import create_channel
+from .test_ask_agent import ScriptedAgent, agent
 from .test_automations_approval import drafts, run
+from .test_automations_living import add_block, content, living_blocks
 from .test_ends import add, update_member
 from .test_external_people import external
 from .test_sharing import page
 
-__all__ = ["external"]
+__all__ = ["agent", "external"]
 
 HIDDEN = "quintilia"
 
@@ -155,8 +159,6 @@ async def test_a_channel_digest_waits_for_nobody_who_came_meanwhile(
         trigger={"type": "manual"},
         action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
     )
-    from syna.automations import actions
-
     asked, done = actions.ask, []
 
     async def meanwhile(*args, **kwargs):
@@ -281,6 +283,95 @@ async def test_a_page_digest_names_who_all_its_readers_know(
         assert [one.status for one in await runs_of(rule["id"])] == ["succeeded"]
     # The second page is above what the external person reads.
     assert [HIDDEN in one.lower() for one in model.prompts] == [False, False, True, True]
+
+
+async def test_a_living_block_names_who_all_the_readers_of_its_page_know(
+    world: World, tasks: Tasks, external: Actor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await tasks.row("Paint the fence", world.editor, tasks.gone)
+    await run_due()
+    model = install_model(monkeypatch)
+    blocks = []
+    for level in (0, 20):
+        target = await page(world.owner, world.secret, f"Fence {level}", level_rank=level)
+        blocks.append((target, await add_block(world.owner, target, "Who paints the fence?")))
+        await run_due()
+    assert model.prompts
+    assert all(HIDDEN in prompt.lower() for prompt in model.prompts)
+    model.bodies.clear()
+
+    asked, done = actions.ask, []
+
+    async def meanwhile(*args, **kwargs):
+        answer = await asked(*args, **kwargs)
+        if not done and kwargs["feature"] == "automation.living_block":
+            done.append(await tasks.leaves())
+        return answer
+
+    # They leave while the model writes: what it wrote is dropped, and written again.
+    monkeypatch.setattr(actions, "ask", meanwhile)
+    model.replies = [
+        lambda body: {
+            "statements": [{"text": "Quintilia does.", "source_ids": model.source_ids(body)}]
+        }
+    ]
+    target, rule = blocks[0]
+    await run(world.owner, rule)
+    assert HIDDEN in model.prompts[0].lower()
+    [block] = living_blocks((await content(world.owner, target))["content"])
+    assert HIDDEN not in block["body"].lower()
+    assert "on track" in block["body"]
+    model.bodies.clear()
+    for _, rule in blocks:
+        tried = await world.owner.client.post(f"/automation-rules/{rule['id']}/dry-run", json={})
+        assert tried.status_code == 200, tried.text
+        await run(world.owner, rule)
+        assert (await runs_of(rule["id"]))[-1].status == "succeeded"
+    # The second page is above what the external person reads.
+    assert [HIDDEN in one.lower() for one in model.prompts] == [False, False, True, True]
+    assert all("Paint the fence" in prompt for prompt in model.prompts)
+
+
+@pytest.mark.parametrize("tool", ["search", "get_row"])
+async def test_an_agent_keeps_whom_a_row_named_when_it_read_it(
+    world: World,
+    tasks: Tasks,
+    external: Actor,
+    agent: ScriptedAgent,
+    tool: str,
+) -> None:
+    row = await tasks.row("Paint the fence", world.editor, tasks.gone)
+    await run_due()
+    only_editor = {tasks.who["id"]: [str(world.editor.id)]}
+    call = (tool, {"query": "fence"} if tool == "search" else {"id": row["id"]})
+    question = {"workspace_id": world.acme, "mode": "agent"}
+
+    async def asks(reply: str, **fields) -> dict:
+        agent.script = [("", [call]), reply]
+        asked = "Who paints the fence?"
+        name, told = (await ask_stream(external.client, asked, **question, **fields))[-1]
+        assert (name, told["mode"], told["outcome"]) == ("result", "agent", "answered"), told
+        return told
+
+    told = await asks("Quintilia and the editor [1].")
+    assert HIDDEN in str(agent.requests).lower()
+    where = f"/ask/conversations/{told['conversation_id']}"
+    async with SessionLocal() as session:
+        turn = await session.get_one(AskTurn, uuid.UUID(told["id"]))
+        named = [entry["people"] for entry in turn.provenance if "people" in entry]
+    assert named
+    assert all(str(tasks.gone.id) in people for people in named)
+
+    # Off the row, then unknown to the reader: the answer that names them is theirs no more.
+    await update_row(world.owner, row, only_editor)
+    await run_due()
+    assert HIDDEN in (await external.client.get(where)).text.lower()
+    await tasks.leaves()
+    assert HIDDEN not in (await external.client.get(where)).text.lower()
+    again = await asks("The editor [1].", conversation_id=told["conversation_id"])
+    turns = (await external.client.get(where)).json()["turns"]
+    assert [turn["withheld"] for turn in turns] == [True, False]
+    assert turns[1]["answer"] == again["answer"]
 
 
 async def test_an_answer_that_names_nobody_hidden_stays(
