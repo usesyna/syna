@@ -375,6 +375,8 @@
     "accessRequestNotEnough": "Così non potrebbe comunque aprirlo: non è cambiato niente.",
     "accessRequestGroup": "Questo gruppo non dà più l'accesso, oppure non puoi aggiungerci persone. Scegli un'altra risposta.",
     "accessRequestTooMany": "Hai inviato molte richieste in poco tempo. Aspetta un po', poi riprova.",
+    "accessReviewOpen": "C’è già una revisione aperta.",
+    "accessReviewGone": "Questa persona non ha più questo accesso, o non tocca più a te decidere.",
     "groupChanged": "Qualcuno ha cambiato il gruppo nel frattempo. Riguardalo, poi riprova.",
     "accessExternalAdmin": "Una persona esterna può leggere o scrivere in un progetto, non amministrarlo.",
     "groupConfirm": "Con questo cambio qualcuno vede di più o di meno. Rileggi chi, poi conferma.",

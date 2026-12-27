@@ -311,6 +311,15 @@ export const LINES = [
     keywords: 'tabella griglia tutti insieme accessi permessi access permissions table',
   },
   {
+    id: 'ws.accessReview',
+    page: 'people',
+    advanced: true,
+    company: true,
+    owner: true,
+    keywords:
+      'revisione periodica controllo accessi permessi chi ha ancora iso soc audit periodic review access check',
+  },
+  {
     id: 'ws.levels',
     page: 'people',
     advanced: true,

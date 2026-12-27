@@ -271,7 +271,7 @@ function Queue({
       context: notice.place ? 'place' : undefined,
       place: notice.place,
     })
-    if (notice.kind === 'message_reminder') return sentence
+    if (notice.kind === 'message_reminder' || notice.kind === 'access_review') return sentence
     return [notice.actor ?? noticeText('someone'), sentence].join(' ')
   }
   const pairSlug = pair && workspaces.find((item) => item.id === pair.workspace_id)?.slug

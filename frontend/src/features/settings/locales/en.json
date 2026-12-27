@@ -583,6 +583,7 @@
       "stale": "When a page is old",
       "agents": "Agents",
       "agentsLimit": "Monthly limit for each person's agents",
+      "accessReview": "Review of who has access",
       "slack": "History of Slack",
       "retention": "How long messages are kept",
       "legalHold": "Legal hold",

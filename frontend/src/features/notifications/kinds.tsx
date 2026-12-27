@@ -7,6 +7,7 @@ import {
   Clock3,
   CornerDownRight,
   KeyRound,
+  ListChecks,
   ListTodo,
   MessageSquare,
   Plus,
@@ -46,6 +47,7 @@ export const KNOWN = [
   'access_end',
   'access_requested',
   'access_given',
+  'access_review',
   'group_full',
 ] as const
 
@@ -82,6 +84,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   access_end: CalendarClock,
   access_requested: KeyRound,
   access_given: KeyRound,
+  access_review: ListChecks,
   group_full: AlertTriangle,
   other: MessageSquare,
 }

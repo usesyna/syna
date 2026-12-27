@@ -235,6 +235,7 @@ export function Detail({
     entry.kind === 'people' && entry.notice.kind === 'message_reminder' ? entry.notice : null
   const asked =
     entry.kind === 'people' && entry.notice.kind === 'access_requested' ? entry.notice : null
+  const checking = entry.kind === 'people' && entry.notice.kind === 'access_review'
   return (
     <article className="max-w-3xl break-words p-4 sm:p-8">
       <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">
@@ -262,7 +263,7 @@ export function Detail({
           <RequestCard id={asked.source.id} workspace={entry.workspace} />
         </div>
       )}
-      {entry.kind === 'people' && !reminder && !asked && (
+      {entry.kind === 'people' && !reminder && !asked && !checking && (
         <Reply entry={entry} body={replyBody} setBody={setReplyBody} />
       )}
       {entry.kind === 'task' && (

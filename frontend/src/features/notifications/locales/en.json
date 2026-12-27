@@ -113,7 +113,9 @@
     "access_requested": "asked for access",
     "access_requested_place": "asks to open “{{place}}”",
     "access_given": "You can open what you asked for",
-    "access_given_place": "You can now open “{{place}}”"
+    "access_given_place": "You can now open “{{place}}”",
+    "access_review": "Check who should keep their access",
+    "access_review_place": "Check who should keep their access in {{place}}"
   },
   "places": {
     "comment": "Comment on {{title}}",

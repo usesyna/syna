@@ -126,6 +126,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'access_request.not_enough': 'accessRequestNotEnough',
   'access_request.group_changed': 'accessRequestGroup',
   'access_request.too_many': 'accessRequestTooMany',
+  'access_review.open': 'accessReviewOpen',
+  'access_review.gone': 'accessReviewGone',
+  'access_review.not_found': 'accessReviewGone',
   'group.changed': 'groupChanged',
   'group.confirmation_required': 'groupConfirm',
   'group.people_only': 'groupPeopleOnly',
@@ -231,6 +234,8 @@ type ErrorKey =
   | 'accessRequestNotEnough'
   | 'accessRequestGroup'
   | 'accessRequestTooMany'
+  | 'accessReviewOpen'
+  | 'accessReviewGone'
   | 'botNameTaken'
   | 'botIsAgent'
   | 'agentChannelsOnly'

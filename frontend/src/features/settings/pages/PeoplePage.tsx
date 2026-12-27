@@ -18,6 +18,7 @@ import { SettingsPage } from '../lines/SettingsPage'
 import { usePeople } from './people/data'
 import { Grid } from './people/Grid'
 import { Groups } from './people/Groups'
+import { AccessReviewLine } from './people/AccessReview'
 import { GuestsLine } from './people/Guests'
 import { Invites } from './people/Invites'
 import { LevelsLine } from './people/Levels'
@@ -72,6 +73,9 @@ export default function PeoplePage() {
         <Advanced>
           <WhenShown id="ws.grid">
             <GridLine />
+          </WhenShown>
+          <WhenShown id="ws.accessReview">
+            <AccessReviewLine />
           </WhenShown>
           <LevelsLine />
           <TwoStepLine />
