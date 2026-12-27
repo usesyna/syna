@@ -44,9 +44,10 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { useInboxRouting, useRoutingCounts } from '@/features/sources/api'
 import { SortNotice } from '@/features/sources/SortNotice'
 import { cn } from '@/lib/cn'
+import { useKept } from '@/lib/useKept'
 import { paths } from '@/lib/paths'
 import { formatDate, formatRelative } from '@/lib/format'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { actionsFor, keyFor, useInboxActions } from './actions'
 import { InboxContext } from './api'
 import { Detail } from './Detail'
@@ -115,7 +116,7 @@ function Queue({
   const { t: noticeText } = useTranslation('notifications')
   const label = useWorkspaceLabel()
   const workspace = useCurrentWorkspace()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const [groupBy, setGroupBy] = useState<'type' | 'workspace'>('type')
   const { tab, setTab, counts, countsError, retryCounts, loading } = useContext(InboxContext)!
   const { t: common } = useTranslation()
@@ -287,36 +288,40 @@ function Queue({
   const routeDetail = route && (
     <RoutingDetail key={route.id} entry={route} onDone={() => setRouteId(null)} />
   )
-  const detail = current && (
-    <Detail
-      key={current.id}
-      entry={current}
-      title={title(current)}
-      replyBody={drafts.get(current.id) ?? ''}
-      setReplyBody={(body) => writeDraft(current.id, body)}
-      factQuery={factQuery}
-    >
-      {allowed.map((action) => (
-        <Button
-          key={action}
-          size="sm"
-          variant={['approve', 'file', 'done'].includes(action) ? 'secondary' : 'ghost'}
-          disabled={actions.busy || (reviewAction(action) && !reviewedVersion)}
-          onClick={() => act(action)}
-        >
-          {t(`actions.${action}`)}
-          <Kbd>{keyFor[action].toUpperCase()}</Kbd>
-        </Button>
-      ))}
-    </Detail>
+  const { kept, place } = useKept(
+    current && (
+      <Detail
+        key={current.id}
+        entry={current}
+        title={title(current)}
+        replyBody={drafts.get(current.id) ?? ''}
+        setReplyBody={(body) => writeDraft(current.id, body)}
+        factQuery={factQuery}
+      >
+        {allowed.map((action) => (
+          <Button
+            key={action}
+            size="sm"
+            variant={['approve', 'file', 'done'].includes(action) ? 'secondary' : 'ghost'}
+            disabled={actions.busy || (reviewAction(action) && !reviewedVersion)}
+            onClick={() => act(action)}
+          >
+            {t(`actions.${action}`)}
+            <Kbd>{keyFor[action].toUpperCase()}</Kbd>
+          </Button>
+        ))}
+      </Detail>
+    ),
   )
+  const detail = current && <div ref={place} className="contents" />
   return (
     <>
+      {kept}
       <TopBarSlot slot="actions">
         <Button asChild size="sm" variant="ghost">
           <Link to={paths.tasks(workspace.slug)}>{t('tasks:title')}</Link>
         </Button>
-        <span className="hidden items-center gap-1 text-xs text-fg-muted sm:inline-flex">
+        <span className="hidden items-center gap-1 text-xs text-fg-muted sm:inline-flex [@media(hover:none)]:hidden">
           <Kbd>J</Kbd>
           <Kbd>K</Kbd>
           {t('move')}
@@ -331,7 +336,8 @@ function Queue({
       <div
         className={cn(
           'min-h-full',
-          !phone && 'grid h-full grid-cols-[minmax(0,24rem)_minmax(0,1fr)]',
+          !phone &&
+            'grid h-full grid-cols-[minmax(0,24rem)_minmax(0,1fr)] narrow:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]',
         )}
       >
         <div ref={list} className="min-w-0 overflow-y-auto border-border p-3 sm:border-r">
@@ -641,7 +647,7 @@ const InboxRow = memo(function InboxRow({
       )}
       <span className="min-w-0">
         <span className="line-clamp-2 text-sm font-medium">{title}</span>
-        <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-subtle">
+        <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-subtle narrow:block narrow:[&>:first-child]:mr-1 narrow:[&>:first-child]:inline-grid">
           <WorkspaceMark workspace={item.workspace} />
           {[label(item.workspace), item.place].filter(Boolean).join(' / ')} ·{' '}
           {day ? (

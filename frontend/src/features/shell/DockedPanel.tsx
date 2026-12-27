@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { veilClasses } from '@/components/ui/Dialog'
 import { cn } from '@/lib/cn'
+import { useKept } from '@/lib/useKept'
 import { useShell } from './ShellContext'
 import { ModalLayer } from '@/components/ui/layer'
 
@@ -11,13 +12,13 @@ export { veilClasses }
 
 /** A panel floating over the sheet from the right edge, between phone and docked widths. */
 export const overlaySheetClasses = cn(
-  'glass-modal fixed inset-y-(--shell-gap) right-(--shell-gap) z-(--z-modal) flex w-(--panel-width) max-w-[calc(100vw-2*var(--shell-gap))] flex-col overflow-y-auto rounded-xl outline-none',
+  'glass-modal fixed top-(--sheet-top) right-(--sheet-right) bottom-(--sheet-bottom) z-(--z-modal) flex w-(--panel-width) max-w-[calc(100vw-2*var(--shell-gap))] flex-col overflow-y-auto rounded-xl outline-none',
   'data-[state=open]:anim-sheet-right data-[state=closed]:anim-sheet-right-out',
 )
 
 /** On a phone a panel rises as a sheet over the page, with a grabber on top. */
 export const phoneSheetClasses = cn(
-  'glass-modal fixed inset-x-(--shell-gap) top-18 bottom-(--sheet-bottom) z-(--z-modal) flex flex-col overflow-y-auto rounded-xl pt-2 outline-none',
+  'glass-modal fixed top-[max(--spacing(18),var(--sheet-top))] right-(--sheet-right) bottom-(--sheet-bottom) left-(--sheet-left) z-(--z-modal) flex flex-col overflow-y-auto rounded-xl pt-2 outline-none',
   'before:absolute before:top-1.5 before:left-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:rounded-full before:bg-border-control',
   'data-[state=open]:anim-sheet-up data-[state=closed]:anim-sheet-up-out',
 )
@@ -47,34 +48,52 @@ export function DockedPanel({ label, open, onOpenChange, children, className }: 
     if (open && docked) return claimDock()
   }, [open, docked, claimDock])
 
+  // The same content in each form: going from one to another it stays mounted.
+  const { kept, place, holds } = useKept(<ModalLayer modal={!docked}>{children}</ModalLayer>)
+  const slot = <div ref={place} className="contents" />
+
   if (docked) {
     if (!open || !dockTarget) return null
-    return createPortal(
-      <aside
-        aria-label={label}
-        className={cn(
-          'glass-chrome flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-lg anim-fade',
-          className,
+    return (
+      <>
+        {kept}
+        {createPortal(
+          <aside
+            aria-label={label}
+            className={cn(
+              'glass-chrome flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-lg anim-fade',
+              className,
+            )}
+          >
+            {slot}
+          </aside>,
+          dockTarget,
         )}
-      >
-        {children}
-      </aside>,
-      dockTarget,
+      </>
     )
   }
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={veilClasses} />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          className={cn(panelMode === 'sheet' ? phoneSheetClasses : overlaySheetClasses, className)}
-        >
-          <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
-          <ModalLayer>{children}</ModalLayer>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+    <>
+      {kept}
+      <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className={veilClasses} />
+          <DialogPrimitive.Content
+            aria-describedby={undefined}
+            className={cn(
+              panelMode === 'sheet' ? phoneSheetClasses : overlaySheetClasses,
+              className,
+            )}
+            onInteractOutside={(event) => {
+              if (holds(event.detail.originalEvent.target)) event.preventDefault()
+            }}
+          >
+            <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
+            {slot}
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+    </>
   )
 }
