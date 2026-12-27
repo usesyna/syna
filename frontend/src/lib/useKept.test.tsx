@@ -43,3 +43,35 @@ test('keeps text, caret and focus while its place changes', async () => {
   expect(note.selectionStart).toBe(4)
   expect(onMount).toHaveBeenCalledTimes(1)
 })
+
+function Drawer({ open, stays, onMount }: { open: boolean; stays: boolean; onMount: () => void }) {
+  const { kept, place } = useKept(<Note onMount={onMount} />, stays)
+  return (
+    <>
+      <input aria-label="Search" />
+      {kept}
+      {open ? <div ref={place} /> : null}
+    </>
+  )
+}
+
+test('waits out of the page when asked, and does not take the focus coming back', async () => {
+  const onMount = vi.fn()
+  const { rerender } = render(<Drawer open={false} stays onMount={onMount} />)
+  expect(onMount).not.toHaveBeenCalled()
+  rerender(<Drawer open stays onMount={onMount} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Note' }), 'half a line')
+
+  rerender(<Drawer open={false} stays onMount={onMount} />)
+  expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull()
+  const search = screen.getByRole('textbox', { name: 'Search' })
+  await userEvent.click(search)
+  rerender(<Drawer open stays onMount={onMount} />)
+  expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('half a line')
+  expect(search).toHaveFocus()
+  expect(onMount).toHaveBeenCalledTimes(1)
+
+  rerender(<Drawer open={false} stays={false} onMount={onMount} />)
+  rerender(<Drawer open stays={false} onMount={onMount} />)
+  expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('')
+})

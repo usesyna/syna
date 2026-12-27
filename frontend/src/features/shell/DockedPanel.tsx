@@ -1,12 +1,12 @@
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { veilClasses } from '@/components/ui/Dialog'
 import { cn } from '@/lib/cn'
 import { useKept } from '@/lib/useKept'
 import { useShell } from './ShellContext'
-import { ModalLayer } from '@/components/ui/layer'
+import { ModalLayer, useLayersAbove } from '@/components/ui/layer'
 
 export { veilClasses }
 
@@ -48,8 +48,17 @@ export function DockedPanel({ label, open, onOpenChange, children, className }: 
     if (open && docked) return claimDock()
   }, [open, docked, claimDock])
 
+  // A dialog opened from the docked panel stays above it: the panel takes the page only after.
+  const { covered, watch } = useLayersAbove()
+  const [wasDocked, setWasDocked] = useState(docked)
+  const waits = !docked && wasDocked && covered
+  if (wasDocked !== docked && !waits) setWasDocked(docked)
+
   // The same content in each form: going from one to another it stays mounted.
-  const { kept, place, holds } = useKept(<ModalLayer modal={!docked}>{children}</ModalLayer>)
+  const { kept, place, holds } = useKept(
+    <ModalLayer modal={!docked}>{watch(children)}</ModalLayer>,
+    open,
+  )
   const slot = <div ref={place} className="contents" />
 
   if (docked) {
@@ -68,6 +77,27 @@ export function DockedPanel({ label, open, onOpenChange, children, className }: 
             {slot}
           </aside>,
           dockTarget,
+        )}
+      </>
+    )
+  }
+
+  if (waits && open) {
+    return (
+      <>
+        {kept}
+        {createPortal(
+          <aside
+            aria-label={label}
+            className={cn(
+              panelMode === 'sheet' ? phoneSheetClasses : overlaySheetClasses,
+              className,
+              'z-(--z-float)',
+            )}
+          >
+            {slot}
+          </aside>,
+          document.body,
         )}
       </>
     )

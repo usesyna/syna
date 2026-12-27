@@ -28,8 +28,9 @@ const SIZES = [
 
 let page: Page
 let problems: string[]
+let note: string
 let places: Record<
-  'home' | 'inbox' | 'ask' | 'settings' | 'page' | 'database' | 'board' | 'chat',
+  'home' | 'inbox' | 'ask' | 'settings' | 'page' | 'database' | 'board' | 'chat' | 'row',
   string
 >
 
@@ -57,7 +58,15 @@ test.beforeAll(async ({ browser }) => {
   const database = await create(request, `projects/${project.id}/databases`, { title: 'Suppliers' })
   for (const name of ['City', 'Contact', 'Phone', 'Notes'])
     await create(request, `databases/${database.id}/properties`, { name, type: 'text' })
-  await create(request, `databases/${database.id}/rows`, { title: 'Calder Glass' })
+  const row = await create(request, `databases/${database.id}/rows`, { title: 'Calder Glass' })
+  await create(request, `projects/${project.id}/pages`, { title: 'Tide tables' })
+  const memory = await create(request, 'memory/items', {
+    kind: 'note',
+    project_id: project.id,
+    title: 'Berths for visitors',
+    body: 'Berth four',
+  })
+  note = memory.id
   const board = await create(request, `projects/${project.id}/whiteboards`, { title: 'Quay plan' })
   const channel = await create(request, `projects/${project.id}/channels`, { name: 'quay' })
   for (let n = 1; n <= 30; n++)
@@ -72,6 +81,7 @@ test.beforeAll(async ({ browser }) => {
     page: `${base}/pages/${guide.id}`,
     database: `${base}/pages/${database.id}`,
     board: `${base}/whiteboards/${board.id}`,
+    row: `${base}/pages/${row.id}`,
     chat: `/messages/${channel.id}`,
   }
 })
