@@ -16,7 +16,7 @@ from syna.main import app
 from syna.mcp import tools
 from syna.workspaces.models import Action, Duty
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .route_walk import Route, api_routes
 from .test_switches import _functions
 from .who_may import JOBS, ROUTES, STEPS, TOOLS
@@ -203,3 +203,13 @@ async def test_what_only_admins_open_is_said(world: World) -> None:
         if editor[key][0] == 403 != admin[key][0] and "reach" in DECLARED[key]
     }
     assert hidden == {}
+
+
+async def test_the_app_opens_what_the_browser_opens(world: World, api: Api) -> None:
+    """The Syna app of a person is that person: no route answers it otherwise."""
+    for actor in (world.viewer, world.admin, world.owner):
+        # What a walk changes, the first one does.
+        await _walk(actor.client, world)
+        in_app = await _walk(await api.app(actor), world)
+        browser = await _walk(actor.client, world)
+        assert {key for key in browser if in_app[key] != browser[key]} == set()

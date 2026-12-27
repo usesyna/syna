@@ -506,6 +506,11 @@ WRITES = """
 /ask/conversations/{conversation_id}/proposals/{proposal_id}/undo
 /ask/conversations/{conversation_id}/turns/{turn_id}/actions
 /attachments/{attachment_id}/restore
+/auth/app/codes
+/auth/app/refresh
+/auth/app/sign-out
+/auth/app/socket-tickets
+/auth/app/token
 /auth/invites/{token}/accept
 /auth/login
 /auth/login/passkey/begin

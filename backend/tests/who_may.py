@@ -208,6 +208,11 @@ PATCH /auth/passkeys/{passkey_id}
 POST /auth/passkeys/{passkey_id}/remove
 POST /auth/login/passkey/begin
 POST /auth/login/passkey/finish
+POST /auth/app/codes
+POST /auth/app/token
+POST /auth/app/refresh
+POST /auth/app/sign-out
+POST /auth/app/socket-tickets
 GET,POST /workspaces/{workspace_id}/automation-rules
 POST /workspaces/{workspace_id}/automation-rules/dry-run
 POST /workspaces/{workspace_id}/automation-rules/matches

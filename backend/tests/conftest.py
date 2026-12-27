@@ -12,6 +12,8 @@ of the test. A test that needs them asks for the ``periodic_tasks`` fixture.
 """
 
 import asyncio
+import base64
+import hashlib
 import json
 import os
 import time
@@ -323,6 +325,28 @@ class Actor:
         return Principal(user_id=self.id)
 
 
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def app_code(client: AsyncClient, name: str = "Phone") -> dict[str, str]:
+    """The code the browser gives the Syna app, with the verifier of the app."""
+    verifier = "v" * 43
+    digest = hashlib.sha256(verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    response = await client.post(
+        "/auth/app/codes", json={"challenge": challenge, "name": name, "platform": "ios"}
+    )
+    assert response.status_code == 201, response.text
+    return {"code": response.json()["code"], "verifier": verifier}
+
+
+async def app_tokens(client: AsyncClient, name: str = "Phone") -> dict:
+    response = await client.post("/auth/app/token", json=await app_code(client, name))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 class Api:
     """Builds the state of a test through the public API."""
 
@@ -338,6 +362,10 @@ class Api:
         )
         assert response.status_code == 201, response.text
         return Actor(client, uuid.UUID(response.json()["user"]["id"]), email)
+
+    async def app(self, actor: Actor, name: str = "Phone") -> AsyncClient:
+        """The Syna app of this person, let in from their browser."""
+        return self.client(headers=bearer((await app_tokens(actor.client, name))["access_token"]))
 
     async def create_workspace(self, actor: Actor, name: str) -> dict:
         response = await actor.client.post("/workspaces", json={"name": name})
@@ -587,10 +615,15 @@ class Streams:
         if isinstance(cursor, int):
             cursor = cursor_of(cursor)
         target = (url or self.url) + (f"?cursor={quote(cursor)}" if cursor is not None else "")
-        cookie = actor.client.cookies.get(SESSION_COOKIE)
-        socket = await connect(
-            target, additional_headers={"Cookie": f"{SESSION_COOKIE}={cookie}"}, **options
-        )
+        if "Authorization" in actor.client.headers:
+            # The Syna app: a ticket in the place of the cookie.
+            asked = await actor.client.post("/auth/app/socket-tickets", json={"path": "/realtime"})
+            options["subprotocols"] = ["syna", f"syna.ticket.{asked.json()['ticket']}"]
+            options["origin"] = "capacitor://localhost"
+        else:
+            cookie = actor.client.cookies.get(SESSION_COOKIE)
+            options["additional_headers"] = {"Cookie": f"{SESSION_COOKIE}={cookie}"}
+        socket = await connect(target, **options)
         stream = Stream(socket, json.loads(await asyncio.wait_for(socket.recv(), FRAME_TIMEOUT)))
         self.open.append(stream)
         return stream

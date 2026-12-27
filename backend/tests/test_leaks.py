@@ -67,6 +67,18 @@ async def company(scene: None, api: Api, world: World, db: AsyncSession) -> Leak
     return await build(api, world, db)
 
 
+async def _in_the_app(company: LeakWorld) -> LeakWorld:
+    """The same people, with the token of the Syna app in the place of the cookie."""
+    for actor in company.people.values():
+        actor.client = await company.api.app(actor)
+    return company
+
+
+@pytest.fixture(params=["browser", "app"])
+async def signed_in(request: pytest.FixtureRequest, company: LeakWorld) -> LeakWorld:
+    return await _in_the_app(company) if request.param == "app" else company
+
+
 def fresh_limits() -> None:
     for limiter in (public_limiter, link_previews, rate_limit, ask_router.throttle):
         limiter.clear()
@@ -98,7 +110,8 @@ def test_every_route_and_tool_that_reads_is_asked_or_set_aside() -> None:
     assert reading == leak_routes.TOOLS.keys() | leak_routes.TOOLS_NOT_CALLED.keys()
 
 
-async def test_no_route_shows_what_its_reader_may_not_read(company: LeakWorld) -> None:
+async def test_no_route_shows_what_its_reader_may_not_read(signed_in: LeakWorld) -> None:
+    company = signed_in
     leaks: dict[tuple, set[str]] = defaultdict(set)
     opened, broken = set(), set()
 
@@ -166,8 +179,9 @@ def _says_before(path: str, method: str) -> bool:
 
 
 async def test_no_post_that_reads_shows_what_its_reader_may_not_read(
-    company: LeakWorld, chat: FakeChat
+    signed_in: LeakWorld, chat: FakeChat
 ) -> None:
+    company = signed_in
     leaks: dict[tuple, set[str]] = defaultdict(set)
     opened, broken = set(), set()
     names = company.names | {"me": str(company.editor.id)}
@@ -219,7 +233,9 @@ async def test_no_tool_shows_what_its_reader_may_not_read(
     assert leak_routes.TOOLS.keys() - opened == set()
 
 
+@pytest.mark.parametrize("app", [False, True])
 async def test_work_in_what_is_reserved_is_not_noticed_by_others(
+    app: bool,
     scene: None,
     api: Api,
     world: World,
@@ -236,6 +252,8 @@ async def test_work_in_what_is_reserved_is_not_noticed_by_others(
             cursors[name] = await cursor_of(streams, company.people[name], db)
 
     company = await build(api, world, db, before_closing)
+    if app:
+        await _in_the_app(company)
     leaks: dict[tuple, set[str]] = defaultdict(set)
 
     def look(where: str, name: str, text: str) -> None:
