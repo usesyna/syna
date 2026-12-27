@@ -1,16 +1,18 @@
 """Asking to open something one cannot see, and what each answer does."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionLocal
 from syna.mcp.tools import TOOLS
 from syna.requests import asking, tasks
 from syna.requests.models import AccessRequest, RequestStatus
+from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel
@@ -413,3 +415,71 @@ async def test_two_answers_at_once_are_one(world: World, db: AsyncSession) -> No
 
 def test_an_agent_has_no_way_to_ask() -> None:
     assert not {name for name in TOOLS if "access" in name}
+
+
+# --- At the same time, and after a while ------------------------------------------
+
+
+async def test_a_second_note_waits_for_an_answer_holding_nothing(world: World) -> None:
+    await ask(world.viewer, "/w/acme/p/secret", "First")
+    async with SessionLocal() as answering, SessionLocal() as asking_again:
+        # As an answer does: the request, then the membership of who asked.
+        await answering.scalar(select(AccessRequest).with_for_update())
+        note = asyncio.create_task(
+            asking.ask(asking_again, world.viewer.id, "/w/acme/p/secret", "Second")
+        )
+        await asyncio.sleep(0.5)
+        assert not note.done()
+        await answering.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await answering.scalar(
+            select(WorkspaceMember)
+            .where(
+                WorkspaceMember.user_id == world.viewer.id,
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            )
+            .with_for_update()
+        )
+        await answering.commit()
+        await asyncio.wait_for(note, 10)
+        await asking_again.commit()
+    assert (await only(world.owner))["note"] == "Second"
+
+
+async def test_a_request_nobody_answers_ends_after_sixty_days(world: World) -> None:
+    await ask(world.viewer, "/w/acme/p/secret")
+
+    async def aged(days: int) -> None:
+        async with SessionLocal() as session:
+            then = datetime.now(UTC) - timedelta(days=days)
+            await session.execute(update(AccessRequest).values(created_at=then))
+            await session.commit()
+        await tasks.look_again.func()
+
+    await aged(59)
+    assert [row.status for row in await rows()] == [RequestStatus.OPEN]
+    await aged(61)
+    assert [row.status for row in await rows()] == [RequestStatus.CLOSED]
+    assert await requests(world.owner) == await requests(world.viewer, "access_given") == []
+    # Asking again is as the first time.
+    await ask(world.viewer, "/w/acme/p/secret")
+    assert len(await requests(world.owner)) == 1
+
+
+async def test_the_requests_are_looked_at_a_few_at_a_time_and_all_in_turn(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks, "BATCH", 1, raising=False)
+    for actor in (world.viewer, world.editor):
+        await ask(actor, "/w/acme/p/secret")
+    seen = []
+
+    async def looked(_, request_id: uuid.UUID) -> bool:
+        seen.append(request_id)
+        # One that cannot be looked at does not keep the others waiting.
+        raise RuntimeError
+
+    monkeypatch.setattr(asking, "close", looked)
+    await tasks.look_again.func()
+    assert len(seen) == 1
+    await tasks.look_again.func()
+    assert len(set(seen)) == 2
