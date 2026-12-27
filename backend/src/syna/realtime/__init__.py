@@ -94,7 +94,8 @@ password changed, account deactivated): sign in again. ``4408`` the client
 read too slowly: reconnect with the cursor. ``1013`` reconnect with the cursor,
 at once when the reason is ``Reconnect`` (the person turned two-step
 verification on or off), later otherwise (also when the process holds
-``STREAM_CONNECTIONS_PER_PROCESS`` streams). ``4429`` the person has
+``STREAM_CONNECTIONS_PER_PROCESS`` streams, or when the ticket of the app is no longer good:
+with another one). ``4429`` the person has
 ``STREAM_CONNECTIONS_PER_PERSON`` streams open on the process, or a stream sent
 more frames than ``STREAM_FRAMES_PER_CONNECTION`` (or the person more than
 ``STREAM_FRAMES_PER_PERSON``) in ``STREAM_FRAMES_WINDOW`` seconds

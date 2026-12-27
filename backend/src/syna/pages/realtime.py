@@ -1665,6 +1665,9 @@ async def serve(
         return
     # Accepted before the checks: a close code only reaches the client after the handshake.
     await websocket.accept(caller.protocol)
+    if caller.stale:
+        await websocket.close(status.WS_1013_TRY_AGAIN_LATER)
+        return
     try:
         user_id, can_write = await authorize(caller, page_id)
     except _Denied as denied:

@@ -642,6 +642,9 @@ async def serve(websocket: WebSocket, hub: Hub) -> None:
                 principal = None
             credential = hash_token(token.strip())
     await websocket.accept(caller.protocol)
+    if caller.stale:
+        await websocket.close(CLOSE_TRY_AGAIN, "Ask for another ticket")
+        return
     if principal is None or credential is None:
         await websocket.close(CLOSE_UNAUTHENTICATED, "Not authenticated")
         return

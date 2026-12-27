@@ -29,6 +29,9 @@ class Caller:
     session_id: uuid.UUID | None = None
     # What the server answers to the subprotocols the client offered.
     protocol: str | None = None
+    # Its ticket is no longer good, or never was: the app asks for another one, which the
+    # server refuses when it is the device that is signed out.
+    stale: bool = False
 
     async def principal(self, session: AsyncSession) -> Principal | None:
         if self.session_id is not None:
@@ -58,4 +61,4 @@ async def caller_of(websocket: WebSocket) -> Caller | None:
     async with SessionLocal() as session:
         session_id = await use_ticket(session, ticket.removeprefix(_TICKET), path)
         await session.commit()
-    return Caller(session_id=session_id, protocol=PROTOCOL)
+    return Caller(session_id=session_id, protocol=PROTOCOL, stale=session_id is None)
