@@ -31729,6 +31729,11 @@ export interface components {
        * @description False: they lost it since the review started.
        */
       is_there: boolean
+      /**
+       * Is Yours
+       * @description Waits for the caller, now.
+       */
+      is_yours: boolean
       /** Name */
       name: string
       /** User Id */

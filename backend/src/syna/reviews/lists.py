@@ -3,6 +3,7 @@
 import uuid
 from collections import defaultdict
 from collections.abc import Collection
+from dataclasses import dataclass, field
 from datetime import date
 
 from pydantic import BaseModel, Field
@@ -159,19 +160,21 @@ def answerable(principal: Principal, workspace_id: uuid.UUID | None = None) -> S
     )
 
 
-async def _nearest(session: AsyncSession, review: AccessReview) -> dict[uuid.UUID, dict]:
+async def _nearest(
+    session: AsyncSession, review: AccessReview, of: Select
+) -> dict[uuid.UUID, dict[uuid.UUID, str]]:
     """Of each list, who answers for it before the owners, with their names."""
     if review.stage >= OWNERS:
         return {}
     listed = select(AccessReviewList.id, AccessReviewList.target_id).where(
-        AccessReviewList.review_id == review.id
+        AccessReviewList.id.in_(of)
     )
     groups = listed.where(AccessReviewList.kind == ListKind.GROUP).subquery()
     projects = listed.where(AccessReviewList.kind == ListKind.PROJECT).subquery()
     inside = permissions.workspace_members_with_access(review.workspace_id).with_only_columns(
         WorkspaceMember.user_id
     )
-    found: dict[uuid.UUID, dict] = defaultdict(dict)
+    found: dict[uuid.UUID, dict[uuid.UUID, str]] = defaultdict(dict)
     for stmt in (
         select(groups.c.id, User.id, User.name)
         .join(GroupMember, GroupMember.group_id == groups.c.target_id)
@@ -189,12 +192,21 @@ async def _nearest(session: AsyncSession, review: AccessReview) -> dict[uuid.UUI
     return found
 
 
-async def awaited(
-    session: AsyncSession, review: AccessReview
-) -> tuple[dict[uuid.UUID, list[str]], set[uuid.UUID]]:
-    """The names of who still has to answer in each list, empty when it is up to the owners, and
-    all the people who have to answer something, owners included."""
-    nearest = await _nearest(session, review)
+@dataclass
+class Awaited:
+    #: Of each entry nobody answered, who has to.
+    people: dict[uuid.UUID, Collection[uuid.UUID]] = field(default_factory=dict)
+    #: Of each list, the names of those who have to and are not there as owners.
+    names: dict[uuid.UUID, list[str]] = field(default_factory=lambda: defaultdict(list))
+
+
+def lists_in(review: AccessReview) -> Select:
+    return select(AccessReviewList.id).where(AccessReviewList.review_id == review.id)
+
+
+async def awaited(session: AsyncSession, review: AccessReview, of: Select) -> Awaited:
+    """Who has to answer in the lists ``of``, now."""
+    nearest = await _nearest(session, review, of)
     owners = set(
         await session.scalars(
             permissions.workspace_members_with_access(review.workspace_id).where(
@@ -202,21 +214,21 @@ async def awaited(
             )
         )
     )
-    names: dict[uuid.UUID, list[str]] = {}
-    people: set[uuid.UUID] = set()
-    for list_id, user_id, responsible in await session.execute(
+    found = Awaited()
+    for entry_id, list_id, user_id, responsible in await session.execute(
         entries_of(
+            AccessReviewEntry.id,
             AccessReviewList.id,
             AccessReviewEntry.user_id,
             and_(AccessReviewList.kind == ListKind.GROUP, _in_group(GroupMember.is_responsible)),
-        ).where(AccessReview.id == review.id, waiting())
+        ).where(AccessReviewList.id.in_(of), waiting())
     ):
         near = {} if responsible else nearest.get(list_id, {})
         able = {other: name for other, name in near.items() if other != user_id}
-        known = names.setdefault(list_id, [])
+        known = found.names[list_id]
         known.extend(name for name in able.values() if name not in known)
-        people |= able.keys() or (owners - {user_id}) or owners
-    return names, people
+        found.people[entry_id] = able.keys() or (owners - {user_id}) or owners
+    return found
 
 
 # --- What is written down -----------------------------------------------------
@@ -336,6 +348,7 @@ class ReviewPerson(BaseModel):
     answer: Answer | None
     answered_by: str | None
     is_there: bool = Field(description="False: they lost it since the review started.")
+    is_yours: bool = Field(description="Waits for the caller, now.")
     can_answer: bool
     can_remove: bool
 
@@ -356,17 +369,22 @@ async def lists_of(
     session: AsyncSession, principal: Principal, caller: WorkspaceAccess, review: AccessReview
 ) -> list[ReviewList]:
     """The lists the caller answers for, whole: an owner reads all."""
-    mine = set(await session.scalars(answerable(principal, caller.workspace_id)))
-    names, _ = await awaited(session, review)
-    owner = caller.role is Role.OWNER
+    answers = answerable(principal, caller.workspace_id)
+    of = lists_in(review)
+    if caller.role is not Role.OWNER:
+        of = of.where(
+            AccessReviewList.id.in_(
+                select(AccessReviewEntry.list_id).where(AccessReviewEntry.id.in_(answers))
+            )
+        )
+    mine = set(await session.scalars(answers))
+    waited = await awaited(session, review, of)
     me = principal.user_id
-    nearest = await _nearest(session, review)
     found: dict[uuid.UUID, ReviewList] = {}
-    undecided: dict[uuid.UUID, bool] = defaultdict(bool)
-    titles = await _names_now(session, review)
+    titles = await _names_now(session, of)
     for listed, entry, there in await session.execute(
         entries_of(AccessReviewList, AccessReviewEntry, still_held())
-        .where(AccessReview.id == review.id)
+        .where(AccessReviewList.id.in_(of))
         .order_by(func.lower(AccessReviewList.name), AccessReviewList.id)
         .order_by(func.lower(AccessReviewEntry.name), AccessReviewEntry.id)
     ):
@@ -377,14 +395,14 @@ async def lists_of(
                 kind=listed.kind,
                 target_id=listed.target_id,
                 name=titles.get(listed.target_id, listed.name),
-                waiting_for=names.get(listed.id, []),
+                waiting_for=waited.names.get(listed.id, []),
                 is_yours=False,
                 people=[],
             ),
         )
         can = entry.id in mine and there and entry.answer is not Answer.REMOVE
-        if can and entry.answer is None:
-            undecided[listed.id] = True
+        is_yours = me in waited.people.get(entry.id, ())
+        out.is_yours = out.is_yours or is_yours
         out.people.append(
             ReviewPerson(
                 id=entry.id,
@@ -396,24 +414,18 @@ async def lists_of(
                 answer=entry.answer,
                 answered_by=entry.answered_by,
                 is_there=there,
+                is_yours=is_yours,
                 can_answer=can,
                 can_remove=can and entry.user_id != me,
             )
         )
-    shown = [
-        out for out in found.values() if owner or any(person.id in mine for person in out.people)
-    ]
-    for out in shown:
-        out.is_yours = undecided[out.id] and (not out.waiting_for or me in nearest.get(out.id, {}))
     order = list(ListKind)
-    return sorted(shown, key=lambda out: (not out.is_yours, -order.index(out.kind)))
+    return sorted(found.values(), key=lambda out: (not out.is_yours, -order.index(out.kind)))
 
 
-async def _names_now(session: AsyncSession, review: AccessReview) -> dict[uuid.UUID, str]:
+async def _names_now(session: AsyncSession, of: Select) -> dict[uuid.UUID, str]:
     targets: Collection[uuid.UUID] = set(
-        await session.scalars(
-            select(AccessReviewList.target_id).where(AccessReviewList.review_id == review.id)
-        )
+        await session.scalars(select(AccessReviewList.target_id).where(AccessReviewList.id.in_(of)))
     )
     names = {}
     for model, name in ((Group, func.coalesce(Group.title, Group.name)), (Project, Project.name)):

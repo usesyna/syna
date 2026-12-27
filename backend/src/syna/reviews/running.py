@@ -169,8 +169,8 @@ async def go_on(session: AsyncSession, review_id: uuid.UUID) -> None:
 
 
 async def tell(session: AsyncSession, review: AccessReview) -> None:
-    _, people = await lists.awaited(session, review)
-    await notices.send(session, review, people)
+    waited = await lists.awaited(session, review, lists.lists_in(review))
+    await notices.send(session, review, {who for able in waited.people.values() for who in able})
 
 
 async def finish_if_done(session: AsyncSession, review: AccessReview) -> bool:

@@ -42430,6 +42430,11 @@
             "title": "Is There",
             "type": "boolean"
           },
+          "is_yours": {
+            "description": "Waits for the caller, now.",
+            "title": "Is Yours",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -42457,6 +42462,7 @@
           "answer",
           "answered_by",
           "is_there",
+          "is_yours",
           "can_answer",
           "can_remove"
         ],
