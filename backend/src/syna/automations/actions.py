@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
-from syna.auth.principal import principal_of_user
+from syna.auth.principal import principal_of_user, principals_of_users
 from syna.automations import envelope, gradual, living, shapes
 from syna.automations.models import (
     AutomationModelUsage,
@@ -74,7 +74,7 @@ from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
 from syna.search import service as search
-from syna.workspaces.models import Project, ProjectVisibility, Workspace
+from syna.workspaces.models import Project, ProjectVisibility, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 SYSTEM = (
@@ -1891,7 +1891,9 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     # is committed.
     if await current_levels(
         ctx, inputs, channel=channel, lock=not ctx.dry_run
-    ) is None or await _names_too_many(ctx, channel, frozen):
+    ) is None or await _names_too_many(
+        ctx, await conversation_assistant.reader_principals(ctx.session, channel), frozen
+    ):
         raise SourcesChanged()
     ctx.preview["statements"] = statements
     ctx.preview["conversation_id"] = channel.id
@@ -1962,16 +1964,34 @@ def _digest_provenance(items, private):
     return marked(read, private).dump()
 
 
+async def _outside_readers(
+    session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID, level_rank: int
+) -> list[Principal]:
+    """The external people who read a page of this level in the project."""
+    reached = permissions.workspace_access_overview(workspace_id).subquery()
+    ids = await session.scalars(
+        select(reached.c.user_id)
+        .join(WorkspaceMember, WorkspaceMember.user_id == reached.c.user_id)
+        .where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.is_external,
+            reached.c.project_id == project_id,
+            reached.c.clearance_rank >= level_rank,
+        )
+        .distinct()
+    )
+    return await principals_of_users(session, set(ids))
+
+
 async def _names_too_many(
-    ctx: RunContext, channel: Conversation, provenance: list[dict[str, Any]]
+    ctx: RunContext, readers: Sequence[Principal], provenance: list[dict[str, Any]]
 ) -> bool:
     """Whether the rows a digest was written from named somebody to it that one of those who
-    read the channel now may not know of. The caller holds the channel."""
+    read its channel or page now may not know of."""
     from syna.databases.rows import people_lost
 
-    readers = await conversation_assistant.reader_principals(ctx.session, channel)
     if ctx.caller is not None:
-        readers.append(ctx.caller)
+        readers = [*readers, ctx.caller]
     return bool(await people_lost(ctx.session, readers, provenance))
 
 
@@ -2077,6 +2097,7 @@ async def _telling_waiting(
 
 async def digest(ctx: RunContext) -> None:
     from syna.ask.provenance import private_projects
+    from syna.databases.rows import with_people
 
     action: RuleDigestAction = ctx.action
     database_level = None
@@ -2172,14 +2193,20 @@ async def digest(ctx: RunContext) -> None:
             changed = await _with_waiting(ctx, query, changed)
         ctx.inputs.update(item.id for item in changed)
         changed = await _caller_reads(ctx, changed)
+        # A page is read by those of its project: who is outside knows only some people.
+        place = (ctx.workspace.id, page.project_id if page else target.id, scope.level_rank)
+        outside = await _outside_readers(ctx.session, *place)
+        frozen: list[dict[str, Any]] = []
         drafted: tuple[list[uuid.UUID], list[dict[str, Any]]] | None = None
         if action.approval is not None and not ctx.dry_run:
             # What a draft is derived from, read with its text before the model writes
             # from it: a source rebuilt meanwhile keeps what the text came from.
-            changed, derived_from, frozen = await _read_together(ctx, changed, private)
+            changed, derived_from, frozen = await _read_together(ctx, changed, private, outside)
             drafted = (derived_from, frozen)
         else:
-            told = [ctx.principal, *([ctx.caller] if ctx.caller is not None else [])]
+            told = [ctx.principal, *([ctx.caller] if ctx.caller is not None else []), *outside]
+            if not ctx.dry_run:
+                frozen = await with_people(ctx.session, told, _digest_provenance(changed, private))
             await as_read(ctx.session, told, changed)
         ctx.read += len(changed)
         provenance = _digest_provenance(changed, private)
@@ -2191,6 +2218,8 @@ async def digest(ctx: RunContext) -> None:
             await _preview_write(ctx, existing, shapes.listed(statements))
             continue
         inputs = [item.id for item in changed]
+        if await _names_too_many(ctx, await _outside_readers(ctx.session, *place), frozen):
+            raise SourcesChanged()
         if drafted is not None:
             assert page is not None
             statements = await _telling_waiting(ctx, statements, changed)
@@ -2285,7 +2314,11 @@ async def publish_draft(
             return
         if (
             await current_levels(ctx, inputs, channel=channel, lock=True) is None
-            or await _names_too_many(ctx, channel, draft.provenance)
+            or await _names_too_many(
+                ctx,
+                await conversation_assistant.reader_principals(ctx.session, channel),
+                draft.provenance,
+            )
             or await _left_rule_project(ctx, draft.read_ids)
         ):
             raise SourcesChanged()
@@ -2307,6 +2340,11 @@ async def publish_draft(
     if page is None:
         ctx.skip("page_unavailable")
         return
+    outside = await _outside_readers(
+        ctx.session, page.workspace_id, page.project_id, page.level_rank
+    )
+    if await _names_too_many(ctx, outside, draft.provenance):
+        raise SourcesChanged()
     # On the first approval the block and its binding come with the content, once every
     # check passed: a refused approval leaves the page as it was.
     binding = await ctx.session.scalar(
