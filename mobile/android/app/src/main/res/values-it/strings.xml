@@ -24,4 +24,6 @@
     <string name="share_too_many">Syna tiene al massimo 10 file per volta: di quelli che hai condiviso ne salverà %1$d su %2$d.</string>
     <string name="share_too_much">Tutti insieme i file superano %1$d MB. Condividine meno per volta.</string>
     <string name="share_gone">%1$s non è più in Syna. Chiudi e condividi di nuovo.</string>
+    <string name="push_channel">Messaggi e menzioni</string>
+    <string name="push_unreadable">Hai una novità in Syna</string>
 </resources>

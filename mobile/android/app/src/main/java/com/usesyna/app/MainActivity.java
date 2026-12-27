@@ -31,8 +31,10 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         Servers.start(getApplicationContext());
         Lock.start(getApplicationContext());
+        if (savedInstanceState == null) Push.open(getIntent());
         registerPlugin(ServersPlugin.class);
         registerPlugin(PhonePlugin.class);
+        registerPlugin(PushPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         hideFromList();
@@ -91,6 +93,10 @@ public class MainActivity extends BridgeActivity {
         if (intent == null || takeLink(intent)) return;
         if (intent.getData() != null && SignIn.SCHEME.equals(intent.getData().getScheme())) {
             SignIn.answer(this, intent.getData());
+        } else if (Push.open(intent)) {
+            recreate();
+        } else if (getBridge() != null) {
+            ((PushPlugin) getBridge().getPlugin("Push").getInstance()).tell();
         }
     }
 

@@ -28,4 +28,6 @@
     <string name="share_too_many">Syna keeps up to 10 files at a time: %1$d of the %2$d you shared will be saved.</string>
     <string name="share_too_much">Together the files are larger than %1$d MB. Share fewer at a time.</string>
     <string name="share_gone">%1$s is no longer in Syna. Close this and share it again.</string>
+    <string name="push_channel">Messages and mentions</string>
+    <string name="push_unreadable">You have news in Syna</string>
 </resources>

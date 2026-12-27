@@ -8,14 +8,17 @@ import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.List;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /**
- * The refresh token of each server and the key of {@link Waiting}, encrypted with a key that never leaves the keystore of the
- * device. The web side has no way to ask for one.
+ * The refresh token of each server, the keys of its notifications and the key of {@link Waiting},
+ * encrypted with a key that never leaves the keystore of the device. The web side has no way to
+ * ask for one.
  */
 final class Vault {
 
@@ -27,6 +30,13 @@ final class Vault {
 
     static void start(Context context) {
         saved = context.getSharedPreferences("vault", Context.MODE_PRIVATE);
+    }
+
+    /** The names of what is kept that start like this. */
+    static synchronized List<String> accounts(String start) {
+        List<String> found = new ArrayList<>();
+        for (String account : saved.getAll().keySet()) if (account.startsWith(start)) found.add(account);
+        return found;
     }
 
     static synchronized String read(String account) {

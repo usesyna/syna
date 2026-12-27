@@ -20,6 +20,7 @@ import org.json.JSONException;
 final class Servers {
 
     private static SharedPreferences saved;
+    private static Context context;
     private static final List<Server> all = new ArrayList<>();
     private static final Map<String, DeviceSession> sessions = new HashMap<>();
     /** None: the web side shows the list, where a server is chosen or added. */
@@ -31,6 +32,7 @@ final class Servers {
 
     static synchronized void start(Context context) {
         if (saved != null) return;
+        Servers.context = context;
         saved = context.getSharedPreferences("servers", Context.MODE_PRIVATE);
         oneStorage = !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         Vault.start(context);
@@ -76,6 +78,8 @@ final class Servers {
         }
         // The device is there once: what it had before ends.
         if (known != null) session(known).signOut();
+        // The server has to be told of it again for its notifications.
+        if (known != null) Push.registered(known.id, null);
         Server server = new Server(known == null ? UUID.randomUUID().toString() : known.id, url, personId, person);
         session(server).replace(tokens);
         synchronized (Servers.class) {
@@ -90,6 +94,7 @@ final class Servers {
         Server server = find(id);
         if (server == null) return;
         session(server).signOut();
+        Push.forget(context, id);
         synchronized (Servers.class) {
             sessions.remove(id);
             Waiting.removeServer(id);
