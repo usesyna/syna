@@ -55,6 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, limits, permissions, realtime
 from syna.audiences.service import list_audience_members
+from syna.auth.models import User
 from syna.databases import formula, invited, row_access, shifting
 from syna.databases.access import (
     DatabaseAccess,
@@ -99,7 +100,7 @@ from syna.databases.query import row_json
 from syna.databases.schemas import DatabaseRowDetail, DatabaseRowMove, DatabaseRowRevision
 from syna.db import matches_ids
 from syna.errors import ApiError
-from syna.memory.models import MemoryItem
+from syna.memory.models import WHITEBOARD_SOURCE_TYPE, MemoryItem, MemoryKind
 from syna.pages import branch_history, dependencies, document
 from syna.pages import mirror as page_mirror
 from syna.pages import service as pages
@@ -2321,14 +2322,8 @@ async def row_values(
 _ANY_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
-async def texts_for(
-    session: AsyncSession, principals: Sequence[Principal], row_ids: Collection[uuid.UUID]
-) -> dict[uuid.UUID, str]:
-    """The text of the mirrors of these rows as external people read it: only of the rows
-    where it is not the one stored, and nothing for everybody else."""
-    readers = [person for person in principals if await people.limits(session, person)]
-    if not readers or not row_ids:
-        return {}
+async def _with_ids(session: AsyncSession, row_ids: Collection[uuid.UUID]) -> list[tuple]:
+    """The rows among these pages, each with every id it holds: its people are among them."""
     found = await session.execute(
         select(
             Page.id,
@@ -2341,21 +2336,106 @@ async def texts_for(
         .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
         .where(matches_ids(Page.id, row_ids), Page.kind == PageKind.ROW)
     )
-    named = []
-    for row in found.all():
-        ids = {uuid.UUID(user_id) for user_id in _ANY_ID.findall(json.dumps(row.values or {}))}
-        named.append((row, ids | {row.created_by_id, row.updated_by_id}))
-    unknown: set[uuid.UUID] = set()
-    everybody = set().union(*(ids for _, ids in named))
-    for reader in readers:
-        unknown |= await people.unknown(session, reader, everybody)
-    texts = {}
+    return [
+        (
+            row,
+            {uuid.UUID(value) for value in _ANY_ID.findall(json.dumps(row.values or {}))}
+            | {row.created_by_id, row.updated_by_id} - {None},
+        )
+        for row in found.all()
+    ]
+
+
+async def texts_for(
+    session: AsyncSession, principals: Sequence[Principal], row_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, str | None]:
+    """The text of the mirrors of these rows as external people read it: None where it is the
+    one stored, and nothing at all for everybody else."""
+    readers = await people.outside(session, principals) if row_ids else []
+    if not readers:
+        return {}
+    named = await _with_ids(session, row_ids)
+    unknown = await _unknown_to_any(session, readers, set().union(*(ids for _, ids in named)))
+    texts: dict[uuid.UUID, str | None] = {}
     for row, ids in named:
+        texts[row.id] = None
         # A mirror that waits may still hold who was there before.
         if ids & unknown or row.memory_sync_requested_at is not None:
             text = await row_text(session, row.id, shown_to=readers)
             texts[row.id] = "\n\n".join(part for part in (text, row.content_text) if part)
     return texts
+
+
+async def _unknown_to_any(
+    session: AsyncSession, readers: Sequence[Principal], ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    unknown: set[uuid.UUID] = set()
+    for reader in readers:
+        unknown |= await people.unknown(session, reader, ids)
+    return unknown
+
+
+# --- What was written from rows ----------------------------------------------
+
+
+async def _pages_of(
+    session: AsyncSession, ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """The page behind each id, of a page or of an item of the memory."""
+    mirrors = await session.execute(
+        select(MemoryItem.id, MemoryItem.external_id).where(
+            matches_ids(MemoryItem.id, ids),
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+        )
+    )
+    return {id_: id_ for id_ in ids} | {id_: uuid.UUID(page_id) for id_, page_id in mirrors}
+
+
+async def with_people(
+    session: AsyncSession, principals: Sequence[Principal], provenance: Iterable[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The sources of a text (``syna.ask.provenance``), those that are rows with the people
+    they name to these readers: what :func:`people_lost` compares later."""
+    provenance = list(provenance)
+    pages = await _pages_of(session, {uuid.UUID(entry["id"]) for entry in provenance})
+    named = {row.id: ids for row, ids in await _with_ids(session, set(pages.values()))}
+    if not named:
+        return provenance
+    readers = await people.outside(session, principals)
+    ids = set(
+        await session.scalars(select(User.id).where(User.id.in_(set().union(*named.values()))))
+    )
+    ids -= await _unknown_to_any(session, readers, ids)
+    return [
+        entry | {"people": sorted(str(one) for one in named[page_id] & ids)}
+        if (page_id := pages[uuid.UUID(entry["id"])]) in named
+        else entry
+        for entry in provenance
+    ]
+
+
+async def people_lost(
+    session: AsyncSession, principals: Sequence[Principal], provenance: Iterable[dict[str, Any]]
+) -> set[uuid.UUID]:
+    """The sources of a text (:func:`with_people`) that named somebody one of these readers
+    may not know of now, or that do not say whom they named."""
+    readers = await people.outside(session, principals)
+    if not readers:
+        return set()
+    told: dict[uuid.UUID, set[uuid.UUID]] = {}
+    silent: set[uuid.UUID] = set()
+    for entry in provenance:
+        if "people" in entry:
+            told.setdefault(uuid.UUID(entry["id"]), set()).update(map(uuid.UUID, entry["people"]))
+        else:
+            silent.add(uuid.UUID(entry["id"]))
+    pages = await _pages_of(session, silent)
+    rows = {row.id for row, _ in await _with_ids(session, set(pages.values()))}
+    unknown = await _unknown_to_any(session, readers, set().union(*told.values()))
+    return {id_ for id_, ids in told.items() if ids & unknown} | {
+        id_ for id_ in silent if pages[id_] in rows
+    }
 
 
 def title_line(title: str | None) -> str:

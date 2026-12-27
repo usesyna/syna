@@ -183,11 +183,12 @@ async def get_readable(
 # --- As its reader sees it --------------------------------------------------
 
 # The text of the rows of databases as these people read it, by the id of the page, where it
-# is not the one stored. Set by ``syna.databases.mirror``.
+# is not the one stored; None where it is, and only its summary is not theirs. Set by
+# ``syna.databases.mirror``.
 row_texts: (
     Callable[
         [AsyncSession, Sequence[Principal], Collection[uuid.UUID]],
-        Awaitable[dict[uuid.UUID, str]],
+        Awaitable[dict[uuid.UUID, str | None]],
     ]
     | None
 ) = None
@@ -195,10 +196,10 @@ row_texts: (
 
 async def texts_for(
     session: AsyncSession, principals: Sequence[Principal], items: Iterable
-) -> dict[uuid.UUID, str]:
-    """By item id, the text these people read together where it is not the one stored: what
-    mirrors a row, for an external person. ``items`` have an id, a kind, a source type and an
-    external id."""
+) -> dict[uuid.UUID, str | None]:
+    """By item id, the text these people read together of what mirrors a row, when one of them
+    is external: None where it is the one stored. ``items`` have an id, a kind, a source type
+    and an external id."""
     mirrors = {
         uuid.UUID(item.external_id): item.id
         for item in items
@@ -211,18 +212,23 @@ async def texts_for(
 
 
 async def as_read(
-    session: AsyncSession, principal: Principal, items: Sequence[MemoryItem]
+    session: AsyncSession,
+    principal: Principal | Sequence[Principal],
+    items: Sequence[MemoryItem],
 ) -> Sequence[MemoryItem]:
-    """The items with the text the caller reads. Whatever gives, matches or hands to a model
-    the text of items loaded for a caller passes them here first.
+    """The items with the text the caller reads, or that several people read together.
+    Whatever gives, matches or hands to a model the text of items loaded for a caller passes
+    them here first.
 
-    Nothing is written: the text is set as if it had been read so. A summary was made from
-    the whole text: it goes with it."""
-    texts = await texts_for(session, [principal], items)
+    Nothing is written: the text is set as if it had been read so. The summary of a row was
+    made from the whole text, maybe an earlier one: an external person never reads it."""
+    readers = [principal] if isinstance(principal, Principal) else principal
+    texts = await texts_for(session, readers, items)
     for item in items:
         if item.id in texts:
-            set_committed_value(item, "body", texts[item.id])
             set_committed_value(item, "summary", None)
+            if (text := texts[item.id]) is not None:
+                set_committed_value(item, "body", text)
     return items
 
 

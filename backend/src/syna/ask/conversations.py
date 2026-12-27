@@ -423,7 +423,8 @@ async def _said(
         )
         found = rows.all()
         bodies = {row.id: row.body for row in found}
-        bodies |= await access.texts_for(session, [principal], found)
+        texts = await access.texts_for(session, [principal], found)
+        bodies |= {item_id: text for item_id, text in texts.items() if text is not None}
         passages |= {
             number: bodies.get(items[number]) or "" for number in numbers if not passages[number]
         }
