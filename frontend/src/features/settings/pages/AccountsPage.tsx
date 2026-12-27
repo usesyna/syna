@@ -24,6 +24,7 @@ import { normalise } from '../lines/registry'
 import { SettingsPage } from '../lines/SettingsPage'
 import { MOST_ACCOUNTS } from './accounts/most'
 import { AppLine } from './accounts/AppLine'
+import { AppOfflineLine } from './accounts/AppOfflineLine'
 import { DevicePushLine } from './accounts/DevicePushLine'
 import { SsoDetailsLine, SsoLines, SsoWhoLine } from './accounts/SignIn'
 import { Ask, LineFailed, touch } from './pieces'
@@ -41,6 +42,7 @@ export default function AccountsPage() {
         <SsoLines />
         <SsoWhoLine />
         <AppLine />
+        <AppOfflineLine />
         <DevicePushLine />
       </Section>
       <Advanced>

@@ -99,6 +99,21 @@ it('asks before turning the app off for everyone', async () => {
   await waitFor(() => expect(sent[0]?.body).toEqual({ app_enabled: false }))
 })
 
+it('asks before turning reading offline off, and says how long a device keeps it', async () => {
+  const { sent } = showPage(AccountsPage, {
+    'GET instance/users': people,
+    'GET instance/identity-providers': [],
+    'GET instance/settings': { app_enabled: true, app_offline_enabled: true },
+    'PATCH instance/settings': { app_offline_enabled: false },
+  })
+  const line = await screen.findByRole('switch', { name: 'Reading in the app without a network' })
+  await waitFor(() => expect(line).toBeEnabled())
+  await userEvent.click(line)
+  const dialog = await screen.findByRole('dialog', { name: 'Turn off reading without a network?' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Turn off' }))
+  await waitFor(() => expect(sent[0]?.body).toEqual({ app_offline_enabled: false }))
+})
+
 it('turns notifications on devices on at once, and asks before turning them off', async () => {
   let key: string | null = null
   const { sent } = showPage(AccountsPage, {

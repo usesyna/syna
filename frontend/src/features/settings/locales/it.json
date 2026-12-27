@@ -602,6 +602,7 @@
     "server": {
       "accounts": "Account",
       "app": "L'app di Syna",
+      "appOffline": "Lettura nell'app senza rete",
       "push": "Notifiche sui dispositivi",
       "sso": "Con l'account aziendale",
       "ssoWho": "Chi può entrare così",
@@ -2242,6 +2243,14 @@
       "title": "Non permettere più l'app?",
       "body": "Telefoni, tablet e Mac con l'app smettono subito di funzionare con questo server. Se la permetti di nuovo, riprendono senza accedere.",
       "confirm": "Non permettere"
+    },
+    "offline": {
+      "on": "Attiva",
+      "off": "Spenta",
+      "title": "Spegnere la lettura senza rete?",
+      "body": "L'app elimina quello che ha salvato appena raggiunge questo server, e non salva più niente. Messaggi e catture partono solo con la connessione.",
+      "confirm": "Spegni",
+      "help": "L'app tiene sul dispositivo, cifrato, quello che ognuno ha aperto: pagine di ogni livello, conversazioni e righe. Si elimina quando la persona esce o perde l'accesso. Un dispositivo senza connessione non può saperlo: quello che ha salvato si legge per 7 giorni al massimo, poi non si apre più."
     },
     "push": {
       "on": "Attive",

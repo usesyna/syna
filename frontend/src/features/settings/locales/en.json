@@ -602,6 +602,7 @@
     "server": {
       "accounts": "Accounts",
       "app": "The Syna app",
+      "appOffline": "Reading in the app without a network",
       "push": "Notifications on devices",
       "sso": "With the company account",
       "ssoWho": "Who can get in this way",
@@ -2242,6 +2243,14 @@
       "title": "Stop allowing the app?",
       "body": "Phones, tablets and Macs with the app stop working with this server at once. Allowing it again, they go on without signing in.",
       "confirm": "Stop allowing"
+    },
+    "offline": {
+      "on": "On",
+      "off": "Off",
+      "title": "Turn off reading without a network?",
+      "body": "The app deletes what it saved as soon as it reaches this server, and saves nothing more. Messages and captures are sent only with a connection.",
+      "confirm": "Turn off",
+      "help": "The app keeps on the device, encrypted, what each person opened: pages of every level, conversations and rows. It is deleted when they sign out or lose access. A device that is not connected cannot be told: what it saved can be read for at most 7 days, then it no longer opens."
     },
     "push": {
       "on": "On",
