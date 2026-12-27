@@ -10,9 +10,9 @@ const en = {
     description: 'What usesyna.com collects, why, where it is stored, for how long, and how to have it deleted.',
   },
   lines: ['Privacy notice.'],
-  updated: 'Last updated 10 December 2026.',
+  updated: 'Last updated 27 December 2026.',
   intro:
-    'This page explains what this website collects about you and what happens to it. The Syna software you install on your own server is a different matter: it sends nothing to its makers, and the data in it is yours.',
+    'This page explains what this website collects about you and what happens to it. The Syna software you install on your own server is a different matter: the data in it is yours and is not sent to its makers. The app for phones is described below.',
   sections: [
     {
       h: 'Who is responsible',
@@ -65,6 +65,13 @@ const en = {
       ],
     },
     {
+      h: 'The app for iPhone, iPad and Android',
+      p: [
+        'The app talks to the Syna server you choose. Your pages, messages and files stay between your device and that server, whose owner is responsible for them. The app has no advertising, no analytics and no tracking.',
+        'If you turn on notifications, your server encrypts each one for your device and sends it through push.usesyna.com, a service we run on Cloudflare, which hands it to Apple or Google. We cannot read it, and we keep no list of devices or servers. To prevent abuse, network addresses and hashes of servers and devices are held for about a minute. With notifications off, nothing passes through us.',
+      ],
+    },
+    {
       h: 'Changes',
       p: ['If this notice changes, the new version is published on this page with a new date.'],
     },
@@ -79,9 +86,9 @@ const it: PrivacyCopy = {
     description: 'Cosa raccoglie usesyna.com, perché, dove lo conserva, per quanto tempo e come farlo cancellare.',
   },
   lines: ['Informativa privacy.'],
-  updated: 'Ultimo aggiornamento: 10 dicembre 2026.',
+  updated: 'Ultimo aggiornamento: 27 dicembre 2026.',
   intro:
-    'Questa pagina spiega cosa raccoglie questo sito su di te e cosa succede a quei dati. Il software Syna che installi sul tuo server è un’altra cosa: non manda nulla a chi lo sviluppa, e i dati che contiene sono tuoi.',
+    'Questa pagina spiega cosa raccoglie questo sito su di te e cosa succede a quei dati. Il software Syna che installi sul tuo server è un’altra cosa: i dati che contiene sono tuoi e non vengono mandati a chi lo sviluppa. L’app per telefoni è descritta più sotto.',
   sections: [
     {
       h: 'Chi è il titolare',
@@ -131,6 +138,13 @@ const it: PrivacyCopy = {
       p: [
         'Questo sito non imposta cookie e non usa sistemi di tracciamento. L’unica impostazione salvata è il tema chiaro o scuro della documentazione, che resta nel tuo browser e non viene inviata da nessuna parte.',
         'Le visite possono essere contate con Cloudflare Web Analytics, che non usa cookie e non ti segue tra un sito e l’altro. Fornisce solo dati aggregati, come pagine viste e paesi, non dati sui singoli visitatori.',
+      ],
+    },
+    {
+      h: 'L’app per iPhone, iPad e Android',
+      p: [
+        'L’app parla con il server Syna che scegli tu. Pagine, messaggi e file restano tra il tuo dispositivo e quel server, di cui è responsabile chi lo gestisce. L’app non ha pubblicità, statistiche o tracciamento.',
+        'Se attivi le notifiche, il tuo server cifra ognuna per il tuo dispositivo e la manda attraverso push.usesyna.com, un servizio che gestiamo su Cloudflare e che la consegna ad Apple o Google. Noi non possiamo leggerla e non teniamo elenchi di dispositivi o server. Per evitare abusi, gli indirizzi di rete e le impronte di server e dispositivi restano in memoria per circa un minuto. Con le notifiche spente, da noi non passa nulla.',
       ],
     },
     {
