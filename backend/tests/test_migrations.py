@@ -643,7 +643,8 @@ async def test_row_automation_rollback_leaves_previous_scheduler_runnable(world,
     )
     workspace = uuid.UUID(world.acme)
     mark_due = text("""
-        UPDATE automation_rules SET next_run_at = now() WHERE enabled AND workspace_id = :workspace
+        UPDATE automation_rules SET next_run_at = now() - interval '1 minute'
+        WHERE enabled AND workspace_id = :workspace
     """)
     await db.execute(mark_due, {"workspace": workspace})
     assert await triggers.enqueue_due(db, workspace_id=workspace) == 2
