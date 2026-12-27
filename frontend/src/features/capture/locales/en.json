@@ -12,7 +12,7 @@
   },
   "dialog": {
     "title": "Capture",
-    "lead": "Keep it now, file it later. Any one of these is enough."
+    "lead": "Keep it now, file it later. One thing is enough: a link, a few words, a photo or your voice."
   },
   "form": {
     "url": "Link",
@@ -25,7 +25,11 @@
     "notePlaceholder": "Why you are keeping it",
     "tooFast": "You are capturing too fast. Try again in a moment.",
     "shortcut": "to save",
-    "save": "Save to inbox"
+    "save": "Save to inbox",
+    "tooLarge": "Each file can be at most {{limit}} MB.",
+    "tooMany_one": "You can add at most {{count}} file.",
+    "tooMany_other": "You can add at most {{count}} files.",
+    "notePlaceholderTouch": "What do you want to keep?"
   },
   "saved": {
     "title": "Saved to your captures",
@@ -100,5 +104,14 @@
     "savedBody": "It's in your captures, ready to be filed.",
     "close": "Close this window",
     "openInbox": "Open your captures"
-  }
+  },
+  "add": {
+    "label": "Add",
+    "photo": "Photo",
+    "library": "Library",
+    "voice": "Voice",
+    "file": "File"
+  },
+  "voice": "Voice note",
+  "removeFile": "Remove {{name}}"
 }

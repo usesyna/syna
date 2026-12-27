@@ -3,6 +3,9 @@ import type { Capture, CaptureDraft } from './api'
 /** The sizes the API accepts for each field of a capture. */
 export const LIMITS = { url: 2048, title: 500, text: 50_000, note: 10_000 } as const
 
+/** The files of one capture (backend limits.CAPTURE_FILES). */
+export const MAX_FILES = 10
+
 type Fields = Record<keyof typeof LIMITS, string>
 
 /** A capture needs at least one of its four fields: the others may stay empty. */
@@ -31,9 +34,12 @@ export function hostOf(url: string | null): string | null {
   }
 }
 
-/** What a capture is called in the list: the title, else the page's, else the address. */
-export function captureName(capture: Pick<Capture, 'title' | 'page_title' | 'url' | 'excerpt'>) {
+/** What a capture is called in the list: its title, else its page, address, words or file. */
+export function captureName(
+  capture: Pick<Capture, 'title' | 'page_title' | 'url' | 'excerpt' | 'note' | 'files'>,
+) {
   const named = capture.title?.trim() || capture.page_title?.trim()
   if (named) return named
-  return hostOf(capture.url) ?? capture.url ?? capture.excerpt.slice(0, 80)
+  const said = capture.excerpt || capture.note?.trim().split('\n')[0] || ''
+  return hostOf(capture.url) ?? capture.url ?? (said.slice(0, 80) || (capture.files[0]?.name ?? ''))
 }

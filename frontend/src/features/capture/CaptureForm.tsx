@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
+import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -9,13 +9,18 @@ import { DialogFooter } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
+import { useUploadLimit } from '@/features/files/useUploadLimit'
+import { newAttempt } from '@/lib/attempt'
+import { TOUCH, useMediaQuery } from '@/lib/useMediaQuery'
 import { useCreateCapture } from './api'
 import type { Capture, CaptureDraft } from './api'
-import { LIMITS, hasContent, toBody } from './draft'
+import { AddToCapture, CaptureFiles } from './CaptureFiles'
+import { LIMITS, MAX_FILES, hasContent, toBody } from './draft'
 
 interface CaptureFormProps {
   initial?: Partial<Record<keyof typeof LIMITS, string>>
-  onSaved: (capture: Capture) => void
+  /** Null when it was saved by an earlier try, and filed or deleted since. */
+  onSaved: (capture: Capture | null) => void
   /** Buttons placed before the save button, such as Cancel. */
   secondary?: ReactNode
   /** Set when the form is the whole window: the fields start with the link or the text. */
@@ -23,23 +28,55 @@ interface CaptureFormProps {
 }
 
 /**
- * What to keep: a link, a title, some pasted text, a note. Any one is enough. A link on its
- * own is read by the server afterwards; ⌘↵ saves from any field.
+ * What to keep: a link, a title, some pasted text, a note, files. Any one is enough. A link on
+ * its own is read by the server afterwards; ⌘↵ saves from any field. Under a finger it starts
+ * from the note, and the rest is one tap away.
  */
 export function CaptureForm({ initial = {}, onSaved, secondary, client }: CaptureFormProps) {
   const { t } = useTranslation('capture')
-  const [url, setUrl] = useState(initial.url ?? '')
-  const [title, setTitle] = useState(initial.title ?? '')
-  const [text, setText] = useState(initial.text ?? '')
-  const [note, setNote] = useState(initial.note ?? '')
+  const touch = useMediaQuery(TOUCH)
+  const maxBytes = useUploadLimit()
+  const [draft, setDraft] = useState(() => ({
+    url: initial.url ?? '',
+    title: initial.title ?? '',
+    text: initial.text ?? '',
+    note: initial.note ?? '',
+    files: [] as File[],
+    // Changed with the rest: another try of the same capture is kept once.
+    attempt: newAttempt(),
+  }))
+  const [refused, setRefused] = useState<string | null>(null)
+  const [withLink, setWithLink] = useState(Boolean(initial.url))
+  const [recording, setRecording] = useState(false)
   const create = useCreateCapture()
-  const values = { url, title, text, note }
-  const ready = hasContent(values)
+  const { files, attempt, ...fields } = draft
+  // Not in the middle of a recording, which would be left out.
+  const ready = !recording && (hasContent(fields) || files.length > 0)
+
+  const edit = (change: Partial<typeof draft>) =>
+    setDraft((current) => ({ ...current, ...change, attempt: newAttempt() }))
+
+  function add(chosen: File[]) {
+    if (!chosen.length || create.isPending) return
+    const fitting = chosen.filter((file) => file.size <= maxBytes)
+    const taken = fitting.slice(0, MAX_FILES - files.length)
+    setRefused(
+      fitting.length < chosen.length
+        ? t('form.tooLarge', { limit: Math.round(maxBytes / 2 ** 20) })
+        : taken.length < fitting.length
+          ? t('form.tooMany', { count: MAX_FILES })
+          : null,
+    )
+    if (taken.length) edit({ files: [...files, ...taken] })
+  }
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
     if (!ready || create.isPending) return
-    create.mutate({ ...toBody(values), client: client ?? 'web' }, { onSuccess: onSaved })
+    create.mutate(
+      { ...toBody(fields), files, attempt_id: attempt, client: client ?? 'web' },
+      { onSuccess: onSaved },
+    )
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -49,52 +86,97 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
     }
   }
 
+  function onPaste(event: ClipboardEvent) {
+    const pasted = [...event.clipboardData.files]
+    if (!pasted.length) return
+    event.preventDefault()
+    add(pasted)
+  }
+
+  function onDrop(event: DragEvent) {
+    if (!event.dataTransfer.files.length) return
+    event.preventDefault()
+    add([...event.dataTransfer.files])
+  }
+
+  const link = (
+    <FormField key="url" label={t('form.url')} help={t('form.urlHelp')}>
+      <Input
+        autoFocus={!initial.url}
+        type="url"
+        inputMode="url"
+        autoComplete="off"
+        spellCheck={false}
+        value={fields.url}
+        maxLength={LIMITS.url}
+        placeholder="https://"
+        onChange={(event) => edit({ url: event.target.value })}
+      />
+    </FormField>
+  )
+  const note = (
+    <FormField key="note" label={t('form.note')}>
+      <Textarea
+        autoFocus={touch && !initial.url}
+        rows={touch ? 4 : 2}
+        value={fields.note}
+        maxLength={LIMITS.note}
+        placeholder={t(touch ? 'form.notePlaceholderTouch' : 'form.notePlaceholder')}
+        onChange={(event) => edit({ note: event.target.value })}
+      />
+    </FormField>
+  )
+
   return (
-    <form onSubmit={submit} onKeyDown={onKeyDown} noValidate className="flex min-h-0 flex-col">
+    <form
+      onSubmit={submit}
+      onKeyDown={onKeyDown}
+      onPaste={onPaste}
+      onDragOver={(event) => event.dataTransfer.types.includes('Files') && event.preventDefault()}
+      onDrop={onDrop}
+      noValidate
+      className="flex min-h-0 flex-col"
+    >
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 pt-4 pb-5">
         {create.isError ? (
           <FormAlert>
             {isApiError(create.error, 429) ? t('form.tooFast') : errorMessage(create.error)}
           </FormAlert>
         ) : null}
-        <FormField label={t('form.url')} help={t('form.urlHelp')}>
-          <Input
-            autoFocus={!initial.url}
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            value={url}
-            maxLength={LIMITS.url}
-            placeholder="https://"
-            onChange={(event) => setUrl(event.target.value)}
-          />
-        </FormField>
-        <FormField label={t('form.title')}>
-          <Input
-            value={title}
-            maxLength={LIMITS.title}
-            placeholder={t('form.titlePlaceholder')}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </FormField>
-        <FormField label={t('form.text')} help={t('form.textHelp')}>
-          <Textarea
-            rows={3}
-            value={text}
-            maxLength={LIMITS.text}
-            onChange={(event) => setText(event.target.value)}
-          />
-        </FormField>
-        <FormField label={t('form.note')}>
-          <Textarea
-            rows={2}
-            value={note}
-            maxLength={LIMITS.note}
-            placeholder={t('form.notePlaceholder')}
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </FormField>
+        {touch ? note : link}
+        {touch && withLink ? link : null}
+        {!touch || initial.title ? (
+          <FormField label={t('form.title')}>
+            <Input
+              value={fields.title}
+              maxLength={LIMITS.title}
+              placeholder={t('form.titlePlaceholder')}
+              onChange={(event) => edit({ title: event.target.value })}
+            />
+          </FormField>
+        ) : null}
+        {!touch || initial.text ? (
+          <FormField label={t('form.text')} help={t('form.textHelp')}>
+            <Textarea
+              rows={3}
+              value={fields.text}
+              maxLength={LIMITS.text}
+              onChange={(event) => edit({ text: event.target.value })}
+            />
+          </FormField>
+        ) : null}
+        {touch ? null : note}
+        {refused ? <FormAlert>{refused}</FormAlert> : null}
+        <CaptureFiles
+          files={files}
+          onRemove={(gone) => edit({ files: files.filter((file) => file !== gone) })}
+        />
+        <AddToCapture
+          touch={touch}
+          onFiles={add}
+          onRecording={setRecording}
+          onLink={touch && !withLink ? () => setWithLink(true) : undefined}
+        />
       </div>
       <DialogFooter className="items-center">
         <span className="mr-auto hidden items-center gap-1 text-xs text-fg-subtle sm:inline-flex">

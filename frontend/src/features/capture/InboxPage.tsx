@@ -129,7 +129,7 @@ function CaptureRow({
       notify({ tone: 'error', title: t('deleteFailed'), description: errorMessage(error) })
       return
     }
-    // The files of a mail go with it: nothing could bring them back.
+    // Its files go with it: nothing could bring them back.
     if (capture.files.length) {
       notify({ title: t('deletedWithFiles', { count: capture.files.length }) })
       return
@@ -217,9 +217,13 @@ function CaptureRow({
           </p>
         ) : null}
         {capture.files.length ? (
-          <ul aria-label={t('files')} className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <ul aria-label={t('files')} className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
             {capture.files.map((file) => (
-              <li key={file.id} className="inline-flex min-w-0 items-center gap-1.5">
+              <li key={file.id} className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+                <FilePreview
+                  address={captureFileUrl(capture.id, file.id)}
+                  type={file.content_type}
+                />
                 <Paperclip aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
                 <a
                   href={captureFileUrl(capture.id, file.id)}
@@ -234,7 +238,7 @@ function CaptureRow({
             ))}
           </ul>
         ) : null}
-        {capture.note ? (
+        {capture.note && capture.note.trim() !== name ? (
           <p className="mt-2 max-w-(--measure) border-l-2 border-border-strong pl-2.5 text-sm whitespace-pre-line text-fg">
             {capture.note}
           </p>
@@ -255,4 +259,31 @@ function CaptureRow({
       </div>
     </li>
   )
+}
+
+/** What a photo or a recording is, without opening it. */
+function FilePreview({ address, type }: { address: string; type: string }) {
+  const { t } = useTranslation('capture')
+  if (/^image\/(png|jpeg|gif|webp)$/.test(type))
+    return (
+      <a href={address} tabIndex={-1} aria-hidden className="w-full">
+        <img
+          src={address}
+          alt=""
+          loading="lazy"
+          className="h-24 max-w-full rounded-sm border border-border object-cover"
+        />
+      </a>
+    )
+  if (type.startsWith('audio/'))
+    return (
+      <audio
+        controls
+        preload="none"
+        src={address}
+        aria-label={t('voice')}
+        className="h-10 w-full"
+      />
+    )
+  return null
 }

@@ -1,0 +1,183 @@
+import { Camera, Image, Link2, Mic, Paperclip, X } from 'lucide-react'
+import { useEffect, useMemo, useRef } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/Button'
+import { iconXs } from '@/components/ui/icon'
+import { VoiceButton } from '@/features/conversations/composer/VoiceButton'
+import { FileKindIcon } from '@/features/files/FileKindIcon'
+import { kindOfName } from '@/features/files/limits'
+import { cn } from '@/lib/cn'
+import { formatBytes } from '@/lib/format'
+
+/** The files a capture will have, each with a way to leave it out. */
+export function CaptureFiles({
+  files,
+  onRemove,
+}: {
+  files: File[]
+  onRemove: (file: File) => void
+}) {
+  const { t } = useTranslation('capture')
+  if (!files.length) return null
+  return (
+    <ul aria-label={t('files')} className="grid grid-cols-2 gap-2">
+      {files.map((file, index) => (
+        <CaptureFile key={`${index}-${file.name}`} file={file} onRemove={() => onRemove(file)} />
+      ))}
+    </ul>
+  )
+}
+
+function CaptureFile({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const { t, i18n } = useTranslation('capture')
+  const picture = usePicture(file)
+  const voice = file.type.startsWith('audio/')
+  return (
+    <li className="relative flex h-16 min-w-0 items-center gap-2.5 overflow-hidden rounded-md border border-border bg-subtle pr-10">
+      {picture ? (
+        <img src={picture} alt="" className="h-full w-16 shrink-0 object-cover" />
+      ) : voice ? (
+        <Mic aria-hidden className="ml-3 size-4 shrink-0 text-secondary-text" />
+      ) : (
+        <FileKindIcon kind={kindOfName(file.name)} className="ml-3 shrink-0 text-fg-subtle" />
+      )}
+      <span className="min-w-0 text-xs leading-snug">
+        <span className="block truncate font-medium text-fg">{voice ? t('voice') : file.name}</span>
+        <span className="block truncate text-fg-subtle">
+          {formatBytes(file.size, i18n.language)}
+        </span>
+      </span>
+      <button
+        type="button"
+        aria-label={t('removeFile', { name: file.name })}
+        onClick={onRemove}
+        className="absolute inset-y-0 right-0 grid w-10 cursor-pointer place-items-center text-fg-subtle outline-none hover:text-fg focus-visible:shadow-focus"
+      >
+        <X aria-hidden className={iconXs} />
+      </button>
+    </li>
+  )
+}
+
+/** The address of a picture just chosen, given back once it is no longer shown. */
+function usePicture(file: File): string | null {
+  const address = useMemo(
+    () => (file.type.startsWith('image/') ? URL.createObjectURL(file) : null),
+    [file],
+  )
+  useEffect(() => () => void (address && URL.revokeObjectURL(address)), [address])
+  return address
+}
+
+interface FaceProps {
+  icon: ReactNode
+  label: string
+  touch: boolean
+  disabled?: boolean
+  onClick: () => void
+}
+
+function Face({ icon, label, touch, disabled, onClick }: FaceProps) {
+  return (
+    <Button
+      variant={touch ? 'ghost' : 'secondary'}
+      size={touch ? 'md' : 'sm'}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        touch &&
+          'h-13 min-w-11 flex-1 flex-col gap-1.5 px-1 text-xs text-secondary-text [&>svg]:m-0! [&>svg]:size-5',
+      )}
+    >
+      {icon}
+      {label}
+    </Button>
+  )
+}
+
+/** What can be added: on a phone also from its camera and its photos, each under a finger. */
+export function AddToCapture({
+  touch,
+  onFiles,
+  onRecording,
+  onLink,
+}: {
+  touch: boolean
+  onFiles: (files: File[]) => void
+  onRecording: (recording: boolean) => void
+  /** Shows the field of the link, where it is not there already. */
+  onLink?: () => void
+}) {
+  const { t } = useTranslation('capture')
+  const choice = { touch, onFiles }
+  return (
+    <div role="group" aria-label={t('add.label')} className="flex flex-wrap items-center gap-2">
+      {touch ? (
+        <>
+          <Choose
+            {...choice}
+            accept="image/*"
+            camera
+            icon={<Camera aria-hidden />}
+            label={t('add.photo')}
+          />
+          <Choose
+            {...choice}
+            accept="image/*,video/*"
+            icon={<Image aria-hidden />}
+            label={t('add.library')}
+          />
+        </>
+      ) : null}
+      <VoiceButton
+        onRecorded={(file) => onFiles([file])}
+        onRecording={onRecording}
+        start={(record, disabled) => (
+          <Face
+            touch={touch}
+            icon={<Mic aria-hidden />}
+            label={t('add.voice')}
+            disabled={disabled}
+            onClick={record}
+          />
+        )}
+      />
+      <Choose {...choice} icon={<Paperclip aria-hidden />} label={t('add.file')} />
+      {onLink ? (
+        <Face touch={touch} icon={<Link2 aria-hidden />} label={t('form.url')} onClick={onLink} />
+      ) : null}
+    </div>
+  )
+}
+
+/** A button that opens the camera, the photos or the files. */
+function Choose({
+  accept,
+  camera,
+  onFiles,
+  ...face
+}: Omit<FaceProps, 'onClick'> & {
+  accept?: string
+  camera?: boolean
+  onFiles: (files: File[]) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        accept={accept}
+        capture={camera ? 'environment' : undefined}
+        multiple={!camera}
+        onChange={(event) => {
+          onFiles([...(event.target.files ?? [])])
+          event.target.value = ''
+        }}
+      />
+      <Face {...face} onClick={() => input.current?.click()} />
+    </>
+  )
+}

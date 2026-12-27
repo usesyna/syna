@@ -42,10 +42,12 @@ export function QuickCaptureDialog({ open, onOpenChange }: QuickCaptureDialogPro
                 onOpenChange(false)
                 notify({
                   title: t('saved.title'),
-                  action: {
-                    label: t('saved.fileNow'),
-                    onClick: () => void navigate(capturePaths.file(capture.id)),
-                  },
+                  action: capture
+                    ? {
+                        label: t('saved.fileNow'),
+                        onClick: () => void navigate(capturePaths.file(capture.id)),
+                      }
+                    : undefined,
                 })
               }}
             />

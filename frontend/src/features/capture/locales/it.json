@@ -12,7 +12,7 @@
   },
   "dialog": {
     "title": "Cattura",
-    "lead": "Tienilo adesso, archivialo dopo. Ne basta uno solo di questi campi."
+    "lead": "Tienilo adesso, archivialo dopo. Basta una cosa sola: un link, due righe, una foto o la tua voce."
   },
   "form": {
     "url": "Link",
@@ -25,7 +25,11 @@
     "notePlaceholder": "Perché lo stai tenendo",
     "tooFast": "Stai catturando troppo in fretta. Riprova tra un momento.",
     "shortcut": "per salvare",
-    "save": "Salva nella casella"
+    "save": "Salva nella casella",
+    "tooLarge": "Ogni file può pesare al massimo {{limit}} MB.",
+    "tooMany_one": "Puoi aggiungere al massimo {{count}} file.",
+    "tooMany_other": "Puoi aggiungere al massimo {{count}} file.",
+    "notePlaceholderTouch": "Che cosa vuoi tenere?"
   },
   "saved": {
     "title": "Salvato nelle tue catture",
@@ -100,5 +104,14 @@
     "savedBody": "È nelle tue catture, pronto da archiviare.",
     "close": "Chiudi questa finestra",
     "openInbox": "Apri le tue catture"
-  }
+  },
+  "add": {
+    "label": "Aggiungi",
+    "photo": "Foto",
+    "library": "Libreria",
+    "voice": "Voce",
+    "file": "File"
+  },
+  "voice": "Nota vocale",
+  "removeFile": "Togli {{name}}"
 }

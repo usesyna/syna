@@ -31,7 +31,7 @@ describe('hostOf', () => {
 })
 
 describe('captureName', () => {
-  const base = { title: null, page_title: null, url: null, excerpt: '' }
+  const base = { title: null, page_title: null, url: null, excerpt: '', note: null, files: [] }
   it('prefers the title, then the page title, then the site', () => {
     expect(captureName({ ...base, title: 'Mine', page_title: 'Theirs' })).toBe('Mine')
     expect(captureName({ ...base, page_title: 'Theirs' })).toBe('Theirs')
@@ -42,5 +42,11 @@ describe('captureName', () => {
     expect(captureName({ ...base, excerpt: 'Some words worth keeping' })).toBe(
       'Some words worth keeping',
     )
+  })
+
+  it('falls back to the note, then to the first file', () => {
+    const files = [{ id: '1', name: 'van.png', content_type: 'image/png', size_bytes: 1 }]
+    expect(captureName({ ...base, note: 'At the depot\nMore', files })).toBe('At the depot')
+    expect(captureName({ ...base, files })).toBe('van.png')
   })
 })

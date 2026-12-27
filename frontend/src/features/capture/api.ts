@@ -1,8 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useMemberSomewhere } from '@/api/hooks'
+import { postForm } from '@/api/upload'
 import { useConfirmed } from '@/features/account/confirmation'
 
 export type Capture = Schemas['CaptureOut']
@@ -20,7 +21,7 @@ export const captureKeys = {
   connectionAddress: (id: string) => ['capture', 'address', 'connection', id] as const,
 }
 
-/** Where a file of a mailed capture is downloaded: only its owner reaches it. */
+/** Where a file of a capture is: only its owner reaches it. */
 export function captureFileUrl(captureId: string, fileId: string): string {
   return `/api/v1/capture/${captureId}/files/${fileId}`
 }
@@ -41,17 +42,38 @@ export function useCaptureInbox(options: { poll?: boolean } = {}) {
   })
 }
 
-function refreshInboxes(client: QueryClient) {
+export function refreshInboxes(client: QueryClient) {
   return Promise.all([
     client.invalidateQueries({ queryKey: captureKeys.inbox }),
     client.invalidateQueries({ queryKey: ['inbox'] }),
   ])
 }
 
+/**
+ * Adds to the inbox. Null when an earlier try of the same attempt already did, and what it
+ * made was filed or deleted since: there is nothing left to do.
+ */
+export async function createCapture(
+  body: CaptureDraft,
+  files: File[] = [],
+): Promise<Capture | null> {
+  try {
+    if (!files.length) return await unwrap(api.POST('/api/v1/capture', { body }))
+    const form = new FormData()
+    for (const [name, value] of Object.entries(body)) if (value) form.append(name, value)
+    for (const file of files) form.append('files', file)
+    return await postForm<Capture>('/api/v1/capture/files', form)
+  } catch (error) {
+    if (isApiError(error, 409) && error.code === 'capture.already_taken') return null
+    throw error
+  }
+}
+
 export function useCreateCapture() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: CaptureDraft) => unwrap(api.POST('/api/v1/capture', { body })),
+    mutationFn: ({ files, ...body }: CaptureDraft & { files?: File[] }) =>
+      createCapture(body, files),
     onSuccess: () => refreshInboxes(queryClient),
   })
 }
