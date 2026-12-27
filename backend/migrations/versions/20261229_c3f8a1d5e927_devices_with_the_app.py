@@ -64,6 +64,7 @@ def upgrade() -> None:
         _hash("refresh_hash"),
         _hash("used_hash", nullable=True),
         _moment("used_at", nullable=True),
+        _hash("rotation", nullable=True),
         _moment("last_seen_at", now=True),
         _moment("created_at", now=True),
         _of_session("app_devices"),

@@ -142,6 +142,9 @@ class AppDevice(Base):
     # The second half used last and when: good again for a moment, for an answer that got lost.
     used_hash: Mapped[str | None] = mapped_column(String(64))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Random, new at every refresh: with the token used it makes the present ones, so that a
+    # repeat gets them again and who holds an old token and the key of the instance does not.
+    rotation: Mapped[str | None] = mapped_column(String(64))
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()")
     )

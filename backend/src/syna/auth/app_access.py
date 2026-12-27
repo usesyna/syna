@@ -11,7 +11,8 @@ browsers would not send it the session cookie. It signs in like this:
 3. ``POST /auth/app/refresh`` changes both. For :data:`REUSE_TOLERANCE` the refresh token
    before gets the same answer again, for one lost on the way or two requests at once; after
    that, whoever sends a token used before ends the device, which may have been copied. The
-   answer is made again from the token itself with a key of the instance, never kept.
+   answer is made again from the token itself, a random value kept for this rotation and a key
+   of the instance: the tokens themselves are never kept.
 4. :data:`DEVICE_LIFETIME` after the person signed in, they do it again: a company that closed
    an account at its provider is asked once more.
 
@@ -220,12 +221,13 @@ def _halves(refresh_token: str) -> tuple[str, str]:
     return family, secret
 
 
-def _next(refresh_token: str) -> Tokens:
-    """What replaces this refresh token: the same every time, and only made here."""
+def _next(refresh_token: str, rotation: str) -> Tokens:
+    """What replaces this refresh token in one rotation: the same every time, and only here."""
+    used = f"{rotation}:{refresh_token}"
     return Tokens(
-        access_token=APP_ACCESS_PREFIX + crypto.keyed("app access token", refresh_token),
+        access_token=APP_ACCESS_PREFIX + crypto.keyed("app access token", used),
         refresh_token=_refresh_token(
-            _halves(refresh_token)[0], crypto.keyed("app refresh token", refresh_token)
+            _halves(refresh_token)[0], crypto.keyed("app refresh token", used)
         ),
         expires_in=0,
     )
@@ -267,21 +269,21 @@ async def refresh(session: AsyncSession, refresh_token: str) -> Tokens | None:
         return None
     principal, device = found
     given, now = hash_token(_halves(refresh_token)[1]), datetime.now(UTC)
-    tokens = _next(refresh_token)
     if given != device.refresh_hash:
         if (
             given == device.used_hash
             and device.used_at is not None
             and now - device.used_at <= REUSE_TOLERANCE
-            and hash_token(tokens.access_token) == device.access_hash
+            and device.rotation is not None
         ):
+            tokens = _next(refresh_token, device.rotation)
             left = max(0, int((device.access_expires_at - now).total_seconds()))
             return replace(tokens, expires_in=left)
         reason = {"reason": "refresh_token_reused"}
         await _end(session, principal.user_id, device.session_id, "session.end", reason)
         return None
-    device.used_hash, device.used_at = given, now
-    tokens = _renew(device, tokens)
+    device.used_hash, device.used_at, device.rotation = given, now, new_token()
+    tokens = _renew(device, _next(refresh_token, device.rotation))
     opened = await session.get_one(UserSession, device.session_id)
     opened.expires_at = _session_end(opened.created_at)
     await session.flush()
