@@ -3,11 +3,12 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import update
+from sqlalchemy import event, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
 from syna.connections.models import Connection, ConnectionState
+from syna.db import engine
 from syna.pages.models import Page
 
 from .conftest import Actor, World
@@ -206,6 +207,31 @@ async def test_replies_keep_the_newest_of_each_conversation(world: World) -> Non
     replies = (await home(world.editor))["replies"]
     assert [r["excerpt"] for r in replies] == ["Update 11", "Lunch tomorrow?"]
     assert [r["source"]["id"] for r in replies] == [busy["id"], quiet["id"]]
+
+
+async def test_home_asks_only_about_the_places_with_something_unread(world: World) -> None:
+    async def unread() -> tuple[int, int]:
+        counts = await world.editor.client.get("/notifications/counts")
+        return len((await home(world.editor))["replies"]), counts.json()["total"]
+
+    direct = await open_direct(world.owner, world.acme, world.editor)
+    sent: list[str] = []
+
+    def watch(_conn, _cursor, statement: str, *_) -> None:
+        # The conditions of what can be read, asked for the notifications of one kind of place.
+        if "notifications.source_id IN" in statement:
+            sent.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", watch)
+    try:
+        assert await unread() == (0, 0)
+        assert sent == []
+        await post(world.owner, direct, "Hello")
+        sent.clear()
+        assert await unread() == (1, 1)
+        assert len(sent) == 2
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", watch)
 
 
 async def test_sources_needing_attention_follow_who_sees_them(
