@@ -32,6 +32,8 @@ MAX_OPEN = 20
 #: After a no, asking again for the same thing reaches nobody for a while.
 AFTER_A_NO = timedelta(days=30)
 KEPT = timedelta(days=90)
+#: A request nobody answers ends by then. Who asked is not told: they may ask again.
+UNANSWERED = timedelta(days=60)
 
 _KINDS = {
     "page": ThingKind.PAGE,
@@ -226,7 +228,8 @@ async def close(session: AsyncSession, request_id: uuid.UUID) -> bool:
     )
     placed = await things.placed(session, request.kind, request.target_id)
     if (
-        member is not None
+        request.created_at > datetime.now(UTC) - UNANSWERED
+        and member is not None
         and placed is not None
         and placed[2] == request.workspace_id
         and not await things.reads(session, request.user_id, request.kind, request.target_id)
@@ -235,6 +238,26 @@ async def close(session: AsyncSession, request_id: uuid.UUID) -> bool:
     await end(session, request, RequestStatus.CLOSED)
     await record(session, request, "close")
     return True
+
+
+async def next_to_look_at(session: AsyncSession, limit: int) -> list[uuid.UUID]:
+    """The open requests looked at the longest ago, marked as looked at now."""
+    longest_ago = (
+        select(AccessRequest.id)
+        .where(AccessRequest.status == RequestStatus.OPEN)
+        .order_by(AccessRequest.updated_at, AccessRequest.id)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    return list(
+        await session.scalars(
+            update(AccessRequest)
+            .where(AccessRequest.id.in_(longest_ago))
+            .values(updated_at=func.now())
+            .returning(AccessRequest.id)
+            .execution_options(synchronize_session=False)
+        )
+    )
 
 
 async def forget_old(session: AsyncSession) -> None:
