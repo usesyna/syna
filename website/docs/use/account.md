@@ -1,7 +1,7 @@
 ---
 title: Your account
 nav: Your account
-description: Your name and photo, your meeting link, two-step verification, passkeys and the browsers signed in to your account.
+description: Your name and photo, your meeting link, two-step verification, passkeys, the browsers signed in to your account and how to delete it.
 ---
 
 Your account is the same in every workspace of the instance. Open **Settings** from the account menu at the bottom of the sidebar. The pages under **You** are only yours: **Profile and appearance**, **Notifications**, **Security**, and **Agents and apps**. This page covers the first and the third; the others are in [Notifications](notifications.md), [Captures](captures.md) and [the agent server](../develop/agent-server.md).
@@ -55,3 +55,22 @@ You can still write messages and make [captures](captures.md). They are marked a
 If the network falls while you are typing in a page, the app keeps what had not been saved: when you are back it goes into the page, or the page shows it to you to copy.
 
 What is kept is encrypted and is deleted when you sign out. After 7 days without reaching the server it no longer opens. Your administrator can turn this off: see [Reading offline in the app](../operate/security.md#reading-offline-in-the-app).
+
+## Delete your account
+
+Anyone can delete their own account, at once and without asking an admin: open **Settings, Security** and choose **Delete** on the last line, **Delete my account**. It works the same in the app.
+
+Before you confirm, Syna says what goes and what stays:
+
+- **What goes**: your name, email, photo and password, your access to every workspace, your devices, tokens and passkeys, your drafts and scheduled messages. Your personal workspace goes with everything in it, and so does any other workspace where you are alone.
+- **What stays**: what you wrote in the workspaces you shared with others. It is signed "Deleted account" wherever your name was. Your private pages in those workspaces are closed at once and go to the trash after 30 days, as when anyone leaves.
+
+You confirm with your password, and a code when two-step verification is on. If you sign in only through your company, Syna asks you to sign in again when your last sign-in is more than ten minutes old, then brings you back to the same place.
+
+It cannot be undone. The same email can be invited again later, as a new account that has nothing of the old one.
+
+Syna refuses, and says what to do first, when:
+
+- you are the only owner of a workspace that has other people: make someone else an owner in **People and access**, or delete the workspace;
+- you are the only instance admin and there are other accounts: make someone else an instance admin;
+- one of your workspaces is under a legal hold: ask who manages it.
