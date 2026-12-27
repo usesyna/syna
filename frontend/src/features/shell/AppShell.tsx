@@ -30,6 +30,8 @@ interface AppShellProps {
   topBar: ReactNode
   /** Usually a <BottomBar />, under the page on phones. */
   bottomBar?: ReactNode
+  /** A line under the page, for what is true of all of them. */
+  notice?: ReactNode
   /** The scrollable page content. */
   children: ReactNode
   /** Whether the sidebar column is collapsed; with the setter, it can be collapsed on wide screens. */
@@ -61,6 +63,7 @@ export function AppShell({
   rail,
   topBar,
   bottomBar,
+  notice,
   children,
   sidebarCollapsed = false,
   onSidebarCollapsedChange,
@@ -332,6 +335,7 @@ export function AppShell({
           >
             <EmbeddedRowProvider>{alone ? null : children}</EmbeddedRowProvider>
           </main>
+          {notice}
         </div>
 
         {userId && !framed ? (

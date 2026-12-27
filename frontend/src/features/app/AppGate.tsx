@@ -7,6 +7,7 @@ import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { AuthLayout } from '@/features/auth/AuthLayout'
 import { framed } from '@/lib/frame'
+import { useExpired } from '@/lib/offline'
 import { appServer, nativePush, openInBrowser, servers, signInExpired } from '@/lib/server'
 import type { AppServer } from '@/lib/server'
 import { useToast } from '@/lib/toast'
@@ -38,11 +39,12 @@ function useFailedFiles() {
   }, [t, toast])
 }
 
-type Reason = Refusal | 'signedOut' | 'expired' | 'unreachable'
+type Reason = Refusal | 'signedOut' | 'expired' | 'unreachable' | 'tooOld'
 
 function Admit({ server, children }: { server: AppServer; children: ReactNode }) {
   const instance = useInstance()
   const me = useMe()
+  const tooOld = useExpired()
   useFailedFiles()
   const reason = ((): Reason | null => {
     if (instance.data) {
@@ -51,7 +53,13 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
     }
     if (isApiError(me.error, 403) && me.error.code === 'app.disabled') return 'off'
     if (me.data === null) return signInExpired() ? 'expired' : 'signedOut'
-    if (me.data === undefined && isApiError(me.error, 0)) return 'unreachable'
+    // No answer, or that of a proxy while the server starts.
+    if (
+      me.data === undefined &&
+      isApiError(me.error) &&
+      [0, 502, 503, 504].includes(me.error.status)
+    )
+      return tooOld ? 'tooOld' : 'unreachable'
     return null
   })()
   const out = me.data === null

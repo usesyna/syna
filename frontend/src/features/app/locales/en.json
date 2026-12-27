@@ -58,9 +58,11 @@
     "offBody": "Whoever runs {{server}} does not allow the app for now. If it is turned on again, you go in without signing in again.",
     "unreachableTitle": "{{server}} does not answer",
     "unreachableBody": "Check your connection. If it works, the server may be off.",
+    "tooOldTitle": "{{server}} does not answer",
     "retry": "Try again",
     "browser": "Open in the browser",
-    "others": "Your Syna"
+    "others": "Your Syna",
+    "tooOldBody": "This device has not reached {{server}} for 7 days, so what it had saved to read offline was deleted. Connect to go on."
   },
   "errors": {
     "file": "The file did not open. Try again.",
@@ -95,5 +97,30 @@
     "on": "Turn on notifications",
     "later": "Not now",
     "failed": "Notifications are still off"
+  },
+  "away": {
+    "server": "The server does not answer.",
+    "recent": "What you see was saved moments ago.",
+    "saved": "What you see was saved {{when}}.",
+    "readOnly": "Pages, databases and whiteboards can only be read for now.",
+    "notSaved": "This page is not saved on this device",
+    "offline": "You are offline."
+  },
+  "unsent": {
+    "waiting": "Not sent yet. It leaves by itself when the server answers.",
+    "sending": "Being sent now",
+    "refused": "Not sent. {{reason}}",
+    "files": "A message with files only",
+    "retry": "Try again",
+    "copy": "Copy the text",
+    "copied": "Text copied",
+    "notCopied": "The text was not copied",
+    "delete": "Delete",
+    "notDeleted": "It was not deleted. Try again.",
+    "label": "Messages not sent yet"
+  },
+  "typed": {
+    "body": "It may not be in the page. Check, copy what is missing, then delete it from here.",
+    "title": "You were writing this when the connection fell"
   }
 }

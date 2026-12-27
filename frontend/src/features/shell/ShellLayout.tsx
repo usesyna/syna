@@ -18,6 +18,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
+import { OfflineLine } from '@/features/app/OfflineLine'
 import { HalfControls } from '@/features/beside/HalfControls'
 import { onTold, restoreBeside, tell } from '@/features/beside/store'
 import { useBesideFrame } from '@/features/beside/useBesideFrame'
@@ -806,6 +807,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                 notifications={paths.notifications(ws)}
               />
             }
+            notice={<OfflineLine />}
             topBar={
               <TopBar
                 workspace={sidebarWorkspace}

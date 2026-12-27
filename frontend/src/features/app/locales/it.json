@@ -58,9 +58,11 @@
     "offBody": "Chi gestisce {{server}} per ora non permette l'app. Se viene riattivata, entri senza accedere di nuovo.",
     "unreachableTitle": "{{server}} non risponde",
     "unreachableBody": "Controlla la connessione. Se funziona, il server potrebbe essere spento.",
+    "tooOldTitle": "{{server}} non risponde",
     "retry": "Riprova",
     "browser": "Apri nel browser",
-    "others": "I tuoi Syna"
+    "others": "I tuoi Syna",
+    "tooOldBody": "Questo dispositivo non raggiunge {{server}} da 7 giorni, quindi quello che aveva salvato da leggere offline è stato cancellato. Collegati per continuare."
   },
   "errors": {
     "file": "Il file non si è aperto. Riprova.",
@@ -95,5 +97,30 @@
     "on": "Attiva le notifiche",
     "later": "Non ora",
     "failed": "Le notifiche sono ancora spente"
+  },
+  "away": {
+    "server": "Il server non risponde.",
+    "recent": "Quello che vedi è stato salvato poco fa.",
+    "saved": "Quello che vedi è stato salvato {{when}}.",
+    "readOnly": "Per ora pagine, database e lavagne si possono solo leggere.",
+    "notSaved": "Questa pagina non è salvata su questo dispositivo",
+    "offline": "Sei offline."
+  },
+  "unsent": {
+    "waiting": "Non ancora inviato. Parte da solo quando il server risponde.",
+    "sending": "Invio in corso",
+    "refused": "Non inviato. {{reason}}",
+    "files": "Un messaggio di soli file",
+    "retry": "Riprova",
+    "copy": "Copia il testo",
+    "copied": "Testo copiato",
+    "notCopied": "Il testo non è stato copiato",
+    "delete": "Elimina",
+    "notDeleted": "Non è stato eliminato. Riprova.",
+    "label": "Messaggi non ancora inviati"
+  },
+  "typed": {
+    "body": "Potrebbe non essere nella pagina. Controlla, copia quello che manca, poi eliminalo da qui.",
+    "title": "Stavi scrivendo questo quando è caduta la connessione"
   }
 }
