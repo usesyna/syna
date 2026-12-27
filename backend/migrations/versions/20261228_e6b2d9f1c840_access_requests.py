@@ -1,7 +1,7 @@
 """The requests of people who could not open something.
 
 Revision ID: e6b2d9f1c840
-Revises: c4d8f2a7b361
+Revises: e6a3b9d1f472
 """
 
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e6b2d9f1c840"
-down_revision: str | Sequence[str] | None = "c4d8f2a7b361"
+down_revision: str | Sequence[str] | None = "e6a3b9d1f472"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
