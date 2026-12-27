@@ -92,9 +92,10 @@ it('disconnects the apps without another choice', async () => {
   )
 })
 
-it('saves the groups only when they are chosen', async () => {
+it('saves the groups only when they are chosen, and says nothing of other lines', async () => {
   const user = userEvent.setup()
-  const { sent } = showPage(AllowedPage, answers)
+  const chosen = { ...settings, allowed_groups: { export: ['g2'] } }
+  const { sent } = showPage(AllowedPage, { ...answers, 'GET workspaces/w1/settings': chosen })
   await user.click(await line(/^Create agents/))
   await user.click(await screen.findByRole('radio', { name: /^Only these groups/ }))
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()

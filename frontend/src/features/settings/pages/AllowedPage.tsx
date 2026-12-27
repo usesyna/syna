@@ -120,8 +120,9 @@ function ToChange({ id, action, choices }: AllowedProps) {
   async function choose(who: Who, ids = chosen) {
     if (!data) return
     const body: Change = { [action]: who }
-    if (who === 'groups') body.allowed_groups = { ...data.allowed_groups, [action]: ids }
-    const back: Change = { [action]: now, allowed_groups: data.allowed_groups }
+    if (who === 'groups') body.allowed_groups = { [action]: ids }
+    // The groups of the other lines are not of this change.
+    const back: Change = { [action]: now, allowed_groups: { [action]: chosen } }
     setChecking(true)
     setProblem(undefined)
     try {
