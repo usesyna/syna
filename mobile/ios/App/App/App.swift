@@ -12,6 +12,7 @@ struct CapacitorApp: App {
             CapacitorView(server: servers.active)
                 .id(servers.active?.id)
                 .ignoresSafeArea()
+                .task { await servers.removeOldStorage() }
                 .onOpenURL { url in
                     SceneDelegateProxy.shared.handle(openURL: url)
                 }

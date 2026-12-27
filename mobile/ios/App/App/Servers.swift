@@ -19,10 +19,11 @@ final class Servers: ObservableObject {
     /// None: the web side shows the list, where a server is chosen or added.
     @Published private(set) var active: Server?
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private var sessions: [UUID: DeviceSession] = [:]
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         let saved = defaults.data(forKey: "servers")
         // The keychain outlives the app: installed again, it starts from nothing.
         if saved == nil { Keychain.deleteAll() }
@@ -43,6 +44,13 @@ final class Servers: ObservableObject {
     func activate(_ id: UUID?) {
         active = all.first { $0.id == id }
         save()
+    }
+
+    /// The storage of servers that were removed while it could not be, as when the app was closed.
+    func removeOldStorage() async {
+        for id in await WKWebsiteDataStore.allDataStoreIdentifiers where !all.contains(where: { $0.id == id }) {
+            try? await WKWebsiteDataStore.remove(forIdentifier: id)
+        }
     }
 
     /// The server just signed in to, in the place it had if the person was already there.
