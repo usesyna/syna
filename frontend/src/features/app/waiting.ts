@@ -120,7 +120,8 @@ async function send(maxBytes: number): Promise<number> {
       const { url, title, text, note } = item
       await createCapture({ url, title, text, note, client: 'share', attempt_id: item.id }, files)
       sent += 1
-      await letGo(item.id)
+      // It arrived: a phone that cannot delete it now does not stop the others.
+      await letGo(item.id).catch(() => unwanted.add(item.id))
     } catch (error) {
       if (mayPass(error)) break
       refuse(item, errorMessage(error))

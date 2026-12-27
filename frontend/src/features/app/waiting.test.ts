@@ -126,3 +126,19 @@ it('stops after a month, and at more than the server takes at once', async () =>
     heavy: expect.stringContaining('100 MB') as string,
   })
 })
+
+it('goes on when the phone cannot delete what was sent', async () => {
+  phone.waiting.mockResolvedValue({ items: [item('nine'), item('ten')] })
+  phone.forget.mockRejectedValueOnce(new Error('disk'))
+  expect(await sendWaiting(1)).toBe(2)
+})
+
+it('keeps in the list what the phone could not delete', async () => {
+  phone.waiting.mockResolvedValue({ items: [item('eleven')] })
+  createCapture.mockRejectedValue(new ApiError(0))
+  const { result } = renderHook(() => useWaiting())
+  await act(async () => expect(await sendWaiting(1)).toBe(0))
+  phone.forget.mockRejectedValueOnce(new Error('disk'))
+  await act(async () => expect(forgetWaiting('eleven')).rejects.toThrow('disk'))
+  expect(result.current.items?.map(({ id }) => id)).toEqual(['eleven'])
+})
