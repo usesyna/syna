@@ -34,7 +34,7 @@ export function AuthLayout({
 
   return (
     <div className="canvas-ambient flex min-h-dvh flex-col">
-      <header className="flex items-center gap-2 px-5 pt-5 sm:px-8">
+      <header className="flex items-center gap-2 px-5 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-8">
         <MarkTile />
         <span className="font-display text-lg font-semibold tracking-heading">{t('app.name')}</span>
       </header>
@@ -50,7 +50,7 @@ export function AuthLayout({
           {footer ? <div className="mt-4 px-1 text-sm text-fg-muted">{footer}</div> : null}
         </div>
       </main>
-      <footer className="flex justify-center gap-2 px-5 pb-5">
+      <footer className="flex justify-center gap-2 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <ThemeToggle />
         <LanguageSwitch />
       </footer>
