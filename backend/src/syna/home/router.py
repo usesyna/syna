@@ -7,8 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, Select, func, select, true
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy import ColumnElement, Select, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -36,6 +35,7 @@ router = APIRouter(tags=["home"])
 CHANGES_SINCE = timedelta(days=3)
 #: Unread replies and direct messages shown, the newest of each place first.
 REPLIES = 10
+MENTION_KINDS = ("mention", "comment_mention")
 REPLY_KINDS = ("direct_message", "thread_reply", "comment_reply")
 
 
@@ -235,42 +235,33 @@ async def home_feed(
         (MemoryItem.review_status.is_not_distinct_from(ReviewStatus.PENDING)).label("pending"),
         raised_at.label("raised_at"),
     ).order_by(raised_at.desc(), MemoryItem.id)
+    unread = Notification.kind.in_((*MENTION_KINDS, *REPLY_KINDS))
+    among = await notifications.unread_sources(session, principal, workspace_id, unread)
     mentions: list[Notification] = []
     replies: list[Notification] = []
-    for visible in notifications.visible(principal, workspace_id, targets=True):
-        mentions.extend(
-            await session.scalars(
-                select(Notification).where(
-                    visible,
-                    Notification.kind.in_(("mention", "comment_mention")),
-                    Notification.read_at.is_(None),
-                )
-            )
+    for visible in notifications.visible(principal, workspace_id, among=among, targets=True):
+        # Every mention, and the newest unread reply of each conversation or page, so one
+        # busy place cannot use up the limit.
+        is_reply = Notification.kind.in_(REPLY_KINDS)
+        place = func.row_number().over(
+            partition_by=(is_reply, Notification.source_type, Notification.source_id),
+            order_by=(Notification.created_at.desc(), Notification.id),
         )
-        # The newest unread reply of each conversation or page, so one busy place
-        # cannot use up the limit.
         newest = (
-            select(Notification)
-            .where(
-                visible,
-                Notification.kind.in_(REPLY_KINDS),
-                Notification.read_at.is_(None),
-            )
-            .ext(distinct_on(Notification.source_type, Notification.source_id))
-            .order_by(
-                Notification.source_type,
-                Notification.source_id,
-                Notification.created_at.desc(),
-                Notification.id,
-            )
+            select(Notification, is_reply.label("is_reply"), place.label("place"))
+            .where(visible, unread, Notification.read_at.is_(None))
             .subquery()
         )
         latest = aliased(Notification, newest)
-        replies.extend(
+        found = list(
             await session.scalars(
-                select(latest).order_by(latest.created_at.desc(), latest.id).limit(REPLIES)
+                select(latest)
+                .where(or_(newest.c.is_reply.is_(False), newest.c.place == 1))
+                .order_by(latest.created_at.desc(), latest.id)
             )
         )
+        mentions += [n for n in found if n.kind not in REPLY_KINDS]
+        replies += [n for n in found if n.kind in REPLY_KINDS][:REPLIES]
     replies = sorted(replies, key=lambda n: n.created_at, reverse=True)
     rendered = await notifications.render(session, principal, [*mentions, *replies])
     readable = [

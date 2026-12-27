@@ -6,6 +6,7 @@ place they can no longer read is neither listed nor counted.
 """
 
 import uuid
+from collections.abc import Collection
 from datetime import UTC, date, datetime
 from typing import Literal
 
@@ -34,6 +35,7 @@ __all__ = [
     "publish_read",
     "set_read",
     "unread_ids",
+    "unread_sources",
     "visible",
 ]
 
@@ -116,11 +118,12 @@ def visible(
     workspace_id: uuid.UUID | None = None,
     *,
     only: str | None = None,
+    among: Collection[str] | None = None,
     targets: bool = True,
 ) -> list[ColumnElement[bool]]:
-    """One condition per source (or the source named ``only``): the caller's notifications
-    about a source of that kind they can read now. Each one is queried on its own (the
-    sources build their SQL on the same access scope)."""
+    """One condition per source (or the source named ``only``, or those named in ``among``):
+    the caller's notifications about a source of that kind they can read now. Each one is
+    queried on its own (the sources build their SQL on the same access scope)."""
     mine = [Notification.user_id == principal.user_id]
     if workspace_id is not None:
         mine.append(Notification.workspace_id == workspace_id)
@@ -135,8 +138,25 @@ def visible(
             Notification.source_id.in_(source.readable(principal, workspace_id).scalar_subquery()),
         )
         for source in registry.sources()
-        if only is None or source.name == only
+        if (only is None or source.name == only) and (among is None or source.name in among)
     ]
+
+
+async def unread_sources(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID | None = None,
+    *filters: ColumnElement[bool],
+) -> set[str]:
+    """The kinds of source the caller's unread notifications are about, readable or not: the
+    ones worth asking :func:`visible` about, whose conditions take longer to plan than these
+    few rows to read. Never an answer by itself."""
+    stmt = select(Notification.source_type).where(
+        Notification.user_id == principal.user_id, Notification.read_at.is_(None), *filters
+    )
+    if workspace_id is not None:
+        stmt = stmt.where(Notification.workspace_id == workspace_id)
+    return set(await session.scalars(stmt.distinct()))
 
 
 async def unread_ids(
@@ -338,7 +358,8 @@ async def counts(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None = None
 ) -> NotificationCounts:
     unread: dict[uuid.UUID, int] = {}
-    for condition in visible(principal, workspace_id, targets=True):
+    among = await unread_sources(session, principal, workspace_id)
+    for condition in visible(principal, workspace_id, among=among, targets=True):
         for space_id, count in await session.execute(
             select(Notification.workspace_id, func.count())
             .where(condition, Notification.read_at.is_(None))

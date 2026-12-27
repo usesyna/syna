@@ -15,6 +15,7 @@ from sqlalchemy import (
     Uuid,
     and_,
     cast,
+    false,
     func,
     literal,
     null,
@@ -25,6 +26,7 @@ from sqlalchemy import (
     tuple_,
     union_all,
 )
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import permissions
@@ -140,7 +142,32 @@ def _zone(name: str) -> ZoneInfo:
         raise ApiError(422, "inbox.time_zone", "Unknown time zone") from exc
 
 
-def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInfo, scope):
+# The notifications the inbox lists.
+_FOR_PEOPLE = or_(
+    Notification.kind.in_(
+        (
+            "mention",
+            "comment_mention",
+            "thread_reply",
+            "comment_reply",
+            "message_reminder",
+            "access_requested",
+            "access_review",
+            "access_review_ended",
+        )
+    ),
+    and_(Notification.kind == "comment_thread_opened", Notification.source_type == "page"),
+)
+
+
+async def _entries(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID | None,
+    zone: ZoneInfo,
+    scope,
+):
+    among = await notifications.unread_sources(session, principal, workspace_id, _FOR_PEOPLE)
     notices = select(
         Notification.id,
         Notification.workspace_id,
@@ -151,23 +178,9 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
         cast(null(), Integer).label("schema_version"),
         cast(null(), Text).label("metadata"),
     ).where(
-        or_(*notifications.visible(principal, workspace_id, targets=True)),
+        or_(false(), *notifications.visible(principal, workspace_id, among=among, targets=True)),
         Notification.read_at.is_(None),
-        or_(
-            Notification.kind.in_(
-                (
-                    "mention",
-                    "comment_mention",
-                    "thread_reply",
-                    "comment_reply",
-                    "message_reminder",
-                    "access_requested",
-                    "access_review",
-                    "access_review_ended",
-                )
-            ),
-            and_(Notification.kind == "comment_thread_opened", Notification.source_type == "page"),
-        ),
+        _FOR_PEOPLE,
     )
     pending = _facts(principal, scope).subquery().c
     facts = select(
@@ -357,7 +370,7 @@ async def inbox_counts(
     hidden: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> list[InboxCount]:
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
-    entry = _entries(principal, workspace_id, _zone(time_zone), scope).c
+    entry = (await _entries(session, principal, workspace_id, _zone(time_zone), scope)).c
     shown = entry.id.not_in(hidden) if hidden else true()
     stmt = select(
         entry.workspace_id,
@@ -388,7 +401,7 @@ async def get_inbox(
 ) -> InboxFeed:
     zone = _zone(time_zone)
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
-    entries = _entries(principal, workspace_id, zone, scope)
+    entries = await _entries(session, principal, workspace_id, zone, scope)
     stmt = select(entries)
     if hidden:
         stmt = stmt.where(entries.c.id.not_in(hidden))
