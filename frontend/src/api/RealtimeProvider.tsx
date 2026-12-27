@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import type { ReactNode } from 'react'
+import { doubtKept } from '@/lib/offline'
 import { queryKeys, useMe } from './hooks'
 import type { Me } from './hooks'
 import { clearSessionData } from './session'
@@ -55,6 +56,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     () => client.on('tenancy.changed', () => void queryClient.invalidateQueries()),
     [client, queryClient],
   )
+
+  useEffect(() => {
+    const stops = ['access.changed', 'tenancy.changed'].map((type) => client.on(type, doubtKept))
+    return () => stops.forEach((stop) => stop())
+  }, [client])
 
   useEffect(() => {
     if (!userId) return

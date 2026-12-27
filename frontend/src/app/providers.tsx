@@ -7,7 +7,9 @@ import { clearSessionData } from '@/api/session'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { applyFontPair } from '@/lib/fontPair'
+import { onBack } from '@/lib/offline'
 import { applyPalette } from '@/lib/palette'
+import { inApp } from '@/lib/server'
 import { ThemeProvider } from '@/lib/theme'
 import { Toaster } from '@/lib/toast'
 
@@ -20,7 +22,11 @@ export function createQueryClient(): QueryClient {
           failureCount < 2 && !(isApiError(error) && error.status >= 400 && error.status < 500),
         refetchOnWindowFocus: false,
         refetchIntervalInBackground: false,
+        // In the app what was kept answers when there is no network.
+        ...(inApp ? { networkMode: 'always' as const } : {}),
       },
+      // Said at once, and not sent by surprise later: what may wait has a queue of its own.
+      ...(inApp ? { mutations: { networkMode: 'always' as const } } : {}),
     },
   })
 }
@@ -38,6 +44,22 @@ export function Providers({
     () =>
       onUnauthorized(() => {
         if (queryClient.getQueryData(queryKeys.me)) clearSessionData(queryClient)
+      }),
+    [queryClient],
+  )
+
+  // The server is back, in the app: what was read from the device meanwhile leaves the screen
+  // until the server gives it again, and the rest is read once more.
+  useEffect(
+    () =>
+      onBack((since) => {
+        const shell = ['me', 'instance']
+        void queryClient.resetQueries({
+          predicate: ({ queryKey, state }) =>
+            state.dataUpdatedAt >= since &&
+            !(queryKey.length === 1 && shell.includes(`${queryKey[0]}`)),
+        })
+        void queryClient.invalidateQueries()
       }),
     [queryClient],
   )
