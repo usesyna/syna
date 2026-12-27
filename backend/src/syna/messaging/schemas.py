@@ -512,6 +512,11 @@ class MessageOut(BaseModel):
 
 class MessageCreate(BaseModel):
     body: MessageBody = ""
+    attempt_id: uuid.UUID | None = Field(
+        default=None,
+        description="An identifier the client makes for this message. Sent again with the same "
+        "one, as when the answer was lost, nothing is posted: the answer is the first message.",
+    )
     thread_root_id: uuid.UUID | None = Field(
         default=None, description="Reply in the thread of this message."
     )

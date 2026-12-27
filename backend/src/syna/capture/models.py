@@ -78,7 +78,7 @@ class Capture(UpdatedAtMixin, Base):
 
 
 class CaptureFile(Base):
-    """A file attached to a mail that reached a capture address.
+    """A file of a capture: attached to a mail, or added by its person.
 
     It lives in the blob store under ``storage_key`` and belongs to its capture alone:
     filing the capture copies it into the project, discarding it purges the blob.
@@ -98,13 +98,19 @@ class CaptureFile(Base):
 class CaptureReceipt(Base):
     """A message a person's capture address took, by its Message-ID or, without one, the
     digest of its source: delivered again (a provider's retry, a mailbox read again) it is
-    not kept twice, even once its capture was filed or deleted. Kept a few weeks."""
+    not kept twice, even once its capture was filed or deleted. Kept a few weeks.
+
+    One made by a client that chose an ``attempt_id`` has a receipt too, which leads to its
+    capture while it is in the inbox."""
 
     __tablename__ = "capture_receipts"
     __table_args__ = (UniqueConstraint("owner_id", "message_key"),)
 
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     message_key: Mapped[str] = mapped_column(String(255))
+    capture_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("captures.id", ondelete="SET NULL"), index=True
+    )
 
 
 class CaptureAddress(Base):

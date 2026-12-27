@@ -1293,6 +1293,7 @@ async def create_message(
     forwarded: Forwarded | None = None,
     poll: dict[str, Any] | None = None,
     buttons: dict[str, Any] | None = None,
+    attempt_id: uuid.UUID | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
@@ -1326,6 +1327,7 @@ async def create_message(
         seq=conversation.last_seq,
         author_id=author_id,
         author_kind=author_kind,
+        attempt_id=attempt_id,
         integration=integration,
         system_event={"event": "call.started", **call} if call else None,
         forwarded_from_id=forwarded.message_id if forwarded else None,
@@ -1369,6 +1371,25 @@ async def create_message(
     return message
 
 
+async def earlier_attempt(
+    session: AsyncSession, principal: Principal, attempt_id: uuid.UUID | None
+) -> Message | None:
+    """The message the caller already posted with this ``attempt_id``, if they can still read
+    it. Two requests with the same one wait for each other until the transaction ends."""
+    if attempt_id is None:
+        return None
+    key = f"message.attempt:{principal.user_id}:{attempt_id}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    message_id = await session.scalar(
+        select(Message.id).where(
+            Message.author_id == principal.user_id, Message.attempt_id == attempt_id
+        )
+    )
+    if message_id is None:
+        return None
+    return (await require_message(session, principal, message_id))[0]
+
+
 async def admit_post(
     session: AsyncSession, access: ConversationAccess, thread_root_id: uuid.UUID | None
 ) -> None:
@@ -1404,6 +1425,7 @@ async def post_message(
     forwarded: Forwarded | None = None,
     poll: dict[str, Any] | None = None,
     buttons: dict[str, Any] | None = None,
+    attempt_id: uuid.UUID | None = None,
     integration: dict[str, Any] | None = None,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
@@ -1429,6 +1451,7 @@ async def post_message(
             author_kind=AuthorKind.BOT,
             buttons=buttons,
             integration=integration,
+            attempt_id=attempt_id,
         )
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.
@@ -1446,6 +1469,7 @@ async def post_message(
         forwarded=forwarded,
         poll=poll,
         integration={"posted_in_messages": True} if posted_in_messages else None,
+        attempt_id=attempt_id,
     )
     if joining and access.member is not None:
         await conversations.publish_member_added(session, access.conversation, access.member)

@@ -270,6 +270,14 @@ class Message(Base):
             "pinned_at",
             postgresql_where=text("pinned_at IS NOT NULL"),
         ),
+        # A message sent again, because its answer was lost, is there once.
+        Index(
+            "uq_messages_author_attempt",
+            "author_id",
+            "attempt_id",
+            unique=True,
+            postgresql_where=text("attempt_id IS NOT NULL"),
+        ),
         Index("ix_messages_search", "search", postgresql_using="gin"),
         # Those that mention people who have not joined yet (``syna.workspaces.invited_mentions``).
         Index(
@@ -294,6 +302,8 @@ class Message(Base):
     author_kind: Mapped[AuthorKind] = mapped_column(
         string_enum(AuthorKind, "author_kind"), server_default=AuthorKind.PERSON.value
     )
+    # Chosen by the client that sent it (``messages.earlier_attempt``).
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     # Integrations: {"name", "icon", "source"} shown as the author (``syna.messaging.hooks``).
     integration: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # System messages: {"event", "actor_id", "user_id", "from", "to"} (``syna.messaging.system``).

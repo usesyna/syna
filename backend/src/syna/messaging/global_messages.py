@@ -1236,6 +1236,9 @@ async def post(
     anchor: ConversationAccess,
     payload: GlobalMessageCreate,
 ) -> Message:
+    earlier = await messages.earlier_attempt(session, principal, payload.attempt_id)
+    if earlier is not None:
+        return earlier
     target = await lock_write_target(
         session,
         principal,
@@ -1254,6 +1257,7 @@ async def post(
         attachment_ids=payload.attachment_ids,
         wakes_assistant=may_wake_assistant(principal),
         posted_in_messages=payload.thread_root_id is None,
+        attempt_id=payload.attempt_id,
     )
 
 
