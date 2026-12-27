@@ -117,7 +117,10 @@ final class ServerFiles: NSObject, WKURLSchemeHandler {
         headers["transfer-encoding"] = nil
         headers["set-cookie"] = nil
         // A file somebody uploaded never runs with the rights of the app, whatever shows it.
-        headers["content-security-policy"] = headers["content-security-policy"] ?? "sandbox"
+        // Nor does a page somebody wrote ask for anything here: its images say no origin, so a
+        // second policy leaves out the address of the app, whatever the one of the server says.
+        headers["content-security-policy"] = (headers["content-security-policy"] ?? "sandbox")
+            + ", default-src http: https: ws: wss: data: blob: 'unsafe-inline' 'unsafe-eval'"
         headers["x-content-type-options"] = "nosniff"
         return headers
     }
