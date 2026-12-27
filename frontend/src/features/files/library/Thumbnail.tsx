@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { FileKindIcon } from '@/features/files/FileKindIcon'
 import { kindOfName } from '@/features/files/limits'
 import { cn } from '@/lib/cn'
+import { isAway, mayShow, onForget, roundNow } from '@/lib/offline'
 import { fileContentUrl } from './api'
 import type { ProjectFile } from './api'
 
@@ -157,10 +158,18 @@ function letGo(url: string) {
   if (evicted.delete(url)) URL.revokeObjectURL(url)
 }
 
+// In the app, what is not on screen goes with the rest of what was read.
+onForget(() => (!isAway() || !mayShow(roundNow())) && evict(0))
+
 function remember(key: string, url: string) {
   pdfCache.set(key, url)
+  evict(MAX_CACHED)
+}
+
+/** Forgets the oldest pages past so many. */
+function evict(most: number) {
   for (const [oldest, old] of pdfCache) {
-    if (pdfCache.size <= MAX_CACHED) break
+    if (pdfCache.size <= most) break
     pdfCache.delete(oldest)
     // A page still on screen keeps its address until the last preview showing it goes.
     if (shownBy.has(old)) evicted.add(old)
