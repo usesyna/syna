@@ -242,7 +242,8 @@ export async function keepWaiting(
   for (const file of files)
     handed.push({ file: await handOver(file), name: file.name, type: file.type })
   await phone().keep({ ...item, more: JSON.stringify(written), files: handed })
-  await look()
+  // It is kept, whether or not the list can be read now.
+  await look().catch(() => {})
 }
 
 /**

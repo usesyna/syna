@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client'
 import type { WaitingItem } from '@/lib/server'
 import {
   forgetWaiting,
+  keepWaiting,
   onWritten,
   retryWaiting,
   sendMessage,
@@ -240,4 +241,12 @@ it('never sends what was being written in a page', async () => {
   expect(await sendWaiting(1)).toBe(1)
   expect(createCapture.mock.calls[0]?.[0]).toMatchObject({ attempt_id: 'own', client: 'web' })
   expect(postMessage).not.toHaveBeenCalled()
+})
+
+it('is kept once the phone has it, also when the list cannot be read', async () => {
+  phone.keep.mockResolvedValue(undefined)
+  phone.waiting.mockRejectedValue(new Error('busy'))
+  await expect(
+    keepWaiting({ id: 'k1', note: 'Note' }, { kind: 'capture' }),
+  ).resolves.toBeUndefined()
 })
