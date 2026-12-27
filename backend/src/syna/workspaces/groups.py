@@ -21,7 +21,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import func, select
@@ -225,28 +225,61 @@ async def _seen(
     ]
 
 
-async def _revision(session: AsyncSession, group: Group) -> str:
-    people = await session.execute(
-        select(GroupMember.user_id, GroupMember.is_responsible, GroupMember.ends_at)
-        .where(GroupMember.group_id == group.id)
+@dataclass(frozen=True, slots=True)
+class _Contents:
+    """Who is in some groups and what these open, as read once: what is shown and its
+    revision come from the same rows, whatever is saved meanwhile."""
+
+    people: dict[uuid.UUID, list[Any]]
+    opens: dict[uuid.UUID, list[Any]]
+
+    def revision(self, group: Group) -> str:
+        return _digest(
+            [
+                group.name,
+                group.title,
+                group.role,
+                group.clearance_rank,
+                group.people_duty_adds,
+                [(row.user_id, row.is_responsible, row.ends_at) for row in self.people[group.id]],
+                sorted((str(row.project_id), row.role) for row in self.opens[group.id]),
+            ]
+        )
+
+
+async def _contents(
+    session: AsyncSession, workspace_id: uuid.UUID, group_ids: Collection[uuid.UUID]
+) -> _Contents:
+    found = _Contents(defaultdict(list), defaultdict(list))
+    for row in await session.execute(
+        select(
+            GroupMember.group_id,
+            GroupMember.user_id,
+            GroupMember.is_responsible,
+            GroupMember.ends_at,
+            access.not_ended(GroupMember.ends_at).label("counts"),
+            User.name,
+            GroupMember.user_id.in_(
+                permissions.workspace_members_with_access(workspace_id).with_only_columns(
+                    WorkspaceMember.user_id
+                )
+            ).label("has_access"),
+        )
+        .join(User, User.id == GroupMember.user_id)
+        .where(GroupMember.group_id.in_(group_ids))
         .order_by(GroupMember.position, GroupMember.id)
-    )
-    opens = await session.execute(
-        select(GroupProject.project_id, GroupProject.role)
-        .where(GroupProject.group_id == group.id)
-        .order_by(GroupProject.project_id)
-    )
-    return _digest(
-        [
-            group.name,
-            group.title,
-            group.role,
-            group.clearance_rank,
-            group.people_duty_adds,
-            [tuple(row) for row in people],
-            [tuple(row) for row in opens],
-        ]
-    )
+    ):
+        found.people[row.group_id].append(row)
+    for row in await session.execute(
+        select(
+            GroupProject.group_id, GroupProject.project_id, GroupProject.role, Project.trashed_at
+        )
+        .join(Project, Project.id == GroupProject.project_id)
+        .where(GroupProject.group_id.in_(group_ids))
+        .order_by(Project.name, Project.id)
+    ):
+        found.opens[row.group_id].append(row)
+    return found
 
 
 def _digest(value: object) -> str:
@@ -258,39 +291,30 @@ async def _out(session: AsyncSession, workspace_id: uuid.UUID, seen: list[_Seen]
     if not ids:
         return []
     zone = ends.zone_of(await session.get_one(Workspace, workspace_id))
-    people: dict[uuid.UUID, list[GroupPersonOut]] = defaultdict(list)
-    for member, name, has_access in await session.execute(
-        select(
-            GroupMember,
-            User.name,
-            GroupMember.user_id.in_(
-                permissions.workspace_members_with_access(workspace_id).with_only_columns(
-                    WorkspaceMember.user_id
-                )
-            ),
-        )
-        .join(User, User.id == GroupMember.user_id)
-        .where(GroupMember.group_id.in_(ids), access.not_ended(GroupMember.ends_at))
-        .order_by(GroupMember.position, GroupMember.id)
-    ):
-        people[member.group_id].append(
+    contents = await _contents(session, workspace_id, ids)
+    people = {
+        group_id: [
             GroupPersonOut(
-                user_id=member.user_id,
-                name=name,
-                is_responsible=member.is_responsible,
-                ends_on=ends.last_day(member.ends_at, zone),
-                has_access=has_access,
+                user_id=row.user_id,
+                name=row.name,
+                is_responsible=row.is_responsible,
+                ends_on=ends.last_day(row.ends_at, zone),
+                has_access=row.has_access,
             )
-        )
-    projects: dict[uuid.UUID, list[GroupOpens]] = defaultdict(list)
-    for group_id, project_id, role in await session.execute(
-        select(GroupProject.group_id, GroupProject.project_id, GroupProject.role)
-        .join(Project, Project.id == GroupProject.project_id)
-        # A project in the trash is given again to the group when it comes back.
-        .where(GroupProject.group_id.in_(ids), Project.trashed_at.is_(None))
-        .order_by(Project.name, Project.id)
-    ):
-        projects[group_id].append(GroupOpens(project_id=project_id, role=role))
+            for row in contents.people[group_id]
+            if row.counts
+        ]
+        for group_id in ids
+    }
+    projects = {
+        group_id: [
+            GroupOpens(project_id=row.project_id, role=row.role)
+            for row in contents.opens[group_id]
+            # One in the trash is given again to the group when it comes back.
+            if row.trashed_at is None
+        ]
+        for group_id in ids
+    }
 
     def told(one: _Seen) -> list[GroupOpens]:
         opens = projects[one.group.id]
@@ -309,7 +333,7 @@ async def _out(session: AsyncSession, workspace_id: uuid.UUID, seen: list[_Seen]
             people_duty_adds=one.group.people_duty_adds,
             allows=sorted(await access.allowed_by(session, one.group)),
             adds=one.adds,
-            revision=await _revision(session, one.group),
+            revision=contents.revision(one.group),
             manages=one.manages,
         )
         for one in seen
@@ -514,7 +538,8 @@ async def update(
     change is told."""
     seen, caller = await _get(session, principal, caller, group_id)
     group = seen.group
-    if await _revision(session, group) != payload.revision:
+    contents = await _contents(session, group.workspace_id, [group.id])
+    if contents.revision(group) != payload.revision:
         raise _error("group.changed", "The group has changed meanwhile: look again", 409)
     zone = ends.zone_of(await session.get_one(Workspace, caller.workspace_id))
     [current] = await _out(session, caller.workspace_id, [seen])

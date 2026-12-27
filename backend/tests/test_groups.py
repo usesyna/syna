@@ -5,13 +5,15 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Engine, event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
+from syna.db import SessionLocal, engine
 from syna.workspaces import access, ends
-from syna.workspaces.models import GroupMember, MembershipStatus, Project
+from syna.workspaces.models import GroupMember, MembershipStatus, Project, WorkspaceMember
 
 from .automation_support import install_model
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
@@ -304,6 +306,73 @@ async def test_two_changes_of_a_group_at_once_leave_one(world: World) -> None:
         )
     )
     assert sorted(answer.status_code for answer in answers) == [200, 409]
+
+
+async def test_a_group_is_changed_only_from_what_was_shown(world: World) -> None:
+    """Somebody saves while the groups are read."""
+    group = await new_group(world, "Sales", world.editor)
+    saved = []
+
+    def save(connection, cursor, statement: str, *_) -> None:
+        if saved or "FROM group_members" not in statement or "is_responsible" not in statement:
+            return
+        saved.append(statement)
+        url_ = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+        with psycopg.connect(url_, autocommit=True) as other:
+            other.execute(
+                "UPDATE group_members SET is_responsible = true WHERE group_id = %s", [group["id"]]
+            )
+
+    event.listen(Engine, "after_cursor_execute", save)
+    try:
+        [shown] = await groups_of(world, world.owner)
+    finally:
+        event.remove(Engine, "after_cursor_execute", save)
+    assert saved
+    assert not shown["people"][0]["is_responsible"]
+    response = await world.owner.client.put(url(world, group), json=state(shown, name="Sold"))
+    assert (response.status_code, response.json()["code"]) == (409, "group.changed")
+
+
+async def test_a_change_takes_everybody_in_the_group_at_once(
+    world: World, db: AsyncSession
+) -> None:
+    """Also who is there with an end that has come: two groups that swap such people never
+    wait for one another."""
+    memberships = await db.execute(
+        select(WorkspaceMember.user_id, WorkspaceMember.id)
+        .where(WorkspaceMember.workspace_id == uuid.UUID(world.acme))
+        .order_by(WorkspaceMember.id)
+    )
+    of = dict(memberships.tuples().all())
+    was, comes = sorted((world.editor, world.viewer), key=lambda one: of[one.id])
+    group = await new_group(world, "Sales", was)
+    await db.execute(
+        update(GroupMember)
+        .where(GroupMember.user_id == was.id)
+        .values(ends_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+    [group] = await groups_of(world, world.owner)
+
+    def held(actor: Actor, **how):
+        return (
+            select(WorkspaceMember.id)
+            .where(WorkspaceMember.id == of[actor.id])
+            .with_for_update(key_share=True, **how)
+        )
+
+    await db.execute(held(was))
+    body = state(group, people=[person(comes)])
+    task = asyncio.create_task(world.owner.client.put(url(world, group), json=body))
+    await wait_until_blocked(task)
+    assert not task.done()
+    # Nobody after them is held meanwhile.
+    async with SessionLocal() as other:
+        await other.execute(held(comes, nowait=True))
+    await db.commit()
+    response = await task
+    assert response.status_code == 200, response.text
 
 
 async def test_a_group_is_written_in_the_audit_log(world: World, db: AsyncSession) -> None:
