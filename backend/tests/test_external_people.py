@@ -13,6 +13,7 @@ from syna.permissions import Principal
 from syna.workspaces import people
 
 from .conftest import Actor, Api, World
+from .database_support import create_database
 from .messaging import create_channel, open_direct
 from .search_support import run_jobs
 from .test_ends import add, update_member
@@ -38,6 +39,22 @@ async def external(world: World, api: Api) -> Actor:
     assert answer.status_code == 200, answer.text
     assert answer.json()["is_external"] is True
     return made
+
+
+async def test_a_database_kept_for_some_names_only_who_they_know(
+    world: World, external: Actor
+) -> None:
+    database = await create_database(world.owner, world.secret, "For some", level_rank=0)
+    where = f"/databases/{database['id']}"
+    assert (await add(world, world.viewer, world.secret)).status_code == 201
+    both = sorted(ids(external, world.viewer))
+    limited = await world.owner.client.patch(where, json={"restricted_to": both})
+    assert limited.is_success, limited.text
+    assert sorted((await external.client.get(where)).json()["restricted_to"]) == both
+    # Suspended, the viewer is nobody the external person meets.
+    await update_member(world, world.viewer, status="suspended")
+    assert (await external.client.get(where)).json()["restricted_to"] == [str(external.id)]
+    assert sorted((await world.owner.client.get(where)).json()["restricted_to"]) == both
 
 
 async def members(actor: Actor, workspace_id: str) -> set[str]:

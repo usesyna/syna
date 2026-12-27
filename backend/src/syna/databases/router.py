@@ -127,6 +127,7 @@ from syna.permissions import (
     require_project_role,
     require_workspace_role,
 )
+from syna.workspaces import people
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import InvitedPerson
 
@@ -242,6 +243,11 @@ async def _database_out(
     layout = await display.layout_default(session, page.project_id)
     computer = Computer(session, Reader(principal))
     shown = [await views.visible_rollup_property(computer, schema, prop) for prop in schema.all]
+    restricted_to = found.database.restricted_to
+    # Only an external person knows of some alone, and they never change who it is kept for.
+    known = restricted_to and await people.seen(session, principal, page.workspace_id)
+    if known is not None and restricted_to:
+        restricted_to = [user_id for user_id in restricted_to if uuid.UUID(user_id) in known]
     return DatabaseOut(
         id=page.id,
         workspace_id=page.workspace_id,
@@ -256,7 +262,7 @@ async def _database_out(
         page_layout_set=found.database.page_layout is not None,
         page_layout_default=layout,
         restricted_by=found.database.restricted_by,
-        restricted_to=found.database.restricted_to,
+        restricted_to=restricted_to,
         source=await synced.describe(session, principal, page.id),
         properties=[
             DatabasePropertyOut.model_validate(prop.dump()) for prop in shown if not prop.deleted_at
