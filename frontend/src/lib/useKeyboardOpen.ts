@@ -1,21 +1,11 @@
 import { useEffect, useState } from 'react'
+import { takesText } from './takesText'
 import { TOUCH, useMediaQuery } from './useMediaQuery'
 
 // More than the bars a browser hides while scrolling, less than any keyboard.
 const KEYBOARD_HEIGHT = 140
 // A phone that turns reports its new size in steps.
 const TURN_MS = 500
-
-const NO_KEYBOARD = /^(button|checkbox|color|file|image|radio|range|reset|submit)$/
-
-/** Whether focus on this element brings the keyboard up. */
-function takesText(element: Element | null): boolean {
-  if (element instanceof HTMLInputElement) return !NO_KEYBOARD.test(element.type)
-  return (
-    element instanceof HTMLTextAreaElement ||
-    (element instanceof HTMLElement && element.isContentEditable)
-  )
-}
 
 /**
  * Whether the on-screen keyboard is open. No browser says so everywhere: it is open while a

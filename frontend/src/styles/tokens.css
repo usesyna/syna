@@ -403,10 +403,23 @@
   --panel-width: 372px;
   --topbar-height: 48px;
   --bottom-bar-height: 52px;
+  /* What a notch, a fold, rounded corners or a home indicator take on each side. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --sheet-bottom: calc(var(--shell-gap) + var(--safe-bottom));
+  --safe-left: env(safe-area-inset-left, 0px);
+  /* What a keyboard laid over the page covers: see lib/useKeyboardInset.ts. */
+  --keyboard: 0px;
+  /* The height that is left, and its middle. */
+  --screen: calc(100dvh - var(--safe-top) - max(var(--safe-bottom), var(--keyboard)));
+  --screen-middle: calc(var(--safe-top) + var(--screen) / 2);
+  /* Where what floats at the sides starts. */
+  --sheet-top: calc(var(--shell-gap) + var(--safe-top));
+  --sheet-right: calc(var(--shell-gap) + var(--safe-right));
+  --sheet-bottom: calc(var(--shell-gap) + max(var(--safe-bottom), var(--keyboard)));
+  --sheet-left: calc(var(--shell-gap) + var(--safe-left));
   /* What floats at the bottom keeps clear of this; the bottom bar raises it. */
-  --bottom-inset: var(--safe-bottom);
+  --bottom-inset: max(var(--safe-bottom), var(--keyboard));
   --measure: 640px;
   --shell-gap: 8px; /* NEW: canvas showing between panes */
 

@@ -203,8 +203,8 @@
 
   body {
     /* The page reaches the edges of the screen; its content keeps clear of a notch at the side. */
-    padding-right: env(safe-area-inset-right);
-    padding-left: env(safe-area-inset-left);
+    padding-right: var(--safe-right);
+    padding-left: var(--safe-left);
     background-color: var(--color-canvas);
     caret-color: var(--color-secondary-text);
     accent-color: var(--color-secondary);
@@ -488,11 +488,11 @@
   }
 }
 
-/* On a phone what floats stays inside the screen; a component that sets its own height keeps it. */
+/* On a smaller screen what floats stays inside it; a component that sets its own height keeps it. */
 @layer components {
   @media (max-width: 760px) {
     .fit-dialog {
-      max-height: calc(100dvh - 2rem);
+      max-height: calc(var(--screen) - 2rem);
     }
     .fit-popper {
       max-height: var(--radix-popper-available-height);
