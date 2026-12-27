@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appCallback, appRequest, refusalOf, serverAddress } from './model'
+import { appCallback, appRequest, refusalOf, serverAddress, signsInForApp } from './model'
 
 describe('serverAddress', () => {
   it('completes what people type', () => {
@@ -35,5 +35,14 @@ describe('appRequest', () => {
   it('answers with the code only when there is one', () => {
     expect(appCallback('s', 'c')).toBe('syna://signed-in?code=c&state=s')
     expect(appCallback('s')).toBe('syna://signed-in?state=s')
+  })
+})
+
+describe('signsInForApp', () => {
+  it('names the app only when a sign-in returns to its question', () => {
+    const query = `challenge=${'c'.repeat(43)}&state=${'s'.repeat(43)}&name=iPhone&platform=ios`
+    expect(signsInForApp(`/app/authorize?${query}`)).toEqual({ for_app: 'c'.repeat(43) })
+    for (const next of [null, '/', `/w/acme?${query}`, '/app/authorize?challenge=x'])
+      expect(signsInForApp(next)).toEqual({})
   })
 })

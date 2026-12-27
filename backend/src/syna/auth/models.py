@@ -114,6 +114,9 @@ class UserSession(Base):
     )
     # When a second step was last confirmed in this session (sign-in or later).
     two_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The PKCE challenge of the app this browser was signed in to for, and nothing else: the
+    # session ends when that app comes in.
+    for_app: Mapped[str | None] = mapped_column(String(43))
 
 
 class AppDevice(Base):
@@ -158,8 +161,6 @@ class AppCode(Base):
     challenge: Mapped[str] = mapped_column(String(43))
     name: Mapped[str] = mapped_column(String(120))
     platform: Mapped[str] = mapped_column(String(16))
-    # The browser was signed in to only for this: its session ends when the code is used.
-    only_for_app: Mapped[bool] = mapped_column(server_default=text("false"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

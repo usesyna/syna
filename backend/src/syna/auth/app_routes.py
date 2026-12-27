@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from syna.auth import app_access
@@ -17,17 +17,23 @@ router = APIRouter(prefix="/app")
 Secret = Annotated[str, StringConstraints(min_length=1, max_length=256)]
 
 
+# Sent by the sign-in page when the Syna app opened it.
+ForApp = Annotated[
+    str | None,
+    Query(
+        pattern=app_access.CHALLENGE,
+        description="The PKCE challenge of the app the person signs in only to let in: the "
+        "session of the browser ends when that app uses its code.",
+    ),
+]
+
+
 class AppCodeCreate(BaseModel):
     challenge: str = Field(
-        pattern=r"^[A-Za-z0-9_-]{43}$", description="PKCE, S256: the challenge the app made."
+        pattern=app_access.CHALLENGE, description="PKCE, S256: the challenge the app made."
     )
     name: Name = Field(description="How the person will tell this device from the others.")
     platform: AppPlatform
-    only_for_app: bool = Field(
-        default=False,
-        description="The person signed in to this browser only to let the app in: its session "
-        "ends when the app uses the code.",
-    )
 
 
 class AppCodeCreated(BaseModel):
@@ -91,7 +97,6 @@ async def create_app_code(
         challenge=payload.challenge,
         name=payload.name,
         platform=payload.platform,
-        only_for_app=payload.only_for_app,
     )
     await session.commit()
     return AppCodeCreated(code=code)

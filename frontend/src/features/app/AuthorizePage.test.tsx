@@ -5,7 +5,6 @@ import { showPage } from '@/features/settings/pages/testPage'
 import i18n from '@/i18n'
 import { ThemeProvider } from '@/lib/theme'
 import { AuthorizePage } from './AuthorizePage'
-import { signsInForApp } from './model'
 
 const request = {
   challenge: 'c'.repeat(43),
@@ -30,12 +29,11 @@ const refusal = (code: string) =>
 beforeEach(() => i18n.changeLanguage('en'))
 afterEach(() => {
   vi.unstubAllGlobals()
-  sessionStorage.clear()
 })
 
 it('asks for the second step when it is not recent, then lets the app in', async () => {
   let confirmed = false
-  const { sent } = showPage(
+  showPage(
     Page,
     {
       'GET instance': instance,
@@ -61,16 +59,4 @@ it('asks for the second step when it is not recent, then lets the app in', async
   await userEvent.keyboard('123456')
   const open = await screen.findByRole('link', { name: i18n.t('app:authorize.open') })
   expect(open).toHaveAttribute('href', `syna://signed-in?code=abc&state=${request.state}`)
-  expect(sent.at(-1)?.body).toMatchObject({ only_for_app: false })
-})
-
-it('says when this browser was signed in to only for the app', async () => {
-  signsInForApp(request)
-  const { sent } = showPage(
-    Page,
-    { 'GET instance': instance, 'POST auth/app/codes': { code: 'abc' } },
-    address,
-  )
-  await userEvent.click(await screen.findByRole('button', { name: i18n.t('app:authorize.allow') }))
-  await waitFor(() => expect(sent[0]?.body).toMatchObject({ only_for_app: true }))
 })

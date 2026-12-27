@@ -15448,11 +15448,6 @@ export interface components {
        */
       name: string
       /**
-       * Only For App
-       * @description The person signed in to this browser only to let the app in: its session ends when the app uses the code.
-       */
-      only_for_app?: boolean
-      /**
        * Platform
        * @enum {string}
        */
@@ -41483,7 +41478,10 @@ export interface operations {
   }
   login: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code. */
+        for_app?: string | null
+      }
       header?: never
       path?: never
       cookie?: never
@@ -41572,7 +41570,10 @@ export interface operations {
   }
   finish_passkey_sign_in: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code. */
+        for_app?: string | null
+      }
       header?: never
       path?: never
       cookie?: never
@@ -41623,7 +41624,10 @@ export interface operations {
   }
   login_two_step: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code. */
+        for_app?: string | null
+      }
       header?: never
       path?: never
       cookie?: never

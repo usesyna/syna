@@ -147,10 +147,12 @@ async def create_session(
     *,
     two_step: bool = False,
     method: SessionMethod = SessionMethod.PASSWORD,
+    for_app: str | None = None,
 ) -> str:
     """Store a new session and return its token, the value of the cookie.
 
-    ``two_step``: the person has just passed a second step.
+    ``two_step``: the person has just passed a second step. ``for_app``: the challenge of the
+    app they sign in only to let in (``syna.auth.app_access``).
     """
     token = new_token()
     now = datetime.now(UTC)
@@ -161,6 +163,7 @@ async def create_session(
             expires_at=now + timedelta(days=get_settings().session_lifetime_days),
             two_step_at=now if two_step else None,
             method=method,
+            for_app=for_app,
         )
     )
     await session.flush()

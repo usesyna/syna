@@ -50,6 +50,7 @@ def upgrade() -> None:
     with op.get_context().autocommit_block():
         pass
     op.execute("SET LOCAL lock_timeout = '2s'")
+    op.add_column("sessions", sa.Column("for_app", sa.String(length=43), nullable=True))
     # The tables are new and empty: their constraints and indexes make nobody wait.
     op.create_table(
         "app_devices",
@@ -79,7 +80,6 @@ def upgrade() -> None:
         sa.Column("challenge", sa.String(length=43), nullable=False),
         sa.Column("name", sa.String(length=120), nullable=False),
         sa.Column("platform", sa.String(length=16), nullable=False),
-        sa.Column("only_for_app", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         _moment("expires_at"),
         _moment("created_at", now=True),
         _of_session("app_codes"),
@@ -109,3 +109,4 @@ def downgrade() -> None:
     op.execute("DELETE FROM instance_settings WHERE key = 'app_enabled'")
     for table in ("socket_tickets", "app_codes", "app_devices"):
         op.drop_table(table)
+    op.drop_column("sessions", "for_app")

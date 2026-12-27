@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/Button'
 import { isCancelled, TwoStepConfirmProvider, useConfirmed } from '@/features/account/confirmation'
 import { AuthLayout, AuthLoading } from '@/features/auth/AuthLayout'
 import { paths } from '@/lib/paths'
-import { appCallback, appRequest, refusalOf, signsInForApp, signedInForApp } from './model'
+import { appCallback, appRequest, refusalOf } from './model'
 import type { AppRequest } from './model'
 
 /**
@@ -37,10 +37,7 @@ function Ask({ onAllowed }: { onAllowed: (callback: string) => void }) {
   if (instance.isError) return <LoadError error={instance.error} onRetry={instance.refetch} />
   if (me.isError) return <LoadError error={me.error} onRetry={me.refetch} />
   if (refusalOf(instance.data.app_contract) === 'off') return <Stopped reason="off" />
-  if (!me.data) {
-    signsInForApp(request)
-    return <Navigate to={paths.login(`${pathname}${search}`)} replace />
-  }
+  if (!me.data) return <Navigate to={paths.login(`${pathname}${search}`)} replace />
   return (
     <TwoStepConfirmProvider>
       <Authorize request={request} email={me.data.user.email} onAllowed={onAllowed} />
@@ -94,7 +91,7 @@ function Authorize({
   const allow = useMutation({
     mutationFn: async () => {
       const { challenge, name, platform } = request
-      const body = { challenge, name, platform, only_for_app: signedInForApp(request) }
+      const body = { challenge, name, platform }
       const { code } = await confirmed(() => unwrap(api.POST('/api/v1/auth/app/codes', { body })))
       return appCallback(request.state, code)
     },
@@ -143,10 +140,7 @@ function Authorize({
           size="sm"
           className="justify-self-center"
           loading={signOut.isPending}
-          onClick={() => {
-            signsInForApp(request)
-            signOut.mutate(paths.login(`${pathname}${search}`))
-          }}
+          onClick={() => signOut.mutate(paths.login(`${pathname}${search}`))}
         >
           {t('authorize.other')}
         </Button>

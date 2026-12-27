@@ -8,7 +8,8 @@ from sqlalchemy import false, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.auth import app_routes, passkey_routes, service, sso, two_step
+from syna.auth import app_access, app_routes, passkey_routes, service, sso, two_step
+from syna.auth.app_routes import ForApp
 from syna.auth.models import SessionMethod, User
 from syna.auth.principal import (
     SESSION_COOKIE,
@@ -119,9 +120,12 @@ async def _log_in(
     *,
     two_step: bool = False,
     method: SessionMethod = SessionMethod.PASSWORD,
+    for_app: str | None = None,
 ) -> Me:
     """Open a browser session, commit, and return the profile of the user."""
-    token = await service.create_session(session, user_id, two_step=two_step, method=method)
+    token = await service.create_session(
+        session, user_id, two_step=two_step, method=method, for_app=for_app
+    )
     await session.commit()
     _set_session_cookie(response, token)
     principal = await principal_from_session_token(session, token)
@@ -273,7 +277,9 @@ async def set_up_instance(payload: SetupRequest, response: Response, session: Se
 
 
 @router.post("/login", responses=responses(401, 403, 429))
-async def login(payload: LoginRequest, response: Response, session: SessionDep) -> Me:
+async def login(
+    payload: LoginRequest, response: Response, session: SessionDep, for_app: ForApp = None
+) -> Me:
     """Sign in with email and password. Repeated failures are throttled (429).
 
     An account with two-step verification gets no session yet: the answer is
@@ -322,11 +328,13 @@ async def login(payload: LoginRequest, response: Response, session: SessionDep) 
             params={"challenge": challenge, "expires_at": expires_at},
         )
     await events.emit(session, "auth.sign_in", actor_user_id=user.id)
-    return await _log_in(session, response, user.id)
+    return await _log_in(session, response, user.id, for_app=for_app)
 
 
 @router.post("/login/two-step", responses=responses(401, 403, 429))
-async def login_two_step(payload: TwoStepLogin, response: Response, session: SessionDep) -> Me:
+async def login_two_step(
+    payload: TwoStepLogin, response: Response, session: SessionDep, for_app: ForApp = None
+) -> Me:
     """Second step of a sign-in: the challenge and a code (or a recovery code) open the session.
 
     A wrong code answers 401 ``auth.invalid_code`` and the same challenge can be
@@ -368,7 +376,7 @@ async def login_two_step(payload: TwoStepLogin, response: Response, session: Ses
     if method == "recovery_code":
         metadata["recovery_codes_left"] = await two_step.recovery_codes_left(session, user.id)
     await events.emit(session, "auth.sign_in", actor_user_id=user.id, metadata=metadata)
-    return await _log_in(session, response, user.id, two_step=True)
+    return await _log_in(session, response, user.id, two_step=True, for_app=for_app)
 
 
 # --- Single sign-on ---------------------------------------------------------
@@ -453,7 +461,9 @@ async def complete_single_sign_on(
         )
         await session.commit()
         return _sso_redirect(sso.login_url(failure.code))
-    token = await service.create_session(session, user.id, method=SessionMethod.OIDC)
+    token = await service.create_session(
+        session, user.id, method=SessionMethod.OIDC, for_app=app_access.asked_by(flow.get("next"))
+    )
     await events.emit(
         session,
         "auth.sign_in",

@@ -3154,11 +3154,6 @@
             "title": "Name",
             "type": "string"
           },
-          "only_for_app": {
-            "description": "The person signed in to this browser only to let the app in: its session ends when the app uses the code.",
-            "title": "Only For App",
-            "type": "boolean"
-          },
           "platform": {
             "enum": [
               "ios",
@@ -62506,6 +62501,27 @@
       "post": {
         "description": "Sign in with email and password. Repeated failures are throttled (429).\n\nAn account with two-step verification gets no session yet: the answer is\n401 ``auth.two_step_required`` with ``params.challenge`` (and its\n``expires_at``), to send with a code to ``POST /auth/login/two-step``.",
         "operationId": "login",
+        "parameters": [
+          {
+            "description": "The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code.",
+            "in": "query",
+            "name": "for_app",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_-]{43}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code.",
+              "title": "For App"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -62610,6 +62626,27 @@
       "post": {
         "description": "Sign in with the answer of a passkey. The session records a second step.\n\nEvery refusal answers 401 ``auth.passkey_refused``: a challenge that is\nmissing, used, expired or of another browser, an unknown passkey, an answer\nthat does not verify or without the person verified by the device, a\nsignature counter that did not move forward, an account that cannot sign\nin. Failures are throttled per account and per address like those of the\npassword (429 ``auth.throttled``). A workspace that requires two-step\nverification still asks for the authenticator app.",
         "operationId": "finish_passkey_sign_in",
+        "parameters": [
+          {
+            "description": "The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code.",
+            "in": "query",
+            "name": "for_app",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_-]{43}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code.",
+              "title": "For App"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -62672,6 +62709,27 @@
       "post": {
         "description": "Second step of a sign-in: the challenge and a code (or a recovery code) open the session.\n\nA wrong code answers 401 ``auth.invalid_code`` and the same challenge can be\ntried again; failures are throttled per account and per address (429). An\nexpired or used challenge answers 401 ``auth.two_step_challenge_invalid``:\nsign in again with the password.",
         "operationId": "login_two_step",
+        "parameters": [
+          {
+            "description": "The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code.",
+            "in": "query",
+            "name": "for_app",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_-]{43}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The PKCE challenge of the app the person signs in only to let in: the session of the browser ends when that app uses its code.",
+              "title": "For App"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

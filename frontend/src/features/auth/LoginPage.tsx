@@ -16,6 +16,7 @@ import { PasswordInput } from '@/components/PasswordInput'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
+import { signsInForApp } from '@/features/app/model'
 import { paths, safeNext } from '@/lib/paths'
 import { isEmail } from '@/lib/validation'
 import { getPasskey, passkeyFailure, passkeysSupported } from '@/lib/webauthn'
@@ -45,6 +46,7 @@ export function LoginPage() {
   // The page asked for, which a failed single sign-on no longer carries in the address.
   const requested = safeNext(params.get('next')) ?? (ssoError ? safeNext(recallSsoNext()) : null)
   const next = requested ?? paths.root
+  const forApp = { params: { query: signsInForApp(requested) } }
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const instance = useInstance()
@@ -70,7 +72,9 @@ export function LoginPage() {
 
   const login = useMutation({
     mutationFn: () =>
-      unwrap(api.POST('/api/v1/auth/login', { body: { email: email.trim(), password } })),
+      unwrap(
+        api.POST('/api/v1/auth/login', { ...forApp, body: { email: email.trim(), password } }),
+      ),
     onSuccess: finish,
     onError: (error) => {
       const pending = challengeOf(error, email.trim())
@@ -88,7 +92,10 @@ export function LoginPage() {
   const verify = useMutation({
     mutationFn: (code: string) =>
       unwrap(
-        api.POST('/api/v1/auth/login/two-step', { body: { challenge: challenge!.token, code } }),
+        api.POST('/api/v1/auth/login/two-step', {
+          ...forApp,
+          body: { challenge: challenge!.token, code },
+        }),
       ),
     onSuccess: finish,
     onError: (error) => {
@@ -105,7 +112,7 @@ export function LoginPage() {
     mutationFn: async () => {
       const { options } = await unwrap(api.POST('/api/v1/auth/login/passkey/begin'))
       const answer = await getPasskey(options)
-      return unwrap(api.POST('/api/v1/auth/login/passkey/finish', { body: answer }))
+      return unwrap(api.POST('/api/v1/auth/login/passkey/finish', { ...forApp, body: answer }))
     },
     onMutate: () => login.reset(),
     onSuccess: finish,

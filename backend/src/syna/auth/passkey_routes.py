@@ -26,6 +26,7 @@ from webauthn.helpers import base64url_to_bytes
 
 from syna import events, limits
 from syna.auth import passkeys, two_step
+from syna.auth.app_routes import ForApp
 from syna.auth.models import Passkey, PasskeyPurpose, SessionMethod, User
 from syna.auth.principal import Principal, SessionPrincipalDep
 from syna.auth.providers import provision_user
@@ -477,7 +478,11 @@ def _assertion(payload: PasskeyAssertion) -> passkeys.Assertion | None:
 
 @router.post("/login/passkey/finish", responses=responses(401, 429))
 async def finish_passkey_sign_in(
-    payload: PasskeyAssertion, request: Request, response: Response, session: SessionDep
+    payload: PasskeyAssertion,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    for_app: ForApp = None,
 ) -> Me:
     """Sign in with the answer of a passkey. The session records a second step.
 
@@ -562,5 +567,5 @@ async def finish_passkey_sign_in(
     )
     _clear_challenge_cookie(response)
     return await shared._log_in(
-        session, response, user.id, two_step=True, method=SessionMethod.PASSKEY
+        session, response, user.id, two_step=True, method=SessionMethod.PASSKEY, for_app=for_app
     )

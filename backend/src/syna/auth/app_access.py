@@ -26,9 +26,11 @@ Functions add and flush; the caller commits.
 import base64
 import hashlib
 import hmac
+import re
 import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import status
 from sqlalchemy import delete, func, select
@@ -54,6 +56,10 @@ TICKET_LIFETIME = timedelta(seconds=30)
 # From the sign-in in the browser, however much the app is used.
 DEVICE_LIFETIME = timedelta(days=90)
 
+# PKCE, S256.
+CHALLENGE = r"^[A-Za-z0-9_-]{43}$"
+_AUTHORIZE_PATH = "/app/authorize"
+
 
 @dataclass(frozen=True)
 class Tokens:
@@ -76,10 +82,8 @@ async def create_code(
     challenge: str,
     name: str,
     platform: str,
-    only_for_app: bool = False,
 ) -> str:
-    """A code for the app the person lets in from the session of their browser, which ends
-    with the use of the code when they signed in there ``only_for_app``."""
+    """A code for the app the person lets in from the session of their browser."""
     await ensure_enabled(session)
     device = select(AppDevice.id).where(AppDevice.session_id == principal.session_id)
     if principal.session_id is None or await session.scalar(device) is not None:
@@ -107,12 +111,19 @@ async def create_code(
             challenge=challenge,
             name=name,
             platform=platform,
-            only_for_app=only_for_app,
             expires_at=datetime.now(UTC) + CODE_LIFETIME,
         )
     )
     await session.flush()
     return code
+
+
+def asked_by(next_path: str | None) -> str | None:
+    """The challenge of the app whose question a sign-in returns to, if it returns to one."""
+    parts = urlsplit(next_path or "")
+    challenge = parse_qs(parts.query).get("challenge", [""])[0]
+    asked = parts.path == _AUTHORIZE_PATH and re.fullmatch(CHALLENGE, challenge)
+    return challenge if asked else None
 
 
 def _challenge_of(verifier: str) -> str:
@@ -143,11 +154,9 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
             delete(AppCode)
             .where(AppCode.code_hash == code_hash)
             .returning(
-                AppCode.session_id,
                 AppCode.challenge,
                 AppCode.name,
                 AppCode.platform,
-                AppCode.only_for_app,
                 (AppCode.expires_at > func.clock_timestamp()).label("valid"),
             )
         )
@@ -186,8 +195,9 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
         actor_user_id=user_id,
         metadata={"app": row.name, "platform": row.platform},
     )
-    if row.only_for_app:
-        await _end(session, user_id, row.session_id, "session.end", {"reason": "app_let_in"})
+    # Signed in to only for this app, and not before or for something else.
+    if browser.for_app == row.challenge:
+        await _end(session, user_id, session_id, "session.end", {"reason": "app_let_in"})
     return tokens
 
 
