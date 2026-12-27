@@ -18,6 +18,7 @@ from syna import events, permissions
 from syna.agents.models import AgentRun
 from syna.auth import passkeys
 from syna.auth.models import (
+    AppDevice,
     PersonalAccessToken,
     SessionMethod,
     TwoStepChallenge,
@@ -71,11 +72,11 @@ async def check_password(session: AsyncSession, email: str, password: str) -> Us
 
 
 async def set_password(
-    session: AsyncSession, user: User, password: str, *, keep_token: str | None = None
+    session: AsyncSession, user: User, password: str, *, keep_id: uuid.UUID | None = None
 ) -> int:
     """Replace the password and end the browser sessions of the user.
 
-    The session of ``keep_token`` (the cookie of the caller) stays open; sign-ins
+    The session ``keep_id`` (the one of the caller) stays open; sign-ins
     waiting for their second step must start again, and so must the passkeys being
     added with the old password. Returns how many sessions ended.
     """
@@ -85,7 +86,7 @@ async def set_password(
     await session.flush()
     await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user.id))
     await passkeys.forget_registrations(session, user.id)
-    ended = await end_sessions(session, user.id, keep_token=keep_token)
+    ended = await end_sessions(session, user.id, keep_id=keep_id)
     await session.flush()
     return ended
 
@@ -166,14 +167,18 @@ async def create_session(
     return token
 
 
-async def list_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[UserSession]:
-    """The sessions of a user that have not expired, newest first."""
-    rows = await session.scalars(
-        select(UserSession)
+async def list_sessions(
+    session: AsyncSession, user_id: uuid.UUID
+) -> list[tuple[UserSession, AppDevice | None]]:
+    """The sessions of a user that have not expired, newest first, with the device of those
+    of the app."""
+    rows = await session.execute(
+        select(UserSession, AppDevice)
+        .outerjoin(AppDevice, AppDevice.session_id == UserSession.id)
         .where(UserSession.user_id == user_id, UserSession.expires_at > func.now())
         .order_by(UserSession.created_at.desc(), UserSession.id)
     )
-    return list(rows)
+    return [(row[0], row[1]) for row in rows]
 
 
 async def end_sessions(
@@ -181,27 +186,18 @@ async def end_sessions(
     user_id: uuid.UUID,
     *,
     session_id: uuid.UUID | None = None,
-    keep_token: str | None = None,
+    keep_id: uuid.UUID | None = None,
 ) -> int:
-    """End the sessions of a user: one of them, or all but the one of ``keep_token``.
+    """End the sessions of a user: one of them, or all but ``keep_id``.
 
     Returns how many ended.
     """
     stmt = delete(UserSession).where(UserSession.user_id == user_id)
     if session_id is not None:
         stmt = stmt.where(UserSession.id == session_id)
-    if keep_token is not None:
-        stmt = stmt.where(UserSession.token_hash != hash_token(keep_token))
+    if keep_id is not None:
+        stmt = stmt.where(UserSession.id != keep_id)
     return (await session.execute(stmt)).rowcount
-
-
-async def delete_session(session: AsyncSession, token: str) -> uuid.UUID | None:
-    """End the session of this token. Returns its user, or None if there was no session."""
-    return await session.scalar(
-        delete(UserSession)
-        .where(UserSession.token_hash == hash_token(token))
-        .returning(UserSession.user_id)
-    )
 
 
 # --- Personal access tokens -------------------------------------------------

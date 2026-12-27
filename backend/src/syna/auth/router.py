@@ -8,7 +8,7 @@ from sqlalchemy import false, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.auth import passkey_routes, service, sso, two_step
+from syna.auth import app_routes, passkey_routes, service, sso, two_step
 from syna.auth.models import SessionMethod, User
 from syna.auth.principal import (
     SESSION_COOKIE,
@@ -30,6 +30,7 @@ from syna.auth.schemas import (
     PasswordChange,
     ProfileUpdate,
     RecoveryCodes,
+    SessionApp,
     SessionOut,
     SetupRequest,
     TokenCreate,
@@ -51,7 +52,6 @@ from syna.errors import ApiError, raise_on_unique, responses
 from syna.instance import setup as instance_setup
 from syna.oauth.models import OAuthGrant
 from syna.realtime.hub import current_cursor
-from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, ProjectVisibility, Role, Workspace
@@ -466,12 +466,10 @@ async def complete_single_sign_on(
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(request: Request, response: Response, session: SessionDep) -> None:
-    token = request.cookies.get(SESSION_COOKIE)
-    if token:
-        user_id = await service.delete_session(session, token)
-        if user_id is not None:
-            await events.emit(session, "auth.sign_out", actor_user_id=user_id)
+async def logout(response: Response, principal: OptionalPrincipalDep, session: SessionDep) -> None:
+    if principal is not None and principal.session_id is not None:
+        await service.end_sessions(session, principal.user_id, session_id=principal.session_id)
+        await events.emit(session, "auth.sign_out", actor_user_id=principal.user_id)
         await session.commit()
     response.delete_cookie(SESSION_COOKIE)
 
@@ -534,7 +532,7 @@ async def update_profile(
 
 @router.post("/me/password", status_code=status.HTTP_204_NO_CONTENT, responses=responses(429))
 async def change_password(
-    payload: PasswordChange, request: Request, principal: SessionPrincipalDep, session: SessionDep
+    payload: PasswordChange, principal: SessionPrincipalDep, session: SessionDep
 ) -> None:
     """Replace the password of the caller and end their other sessions.
 
@@ -557,7 +555,7 @@ async def change_password(
         )
         action = "user.change_password"
     ended = await service.set_password(
-        session, user, payload.new_password, keep_token=request.cookies.get(SESSION_COOKIE)
+        session, user, payload.new_password, keep_id=principal.session_id
     )
     await events.emit(
         session,
@@ -570,21 +568,18 @@ async def change_password(
 
 
 @router.get("/sessions")
-async def list_sessions(
-    request: Request, principal: SessionPrincipalDep, session: SessionDep
-) -> list[SessionOut]:
-    """The browser sessions of the caller that have not expired, newest first."""
-    token = request.cookies.get(SESSION_COOKIE)
-    current = hash_token(token) if token else None
+async def list_sessions(principal: SessionPrincipalDep, session: SessionDep) -> list[SessionOut]:
+    """The browsers and the devices with the app the caller is signed in on, newest first."""
     return [
         SessionOut(
             id=row.id,
             created_at=row.created_at,
             expires_at=row.expires_at,
             method=row.method,
-            current=row.token_hash == current,
+            current=row.id == principal.session_id,
+            app=SessionApp.model_validate(device) if device else None,
         )
-        for row in await service.list_sessions(session, principal.user_id)
+        for row, device in await service.list_sessions(session, principal.user_id)
     ]
 
 
@@ -602,13 +597,9 @@ async def end_session(
 
 
 @router.delete("/sessions", status_code=status.HTTP_204_NO_CONTENT)
-async def end_other_sessions(
-    request: Request, principal: SessionPrincipalDep, session: SessionDep
-) -> None:
+async def end_other_sessions(principal: SessionPrincipalDep, session: SessionDep) -> None:
     """End every session of the caller except the one making this request."""
-    ended = await service.end_sessions(
-        session, principal.user_id, keep_token=request.cookies.get(SESSION_COOKIE)
-    )
+    ended = await service.end_sessions(session, principal.user_id, keep_id=principal.session_id)
     await events.emit(
         session,
         "session.end_others",
@@ -920,3 +911,8 @@ async def revoke_token(
 # --- Passkeys ---------------------------------------------------------------
 
 router.include_router(passkey_routes.router)
+
+
+# --- The Syna app -----------------------------------------------------------
+
+router.include_router(app_routes.router)

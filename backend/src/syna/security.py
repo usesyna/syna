@@ -10,6 +10,9 @@ PAT_PREFIX = "syna_pat_"
 # Tokens issued to MCP clients through OAuth (``syna.oauth``).
 OAUTH_ACCESS_PREFIX = "syna_oat_"
 OAUTH_REFRESH_PREFIX = "syna_ort_"
+# Tokens of the Syna app on a device (``syna.auth.app_access``).
+APP_ACCESS_PREFIX = "syna_app_"
+APP_REFRESH_PREFIX = "syna_apr_"
 
 _hasher = PasswordHasher()
 # Verified when the account does not exist, so a failed login costs the same either way.

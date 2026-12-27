@@ -1,0 +1,276 @@
+"""The Syna app on a phone, a tablet or a computer.
+
+The app holds the interface and asks the server only for data, from an address of its own:
+browsers would not send it the session cookie. It signs in like this:
+
+1. The app opens ``/app/authorize`` in the browser of the system, with a PKCE challenge. The
+   person signs in there as always and lets the app in: ``POST /auth/app/codes`` gives the
+   browser a code, which it hands to the app.
+2. The app exchanges the code and its verifier (``POST /auth/app/token``) for an access token
+   of :data:`ACCESS_LIFETIME` and a refresh token.
+3. ``POST /auth/app/refresh`` changes both. The refresh token before is good again for
+   :data:`REUSE_TOLERANCE`, for an answer lost on the way; after that, whoever sends a token
+   used before ends the device, which may have been copied.
+
+A device is a row on top of a session of its own (``AppDevice``), which keeps how and when
+the person signed in in the browser. What ends or limits a session therefore ends or limits
+the device: a new password, a deactivated account, "sign out everywhere", a workspace that
+requires two steps. Only hashes are stored.
+
+Functions add and flush; the caller commits.
+"""
+
+import base64
+import hashlib
+import hmac
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from fastapi import status
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events
+from syna.auth import two_step
+from syna.auth.models import AppCode, AppDevice, SocketTicket, UserSession
+from syna.auth.principal import Principal, principal_of_session
+from syna.config import get_settings
+from syna.errors import ApiError
+from syna.instance.settings import get_settings as get_instance_settings
+from syna.security import APP_ACCESS_PREFIX, APP_REFRESH_PREFIX, hash_token, new_token
+
+# What this server and the app must agree on. It grows only when a change would break the
+# apps already installed; an app speaks this number and the one before.
+APP_CONTRACT = 1
+
+CODE_LIFETIME = timedelta(seconds=60)
+ACCESS_LIFETIME = timedelta(minutes=15)
+REUSE_TOLERANCE = timedelta(seconds=60)
+TICKET_LIFETIME = timedelta(seconds=30)
+
+
+@dataclass(frozen=True)
+class Tokens:
+    access_token: str
+    refresh_token: str
+    expires_in: int
+
+
+async def ensure_enabled(session: AsyncSession) -> None:
+    if not (await get_instance_settings(session)).app_enabled:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN, "app.disabled", "This server does not accept the Syna app"
+        )
+
+
+async def create_code(
+    session: AsyncSession, principal: Principal, *, challenge: str, name: str, platform: str
+) -> str:
+    """A code for the app the person lets in from the session of their browser."""
+    await ensure_enabled(session)
+    device = select(AppDevice.id).where(AppDevice.session_id == principal.session_id)
+    if principal.session_id is None or await session.scalar(device) is not None:
+        # A device never lets in another one: its short token would become a lasting one.
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN, "app.browser_required", "Let the app in from a browser"
+        )
+    await session.execute(delete(AppCode).where(AppCode.expires_at < func.now()))
+    code = new_token()
+    session.add(
+        AppCode(
+            session_id=principal.session_id,
+            code_hash=hash_token(code),
+            challenge=challenge,
+            name=name,
+            platform=platform,
+            expires_at=datetime.now(UTC) + CODE_LIFETIME,
+        )
+    )
+    await session.flush()
+    return code
+
+
+def _challenge_of(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Tokens | None:
+    """Sign the app in. None when the code is unknown, used, expired or of another app; it is
+    gone then, whatever the cause: the caller commits before it answers."""
+    code_hash = hash_token(code)
+    user_id = await session.scalar(
+        select(UserSession.user_id)
+        .join(AppCode, AppCode.session_id == UserSession.id)
+        .where(AppCode.code_hash == code_hash)
+    )
+    if user_id is None:
+        return None
+    # As every sign-in: a new password or a deactivation is seen here, or waits and then
+    # ends the session opened below.
+    await two_step.lock_user(session, user_id)
+    row = (
+        await session.execute(
+            delete(AppCode)
+            .where(AppCode.code_hash == code_hash)
+            .returning(
+                AppCode.session_id,
+                AppCode.challenge,
+                AppCode.name,
+                AppCode.platform,
+                (AppCode.expires_at > func.clock_timestamp()).label("valid"),
+            )
+        )
+    ).one_or_none()
+    if (
+        row is None
+        or not row.valid
+        or not hmac.compare_digest(_challenge_of(verifier), row.challenge)
+        or await principal_of_session(session, row.session_id) is None
+    ):
+        return None
+    browser = await session.get_one(UserSession, row.session_id)
+    opened = UserSession(
+        user_id=user_id,
+        # Nobody holds this token: the session answers only to those of the device.
+        token_hash=hash_token(new_token()),
+        expires_at=_session_end(),
+        # Letting the app in is not signing in again: what asks for a recent sign-in or a
+        # recent second step counts from those of the browser.
+        method=browser.method,
+        two_step_at=browser.two_step_at,
+        created_at=browser.created_at,
+    )
+    session.add(opened)
+    await session.flush()
+    device = AppDevice(session_id=opened.id, name=row.name, platform=row.platform)
+    family = new_token()
+    device.family_hash = hash_token(family)
+    tokens = _renew(device, family)
+    session.add(device)
+    await session.flush()
+    await events.emit(
+        session,
+        "auth.sign_in",
+        actor_user_id=user_id,
+        metadata={"app": row.name, "platform": row.platform},
+    )
+    return tokens
+
+
+def _session_end() -> datetime:
+    return datetime.now(UTC) + timedelta(days=get_settings().session_lifetime_days)
+
+
+def _renew(device: AppDevice, family: str) -> Tokens:
+    now = datetime.now(UTC)
+    access, secret = new_token(APP_ACCESS_PREFIX), new_token()
+    device.access_hash = hash_token(access)
+    device.access_expires_at = now + ACCESS_LIFETIME
+    device.refresh_hash = hash_token(secret)
+    device.last_seen_at = now
+    return Tokens(
+        access_token=access,
+        refresh_token=f"{APP_REFRESH_PREFIX}{family}.{secret}",
+        expires_in=int(ACCESS_LIFETIME.total_seconds()),
+    )
+
+
+async def _locked_device(
+    session: AsyncSession, refresh_token: str
+) -> tuple[Principal, AppDevice] | None:
+    """The device of a refresh token, good or used, with its session locked first, as whatever
+    ends one does."""
+    family = refresh_token.removeprefix(APP_REFRESH_PREFIX).partition(".")[0]
+    row = select(AppDevice).where(AppDevice.family_hash == hash_token(family))
+    found = await session.scalar(row)
+    if found is None:
+        return None
+    principal = await principal_of_session(session, found.session_id, lock="no_key_update")
+    if principal is None:
+        return None
+    device = await session.scalar(row.with_for_update().execution_options(populate_existing=True))
+    return None if device is None else (principal, device)
+
+
+async def refresh(session: AsyncSession, refresh_token: str) -> Tokens | None:
+    """New tokens for the device. None when it is not signed in any more, or when the token was
+    used before: the device is then signed out, and the caller commits before it answers."""
+    await ensure_enabled(session)
+    found = await _locked_device(session, refresh_token)
+    if found is None:
+        return None
+    principal, device = found
+    family, _, secret = refresh_token.removeprefix(APP_REFRESH_PREFIX).partition(".")
+    given, now = hash_token(secret), datetime.now(UTC)
+    if given == device.refresh_hash:
+        device.used_hash, device.used_at = given, now
+    elif (
+        given != device.used_hash
+        or device.used_at is None
+        or now - device.used_at > REUSE_TOLERANCE
+    ):
+        await _end(session, principal, "session.end", {"reason": "refresh_token_reused"})
+        return None
+    tokens = _renew(device, family)
+    opened = await session.get_one(UserSession, device.session_id)
+    opened.expires_at = _session_end()
+    await session.flush()
+    return tokens
+
+
+async def sign_out(session: AsyncSession, refresh_token: str) -> None:
+    """End the device of this token: its own way out, also once its access token expired."""
+    found = await _locked_device(session, refresh_token)
+    if found is not None:
+        await _end(session, found[0], "auth.sign_out", {})
+
+
+async def _end(
+    session: AsyncSession, principal: Principal, action: str, metadata: dict[str, str]
+) -> None:
+    await session.execute(delete(UserSession).where(UserSession.id == principal.session_id))
+    await events.emit(
+        session,
+        action,
+        actor_user_id=principal.user_id,
+        target_type="session",
+        target_id=principal.session_id,
+        metadata=metadata,
+    )
+
+
+# --- Tickets for WebSockets -------------------------------------------------
+
+
+async def create_ticket(session: AsyncSession, session_id: uuid.UUID, path: str) -> str:
+    """What opens the socket at ``path`` once: a socket carries no ``Authorization``."""
+    await session.execute(delete(SocketTicket).where(SocketTicket.expires_at < func.now()))
+    ticket = new_token()
+    session.add(
+        SocketTicket(
+            session_id=session_id,
+            ticket_hash=hash_token(ticket),
+            path=path,
+            expires_at=datetime.now(UTC) + TICKET_LIFETIME,
+        )
+    )
+    await session.flush()
+    return ticket
+
+
+async def use_ticket(session: AsyncSession, ticket: str, path: str) -> uuid.UUID | None:
+    """The session of a ticket for this socket; the ticket is gone either way."""
+    row = (
+        await session.execute(
+            delete(SocketTicket)
+            .where(SocketTicket.ticket_hash == hash_token(ticket))
+            .returning(
+                SocketTicket.session_id,
+                SocketTicket.path,
+                (SocketTicket.expires_at > func.clock_timestamp()).label("valid"),
+            )
+        )
+    ).one_or_none()
+    return row.session_id if row and row.valid and row.path == path else None

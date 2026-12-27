@@ -1,5 +1,5 @@
-"""Accounts, browser sessions, two-step verification, passkeys, identity providers and access
-tokens."""
+"""Accounts, browser sessions, devices with the app, two-step verification, passkeys, identity
+providers and access tokens."""
 
 import enum
 import uuid
@@ -114,6 +114,65 @@ class UserSession(Base):
     )
     # When a second step was last confirmed in this session (sign-in or later).
     two_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AppDevice(Base):
+    """The Syna app on a phone, a tablet or a computer (``syna.auth.app_access``): what it
+    signs in with, on top of a session of its own. Whatever ends the session ends the device.
+    """
+
+    __tablename__ = "app_devices"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE"), unique=True
+    )
+    # Given by the person when they let the app in.
+    name: Mapped[str] = mapped_column(String(120))
+    platform: Mapped[str] = mapped_column(String(16))
+    access_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # A refresh token has two halves: the first is the same for the life of the device, the
+    # second changes at every use. The right first half with a second one that is no longer
+    # good is a token used before.
+    family_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    refresh_hash: Mapped[str] = mapped_column(String(64))
+    # The second half used last and when: good again for a moment, for an answer that got lost.
+    used_hash: Mapped[str | None] = mapped_column(String(64))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+
+
+class AppCode(Base):
+    """What the browser hands to the app once the person lets it in: single use, a minute."""
+
+    __tablename__ = "app_codes"
+
+    # The browser session that let the app in: the code ends with it.
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE"), index=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # PKCE, S256: only the app that asked knows the verifier.
+    challenge: Mapped[str] = mapped_column(String(43))
+    name: Mapped[str] = mapped_column(String(120))
+    platform: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SocketTicket(Base):
+    """Opens one WebSocket, once, for an app that has no cookie to send with it."""
+
+    __tablename__ = "socket_tickets"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE"), index=True
+    )
+    ticket_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # The path of the socket under /api/v1.
+    path: Mapped[str] = mapped_column(String(200))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class TwoStepChallenge(Base):

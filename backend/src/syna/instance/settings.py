@@ -69,6 +69,9 @@ class InstanceSettings(BaseModel):
     linking_hosts: list[Host] = Field(default=[], max_length=200)
     # Whether other Syna servers may ask people for access to this one.
     accept_links: bool = False
+    # Whether people may use the Syna app with this server (``syna.auth.app_access``). While
+    # off the devices already signed in are refused; they work again once it is back on.
+    app_enabled: bool = True
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:

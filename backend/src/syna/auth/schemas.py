@@ -18,6 +18,8 @@ from syna.workspaces.schemas import Email, Name, TimeZone, WorkspaceOut
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]
 Language = Literal["en", "it"]
+# What the Syna app runs on.
+AppPlatform = Literal["ios", "ipados", "macos", "android"]
 # The size of the interface text, in percent of the default.
 TextSize = Literal[90, 100, 110, 125]
 
@@ -98,6 +100,16 @@ class PasswordChange(BaseModel):
     new_password: Password
 
 
+class SessionApp(BaseModel):
+    """The device of a session of the Syna app."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    platform: AppPlatform
+    last_seen_at: datetime = Field(description="To within the quarter of an hour.")
+
+
 class SessionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -106,6 +118,9 @@ class SessionOut(BaseModel):
     expires_at: datetime
     method: SessionMethod = Field(description="How the person signed in.")
     current: bool = Field(description="The session making this request.")
+    app: SessionApp | None = Field(
+        default=None, description="Only for the Syna app: the device it is on."
+    )
 
 
 class TwoStepRequiredWorkspace(BaseModel):

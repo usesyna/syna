@@ -1,7 +1,9 @@
 """Authentication: who is calling.
 
 A request is authenticated either by the session cookie or by a personal
-access token sent as ``Authorization: Bearer``. The MCP server also accepts the
+access token sent as ``Authorization: Bearer``. The Syna app, which has no cookie,
+sends the access token of its device there (``syna.auth.app_access``) and is then
+exactly the session behind it. The MCP server also accepts the
 access tokens of OAuth grants (:func:`principal_from_mcp_token`), and the routes
 open to linked servers those of the grants made for them. All resolve to a
 :class:`Principal`, which is all that ``syna.permissions`` needs to decide what
@@ -48,22 +50,31 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.agents.models import Agent, AgentRun
-from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind, UserSession
+from syna.auth.models import (
+    AppDevice,
+    PersonalAccessToken,
+    SessionMethod,
+    User,
+    UserKind,
+    UserSession,
+)
 from syna.auth.token_locks import token_call_lock
 from syna.auth.token_usage import record_token_use
 from syna.claude_code.models import ClaudeCodeBinding
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
+from syna.instance.models import InstanceSetting
 from syna.instance.settings import get_settings as get_instance_settings
 from syna.oauth import link_resource
 from syna.oauth.models import OAuthGrant
 from syna.ratelimit import RateLimiter
-from syna.security import OAUTH_ACCESS_PREFIX, PAT_PREFIX, hash_token
+from syna.security import APP_ACCESS_PREFIX, OAUTH_ACCESS_PREFIX, PAT_PREFIX, hash_token
 from syna.workspaces.models import Role, WorkspaceMember
 
 SESSION_COOKIE = "syna_session"
@@ -184,6 +195,16 @@ async def is_guest_only(session: AsyncSession, user_id: uuid.UUID) -> bool:
     return roles == {Role.GUEST}
 
 
+def app_admitted():
+    """Whether a session is one of a browser, or of the app while the instance accepts it."""
+    return or_(
+        ~select(AppDevice.id).where(AppDevice.session_id == UserSession.id).exists(),
+        ~select(InstanceSetting.id)
+        .where(InstanceSetting.key == "app_enabled", InstanceSetting.value == literal(False, JSONB))
+        .exists(),
+    )
+
+
 def _session_principal_row() -> Select:
     """The sessions of active people, with what their principal needs (expiry aside)."""
     return (
@@ -200,6 +221,7 @@ def _session_principal_row() -> Select:
             User.is_active,
             # A bot never has a session, whatever was done to its account.
             User.kind == UserKind.PERSON,
+            app_admitted(),
         )
     )
 
@@ -231,6 +253,17 @@ async def principal_from_session_token(session: AsyncSession, token: str) -> Pri
     return Principal(
         user_id=row.user_id, session_id=row.id, two_step_verified=row.two_step_verified
     )
+
+
+async def principal_from_app_token(session: AsyncSession, token: str) -> Principal | None:
+    """The principal of the Syna app on a device: that of its session, as in a browser."""
+    session_id = await session.scalar(
+        select(AppDevice.session_id).where(
+            AppDevice.access_hash == hash_token(token),
+            AppDevice.access_expires_at > func.clock_timestamp(),
+        )
+    )
+    return await principal_of_session(session, session_id) if session_id else None
 
 
 async def principal_of_session(
@@ -516,6 +549,8 @@ async def optional_principal(
     if bearer is not None:
         if bearer.credentials.startswith(OAUTH_ACCESS_PREFIX):
             principal = await principal_from_link_token(session, bearer.credentials)
+        elif bearer.credentials.startswith(APP_ACCESS_PREFIX):
+            principal = await principal_from_app_token(session, bearer.credentials)
         else:
             principal = await principal_from_access_token(session, bearer.credentials)
         if principal is None:
