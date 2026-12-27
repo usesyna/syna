@@ -10,6 +10,10 @@ final class PhoneTests: XCTestCase {
         folder: FileManager.default.temporaryDirectory.appending(path: "waiting-\(UUID().uuidString)"),
         defaults: UserDefaults(suiteName: "tests")!)
 
+    override func setUp() async throws {
+        store.set(places: [place])
+    }
+
     override func tearDown() async throws {
         Links.shared.forget()
         for server in Servers.shared.all { await Servers.shared.remove(server.id) }
@@ -60,6 +64,39 @@ final class PhoneTests: XCTestCase {
         let left = try FileManager.default.contentsOfDirectory(
             at: store.folder.appending(path: place.id.uuidString), includingPropertiesForKeys: nil)
         XCTAssertEqual(left, [])
+    }
+
+    func testFilesTooLargeTogetherAreRefusedBeforeAnyIsKept() throws {
+        let small = Waiting.Place(id: UUID(), host: "b.example.com", person: "b", maxBytes: 60 << 20)
+        store.set(places: [small])
+        let files = try (0..<2).map { try file("\($0).mov", Data(count: 51 << 20)) }
+        XCTAssertThrowsError(try store.add(.init(id: UUID(), at: .now), files: files, for: small)) {
+            XCTAssertTrue($0 is Waiting.TooMuch)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.folder.appending(path: small.id.uuidString).path), [])
+    }
+
+    func testNothingIsKeptForAServerTakenOutMeanwhile() async throws {
+        // Also when it goes while a large file is being written.
+        let large = try file("film.mov", Data(count: 5 << 20)), store = store, place = place
+        for wait in [0, 2, 5, 10] {
+            store.set(places: [place])
+            let saving = Task.detached { try store.add(.init(id: UUID(), at: .now), files: [large], for: place) }
+            try await Task.sleep(for: .milliseconds(wait))
+            store.keepOnly([])
+            _ = await saving.result
+            XCTAssertFalse(FileManager.default.fileExists(atPath: store.folder.appending(path: place.id.uuidString).path))
+        }
+        XCTAssertThrowsError(try store.add(.init(id: UUID(), at: .now), files: [], for: place)) {
+            XCTAssertTrue($0 is Waiting.Gone)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.folder.path), [])
+    }
+
+    func testWhatAStoppedShareLeftIsEmptied() throws {
+        let folder = try file("van.jpg", Data(count: 9)).deletingLastPathComponent()
+        Waiting.empty(folder)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
     func testWhatWaitsGoesWithItsServer() async throws {
@@ -148,6 +185,43 @@ final class PhoneTests: XCTestCase {
         XCTAssertFalse(lock.locked)
         try await lock.set(nil)
         XCTAssertFalse(Lock().locked)
+    }
+
+    func testLeavingWhileAskedIsNoted() async throws {
+        let lock = Lock(), scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        XCTAssertNotNil(scene)
+        var now = ContinuousClock.now
+        lock.now = { now }
+        lock.ask = { _ in }
+        try await lock.set(60)
+
+        // They go away for a minute in the middle of the question, and come back.
+        func away() {
+            lock.resign(scene)
+            XCTAssertTrue(lock.covered)
+            lock.leave()
+            now += .seconds(60)
+            lock.enter(scene)
+            XCTAssertTrue(lock.locked)
+        }
+        lock.ask = { _ in away() }
+        try await lock.set(0)
+        XCTAssertFalse(lock.locked, "It was them")
+        XCTAssertFalse(lock.covered)
+
+        lock.ask = { _ in
+            away()
+            throw Lock.Cancelled()
+        }
+        do {
+            try await lock.set(nil)
+            XCTFail("Turned off without an answer")
+        } catch {}
+        XCTAssertTrue(lock.locked)
+        XCTAssertTrue(lock.covered)
+        lock.ask = { _ in }
+        await lock.unlock()
+        XCTAssertFalse(lock.covered)
     }
 
     // MARK: - Links

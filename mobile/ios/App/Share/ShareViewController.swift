@@ -6,6 +6,8 @@ import UIKit
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Closed only by its buttons: they clean up, and wait for what is being saved.
+        isModalInPresentation = true
         let share = Share(items: extensionContext?.inputItems as? [NSExtensionItem] ?? []) { [weak self] saved in
             if saved {
                 self?.extensionContext?.completeRequest(returningItems: nil)

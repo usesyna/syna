@@ -21,7 +21,7 @@ struct ShareView: View {
             .navigationTitle("title")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("cancel") { share.cancel() } }
+                ToolbarItem(placement: .cancellationAction) { Button("cancel") { share.cancel() }.disabled(!share.canCancel) }
                 if !share.places.isEmpty, share.state != .nothing {
                     ToolbarItem(placement: .confirmationAction) { save }
                 }
@@ -44,6 +44,9 @@ struct ShareView: View {
         Form {
             if let problem = share.problem {
                 Section { Text(problem).foregroundStyle(.red) }
+            }
+            if let missing = share.missing {
+                Section { Label(missing, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
             }
             Section {
                 preview

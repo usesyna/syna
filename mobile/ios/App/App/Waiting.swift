@@ -40,11 +40,17 @@ struct Waiting {
 
     struct Unreadable: Error {}
     struct TooLarge: Error { let name: String }
+    struct TooMuch: Error {}
+    /// The server was taken out of the app in the meantime.
+    struct Gone: Error {}
 
     static let piece = 1 << 20
     /// What a piece takes on disk beyond its bytes: the nonce and the seal.
     private static let extra = 28
     static let usualMax = 25 << 20
+    /// The files of one capture: `CAPTURE_FILES` and `CAPTURE_TOTAL_MB` of the server.
+    static let most = 10
+    static func totalMax(_ place: Place) -> Int { max(100 << 20, place.maxBytes ?? usualMax) }
 
     let folder: URL
     let defaults: UserDefaults
@@ -55,7 +61,8 @@ struct Waiting {
         defaults.data(forKey: "places").flatMap { try? JSONDecoder().decode([Place].self, from: $0) } ?? []
     }
 
-    /// The one in use comes first: it is the one proposed.
+    /// The one in use comes first: it is the one proposed. Each has its folder from here on:
+    /// where there is none, nothing is kept.
     func set(places: [Place]) {
         let known = self.places
         let all = places.map { place in
@@ -64,12 +71,18 @@ struct Waiting {
             return place
         }
         defaults.set(try? JSONEncoder().encode(all), forKey: "places")
+        for place in places {
+            try? FileManager.default.createDirectory(at: home(place.id), withIntermediateDirectories: true)
+        }
     }
 
     /// Everything that waits for a server that is no longer here goes with it.
     func keepOnly(_ servers: [UUID]) {
-        for folder in contents(of: folder) where !servers.contains(where: { $0.uuidString == folder.lastPathComponent }) {
-            try? FileManager.default.removeItem(at: folder)
+        for place in contents(of: folder) where !servers.contains(where: { $0.uuidString == place.lastPathComponent }) {
+            // Moved away in one step: what the extension is writing there now finds no way in.
+            let gone = folder.appending(path: ".\(UUID().uuidString)")
+            let moved = (try? FileManager.default.moveItem(at: place, to: gone)) != nil
+            try? FileManager.default.removeItem(at: moved ? gone : place)
         }
     }
 
@@ -77,11 +90,19 @@ struct Waiting {
 
     /// Keeps a thing with its files, all of it or nothing.
     func add(_ item: Item, files: [URL], for place: Place) throws {
+        let sizes = try files.map { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 }
+        for (file, size) in zip(files, sizes) where size > place.maxBytes ?? Self.usualMax {
+            throw TooLarge(name: file.lastPathComponent)
+        }
+        guard sizes.reduce(0, +) <= Self.totalMax(place) else { throw TooMuch() }
         let key = try Self.key()
-        // Hidden until it is whole: the app may look at any moment.
-        let started = folder.appending(path: "\(place.id.uuidString)/.\(item.id.uuidString)")
         let manager = FileManager.default
-        try manager.createDirectory(at: started, withIntermediateDirectories: true)
+        guard manager.fileExists(atPath: home(place.id).path) else { throw Gone() }
+        // Hidden until it is whole: the app may look at any moment.
+        let started = home(place.id).appending(path: ".\(item.id.uuidString)")
+        // Of a try that was stopped.
+        try? manager.removeItem(at: started)
+        try manager.createDirectory(at: started, withIntermediateDirectories: false)
         // A copy on another phone could not be read: the key does not leave this one.
         var all = folder
         var values = URLResourceValues()
@@ -91,13 +112,10 @@ struct Waiting {
             var item = item
             item.files = []
             for (index, file) in files.enumerated() {
-                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                let name = file.lastPathComponent
-                guard size <= place.maxBytes ?? Self.usualMax else { throw TooLarge(name: name) }
                 try Self.seal(file, into: started.appending(path: String(index)), key) {
                     Self.mark(item.id, index, $0)
                 }
-                item.files.append(.init(name: name, type: file.mimeType, size: size))
+                item.files.append(.init(name: file.lastPathComponent, type: file.mimeType, size: sizes[index]))
             }
             let sealed = try AES.GCM.seal(
                 JSONEncoder().encode(item), using: key, authenticating: Self.mark(item.id, -1, 0))
@@ -105,7 +123,7 @@ struct Waiting {
             try manager.moveItem(at: started, to: home(place.id, item.id))
         } catch {
             try? manager.removeItem(at: started)
-            throw error
+            throw manager.fileExists(atPath: home(place.id).path) ? error : Gone()
         }
     }
 
@@ -167,8 +185,13 @@ struct Waiting {
         try FileManager.default.removeItem(at: home(server, id))
     }
 
-    private func home(_ server: UUID, _ id: UUID) -> URL {
-        folder.appending(path: "\(server.uuidString)/\(id.uuidString)")
+    private func home(_ server: UUID) -> URL { folder.appending(path: server.uuidString) }
+    private func home(_ server: UUID, _ id: UUID) -> URL { home(server).appending(path: id.uuidString) }
+
+    /// What a share that was stopped in the middle left in clear.
+    static func empty(_ folder: URL) {
+        let left = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        for file in left ?? [] { try? FileManager.default.removeItem(at: file) }
     }
 
     private func contents(of folder: URL) -> [URL] {
