@@ -67,7 +67,7 @@ IMPORT_COLUMN_LIMIT = 100
 _FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 
-def _inert(cell: str) -> str:
+def inert(cell: str) -> str:
     """The cell as text a spreadsheet does not evaluate (CSV formula injection)."""
     return f"'{cell}" if cell.startswith(_FORMULA_STARTS) else cell
 
@@ -135,7 +135,7 @@ async def _rows_csv(
     await computer.prepare(loaded, schema)
     output = io.StringIO()
     writer = csv.writer(output, lineterminator="\n")
-    writer.writerow([_inert(prop.name) for prop in props])
+    writer.writerow([inert(prop.name) for prop in props])
     members = (
         await service.member_lookup(session, found.principal, found.page.workspace_id)
         if any(prop.type in (T.PERSON, T.MENTION) for prop in props)
@@ -158,7 +158,7 @@ async def _rows_csv(
                 cell = _page_cell(
                     await computer.linked_pages(fitting_value(row, prop), row.project_id)
                 )
-            cells.append(_inert(cell))
+            cells.append(inert(cell))
         writer.writerow(cells)
     return output.getvalue(), len(loaded), computer
 
@@ -182,7 +182,7 @@ def _invited_cell(
 def _person_cell(prop: Property, label: str, ids: list[str], members: MemberLookup) -> str:
     """Keep readable names when importing the exported cell selects the same people."""
     try:
-        parsed, valid = parse_text(prop, _inert(label), members.resolve)
+        parsed, valid = parse_text(prop, inert(label), members.resolve)
         if valid and parsed == ids:
             return label
     except AmbiguousPerson:
