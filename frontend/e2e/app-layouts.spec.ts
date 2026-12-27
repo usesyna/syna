@@ -360,6 +360,22 @@ test('what the sidebar opened stays while the sidebar changes place', async () =
   await expect(page.getByRole('menu')).toBeHidden()
 })
 
+test('the account sheet stays open while the phone unfolds, and once closed is gone', async () => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(places.home)
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('button', { name: /^Account menu:/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Your account' })
+  await expect(sheet).toBeVisible()
+  await page.setViewportSize(OPEN)
+  await expect(sheet).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await page.setViewportSize(CLOSED)
+  await expect(page.getByRole('navigation', { name: 'Main places' })).toBeVisible()
+  await expect(sheet).toBeHidden()
+})
+
 test('the frame keeps clear of the notch and of the home bar', async ({ browser }) => {
   const context = await browser.newContext({
     storageState: await page.context().storageState(),

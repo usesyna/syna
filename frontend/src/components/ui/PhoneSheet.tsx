@@ -28,7 +28,7 @@ export function PhoneSheet({
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={cn(
-            'glass-modal fixed right-(--sheet-right) bottom-(--sheet-bottom) left-(--sheet-left) z-(--z-modal) flex max-h-[calc(var(--screen)-4.5rem)] flex-col overflow-y-auto rounded-xl p-1.5 pt-4 text-sm text-fg outline-none',
+            'glass-modal fixed right-(--sheet-right) bottom-(--sheet-bottom) left-(--sheet-left) z-(--z-modal) mx-auto flex max-w-160 max-h-[calc(var(--screen)-4.5rem)] flex-col overflow-y-auto rounded-xl p-1.5 pt-4 text-sm text-fg outline-none',
             'before:absolute before:top-1.5 before:left-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:rounded-full before:bg-border-control',
             'data-[state=open]:anim-sheet-up data-[state=closed]:anim-sheet-up-out',
             className,

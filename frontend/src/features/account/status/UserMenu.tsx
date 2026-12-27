@@ -42,7 +42,7 @@ import { paths } from '@/lib/paths'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
-import { usePhone } from '@/lib/layout'
+import { useHeldPhone } from '@/lib/layout'
 import { useClearStatus, useMyStatus, usePauseNotifications, useSetAway } from './api'
 import { menuState } from './menuState'
 import { PauseDialog } from './PauseDialog'
@@ -154,10 +154,10 @@ const useOpened = () => useSyncExternalStore(subscribeOpened, () => opened)
 /** The account row at the bottom of the sidebar and the menu it opens, as in a chat app. */
 export function UserMenu({ compact, ...props }: UserMenuProps & { compact?: boolean }) {
   const menu = useAccountMenu(props)
-  const phone = usePhone()
   const { setSidebarOpen } = useShell()
   const sheetOpen = useOpened() === 'sheet'
   const [open, setOpen] = useState(false)
+  const phone = useHeldPhone(open)
 
   return (
     <div
@@ -190,17 +190,14 @@ export function UserMenu({ compact, ...props }: UserMenuProps & { compact?: bool
 /** The phone's account sheet and the dialogs of the menu, mounted by the shell outside the drawer. */
 export function UserMenuSheet(props: UserMenuProps) {
   const menu = useAccountMenu(props)
-  const phone = usePhone()
   const open = useOpened()
   return (
     <>
-      {phone ? (
-        <AccountSheet
-          menu={menu}
-          open={open === 'sheet'}
-          onOpenChange={(next) => setOpened(next ? 'sheet' : null)}
-        />
-      ) : null}
+      <AccountSheet
+        menu={menu}
+        open={open === 'sheet'}
+        onOpenChange={(next) => setOpened(next ? 'sheet' : null)}
+      />
       {open === 'status' ? <StatusDialog onClose={() => setOpened(null)} /> : null}
       {open === 'pause' ? <PauseDialog onClose={() => setOpened(null)} /> : null}
     </>
