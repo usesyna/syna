@@ -117,7 +117,9 @@
     "notCopied": "The text was not copied",
     "delete": "Delete",
     "notDeleted": "It was not deleted. Try again.",
-    "label": "Messages not sent yet"
+    "label": "Messages not sent yet",
+    "refusedTitle": "Something you wrote was not accepted",
+    "refusedBody": "It is still on this device, with the reason."
   },
   "typed": {
     "body": "It may not be in the page. Check, copy what is missing, then delete it from here.",

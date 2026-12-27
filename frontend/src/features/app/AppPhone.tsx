@@ -12,7 +12,7 @@ import { isAway, onBack } from '@/lib/offline'
 import { phone, servers } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { serverName } from './model'
-import { onWritten, sendWaiting } from './waiting'
+import { onWritten, refusals, sendWaiting } from './waiting'
 
 /** What the phone brings while the person is signed in: things shared to Syna, and links. */
 export function AppPhone() {
@@ -28,8 +28,20 @@ function useSharedThings() {
   useEffect(() => {
     const look = () => {
       if (document.visibilityState !== 'visible') return
+      const before = refusals()
       sendWaiting(maxBytes, (message) => applyMessage(queryClient, message)).then(
         (count) => {
+          // Where it was written may no longer open.
+          if (refusals() > before)
+            toast({
+              tone: 'error',
+              title: t('unsent.refusedTitle'),
+              description: t('unsent.refusedBody'),
+              action: {
+                label: t('waiting.open'),
+                onClick: () => void router.navigate('/settings/you/security'),
+              },
+            })
           if (!count) return
           void refreshInboxes(queryClient)
           toast({

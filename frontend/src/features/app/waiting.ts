@@ -137,6 +137,9 @@ export function sendWaiting(maxBytes: number, arrived?: Arrived): Promise<number
   return shared.round
 }
 
+/** How many the server did not take. */
+export const refusals = () => Object.keys(shared.state.refused).length
+
 /** Asks the phone what waits. */
 async function look(maxBytes?: number): Promise<WaitingItem[]> {
   const items = (await phone().waiting({ maxBytes })).items.filter(

@@ -117,7 +117,9 @@
     "notCopied": "Il testo non è stato copiato",
     "delete": "Elimina",
     "notDeleted": "Non è stato eliminato. Riprova.",
-    "label": "Messaggi non ancora inviati"
+    "label": "Messaggi non ancora inviati",
+    "refusedTitle": "Una cosa che hai scritto non è stata accettata",
+    "refusedBody": "È ancora su questo dispositivo, con il motivo."
   },
   "typed": {
     "body": "Potrebbe non essere nella pagina. Controlla, copia quello che manca, poi eliminalo da qui.",
