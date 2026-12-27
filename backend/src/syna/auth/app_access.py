@@ -80,6 +80,17 @@ async def create_code(
         raise ApiError(
             status.HTTP_403_FORBIDDEN, "app.browser_required", "Let the app in from a browser"
         )
+    await two_step.ensure_recently_confirmed(session, principal)
+    signed_in_at = await session.scalar(
+        select(UserSession.created_at).where(UserSession.id == principal.session_id)
+    )
+    if signed_in_at is None or _life_end(signed_in_at) < datetime.now(UTC) + timedelta(days=1):
+        # Where browsers stay signed in for longer than devices: it would end at once.
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.recent_sign_in_required",
+            "Sign out and sign in again to let the app in",
+        )
     await session.execute(delete(AppCode).where(AppCode.expires_at < func.now()))
     code = new_token()
     session.add(
