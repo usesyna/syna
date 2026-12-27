@@ -195,3 +195,84 @@ it('names what is read and nothing that manages or opens something', async () =>
     expect(keptAs('GET', `/api/v1/${path}`, null)).toBeNull()
   expect(keptAs('PATCH', `/api/v1/pages/${id}`, '{}')).toBeNull()
 })
+
+it('keeps the people without what manages them', async () => {
+  const people = '/api/v1/workspaces/0b6f1a52-8d0f-4c1e-9a77-1f0a5b8c2d3e/members'
+  await fetch('/api/v1/instance')
+  const anna = { user_id: '1', name: 'Anna', status: 'active' }
+  const more = { email: 'anna@example.com', clearance_rank: 30, all_projects: false }
+  network.mockResolvedValueOnce(Response.json([{ ...anna, ...more, joined_at: '2026-01-01' }]))
+  await fetch(people)
+  await vi.waitFor(() => expect(native.kept.has(`GET ${people}`)).toBe(true))
+  expect(JSON.parse(native.kept.get(`GET ${people}`)!.body)).toEqual([
+    { ...anna, email: '', clearance_rank: 0, all_projects: true, joined_at: null },
+  ])
+})
+
+// Each was read against what the server gives an administrator: a new one is, before it is added.
+it('keeps these addresses of the server and no other', async () => {
+  const { keptAs } = await import('./offline')
+  const { default: api } = await import('../../../backend/openapi.json')
+  const id = '0b6f1a52-8d0f-4c1e-9a77-1f0a5b8c2d3e'
+  const kept = Object.entries(api.paths).flatMap(([path, methods]) =>
+    Object.keys(methods)
+      .map((method) => method.toUpperCase())
+      .filter((method) => keptAs(method, path.replace(/\{\w+\}/g, id), null))
+      .map((method) => `${method} ${path.replace('/api/v1/', '').replace(/\{\w+\}/g, '*')}`),
+  )
+  expect(kept.sort()).toMatchInlineSnapshot(`
+    [
+      "GET auth/me",
+      "GET capture/inbox",
+      "GET conversations/*",
+      "GET conversations/*/members",
+      "GET conversations/*/messages",
+      "GET conversations/*/pins",
+      "GET database-rows/*",
+      "GET database-views/*",
+      "GET databases/*",
+      "GET databases/*/views",
+      "GET global-messages/conversations",
+      "GET global-messages/conversations/*",
+      "GET global-messages/conversations/*/messages",
+      "GET global-messages/conversations/*/pins",
+      "GET instance",
+      "GET me/home",
+      "GET me/sidebar",
+      "GET me/sidebar/contents",
+      "GET me/tasks",
+      "GET me/tasks/counts",
+      "GET me/tasks/feed",
+      "GET messages/*",
+      "GET messages/*/references",
+      "GET messages/*/thread",
+      "GET notifications/settings",
+      "GET pages/*",
+      "GET pages/*/children",
+      "GET pages/*/content",
+      "GET pages/*/living-blocks",
+      "GET pages/*/references",
+      "GET projects/*",
+      "GET projects/*/home",
+      "GET projects/*/pages",
+      "GET projects/*/private-pages",
+      "GET rows/*/conversation",
+      "GET synced-blocks/*",
+      "GET workspaces",
+      "GET workspaces/*",
+      "GET workspaces/*/channels",
+      "GET workspaces/*/conversations",
+      "GET workspaces/*/databases",
+      "GET workspaces/*/emoji",
+      "GET workspaces/*/favourites",
+      "GET workspaces/*/levels",
+      "GET workspaces/*/members",
+      "GET workspaces/*/mention-groups",
+      "GET workspaces/*/projects",
+      "GET workspaces/*/sidebar",
+      "GET workspaces/*/threads",
+      "POST databases/*/calculations",
+      "POST databases/*/query",
+    ]
+  `)
+})

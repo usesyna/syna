@@ -92,9 +92,9 @@ const READ = [
   'auth/me',
   'workspaces',
   `workspaces/${ID}`,
-  `workspaces/${ID}/(projects|sidebar|favourites|levels|members|groups|mention-groups|emoji)`,
+  `workspaces/${ID}/(projects|sidebar|favourites|levels|members|mention-groups|emoji)`,
   `workspaces/${ID}/(conversations|channels|threads|databases)`,
-  'me/(home|sidebar|sidebar/contents|projects|tasks|tasks/counts|tasks/feed)',
+  'me/(home|sidebar|sidebar/contents|tasks|tasks/counts|tasks/feed)',
   // Home needs them: one's own captures, and what one chose for the briefing.
   'capture/inbox',
   'notifications/settings',
@@ -203,17 +203,23 @@ export function keep(address: string, response: Response): void {
     if (on)
       void next(async () => {
         const body = await copy.text()
-        await plugin()!.save({ address, body: address === INSTANCE ? withoutSetup(body) : body })
+        await plugin()!.save({ address, body: withoutAdmin(address, body) })
       })
   })
 }
 
 const INSTANCE = 'GET /api/v1/instance'
-/** How the server is connected is of no use without it. */
-function withoutSetup(body: string): string {
-  const instance = JSON.parse(body) as Record<string, unknown>
-  const none = { mcp_url: null, services: null, push_public_key: null, push_relay_url: null }
-  return JSON.stringify({ ...instance, auth_providers: [], ...none })
+const MEMBERS = new RegExp(`^GET /api/v1/workspaces/${ID}/members$`, 'i')
+/** Without how the server is connected, and what manages people: of no use offline. */
+function withoutAdmin(address: string, body: string): string {
+  if (address === INSTANCE) {
+    const instance = JSON.parse(body) as Record<string, unknown>
+    const none = { mcp_url: null, services: null, push_public_key: null, push_relay_url: null }
+    return JSON.stringify({ ...instance, auth_providers: [], ...none })
+  }
+  if (!MEMBERS.test(address)) return body
+  const none = { email: '', clearance_rank: 0, all_projects: true, joined_at: null }
+  return JSON.stringify((JSON.parse(body) as object[]).map((one) => ({ ...one, ...none })))
 }
 
 /** The server no longer gives it. */

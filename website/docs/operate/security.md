@@ -65,7 +65,7 @@ Plain http is accepted only for listed hosts, except for identity providers and 
 
 The app keeps on the device what the person opened, so that they can read it again without a network: home, conversations, pages with their images, and database rows as they were last shown. The website keeps nothing.
 
-- **What is kept.** Only what was opened, at every confidentiality level: at most 300 answers of the server and 200 MB, the oldest removed first, nothing over 10 MB. Whiteboards, HTML pages, the lists of the administration, tokens, keys, invitations, exports, the audit log and the settings of connections are never kept.
+- **What is kept.** Only what was opened, at every confidentiality level: at most 300 answers of the server and 200 MB, the oldest removed first, nothing over 10 MB. Of the people of a workspace the names, photos and roles are kept, not their e-mail addresses or clearances. Whiteboards, HTML pages, the groups and the other lists of the administration, tokens, keys, invitations, exports, the audit log and the settings of connections are never kept.
 - **How.** Encrypted, with a key for each server in the keychain of the device (the keystore on Android) and outside its backups. With the lock of the app on, it stays behind the lock.
 - **When it is erased.** When the person signs out, removes the server from the app, or their session ends or is revoked, when their account is closed, and when an administrator turns off the app or this feature.
 - **When access changes.** Each time the server is reached again, what was kept is hidden until the server gives it again: when the person opens it or, for the 50 most recent items and not on a metered connection, in the background. What they may no longer read is deleted.
