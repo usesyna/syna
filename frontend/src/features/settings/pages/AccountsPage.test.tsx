@@ -82,3 +82,19 @@ it('has one switch for each company sign-in and asks before turning one off', as
     ]),
   )
 })
+
+it('asks before turning the app off for everyone', async () => {
+  const { sent } = showPage(AccountsPage, {
+    'GET instance/users': people,
+    'GET instance/identity-providers': [],
+    'GET instance/settings': { app_enabled: true },
+    'PATCH instance/settings': { app_enabled: false },
+  })
+  const app = await screen.findByRole('switch', { name: 'The Syna app' })
+  await waitFor(() => expect(app).toBeEnabled())
+  await userEvent.click(app)
+  const dialog = await screen.findByRole('dialog', { name: 'Stop allowing the app?' })
+  expect(sent).toEqual([])
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Stop allowing' }))
+  await waitFor(() => expect(sent[0]?.body).toEqual({ app_enabled: false }))
+})

@@ -598,6 +598,7 @@
     },
     "server": {
       "accounts": "Account",
+      "app": "L'app di Syna",
       "sso": "Con l'account aziendale",
       "ssoWho": "Chi può entrare così",
       "ssoDetails": "Dati tecnici",
@@ -2221,6 +2222,13 @@
       "accounts": "Chi ha un account",
       "signIn": "Come si entra"
     },
+    "app": {
+      "on": "Permessa",
+      "off": "Non permessa",
+      "title": "Non permettere più l'app?",
+      "body": "Telefoni, tablet e Mac con l'app smettono subito di funzionare con questo server. Se la permetti di nuovo, riprendono senza accedere.",
+      "confirm": "Non permettere"
+    },
     "accounts": {
       "value_one": "{{total}}, {{count}} bloccato",
       "value_other": "{{total}}, {{count}} bloccati",
@@ -2368,6 +2376,11 @@
       "synced": "funziona anche sugli altri tuoi dispositivi"
     },
     "sessions": {
+      "device": "{{platform}}, ultimo uso {{when}}",
+      "onlyDevice": "Solo su questo dispositivo",
+      "withDevices": "Su {{count}} browser e dispositivi",
+      "endDevice": "Esci da {{name}}",
+      "deviceEnded": "Fatto, da quel dispositivo sei fuori.",
       "this": "Questo browser",
       "other": "Un altro browser",
       "here": "Sei qui",

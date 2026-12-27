@@ -598,6 +598,7 @@
     },
     "server": {
       "accounts": "Accounts",
+      "app": "The Syna app",
       "sso": "With the company account",
       "ssoWho": "Who can get in this way",
       "ssoDetails": "Technical details",
@@ -2221,6 +2222,13 @@
       "accounts": "Who has an account",
       "signIn": "How people sign in"
     },
+    "app": {
+      "on": "Allowed",
+      "off": "Not allowed",
+      "title": "Stop allowing the app?",
+      "body": "Phones, tablets and Macs with the app stop working with this server at once. Allowing it again, they go on without signing in.",
+      "confirm": "Stop allowing"
+    },
     "accounts": {
       "value_one": "{{total}}, {{count}} blocked",
       "value_other": "{{total}}, {{count}} blocked",
@@ -2368,6 +2376,11 @@
       "synced": "also works on your other devices"
     },
     "sessions": {
+      "device": "{{platform}}, last used {{when}}",
+      "onlyDevice": "Only on this device",
+      "withDevices": "On {{count}} browsers and devices",
+      "endDevice": "Sign {{name}} out",
+      "deviceEnded": "Done, that device is out.",
       "this": "This browser",
       "other": "Another browser",
       "here": "You are here",

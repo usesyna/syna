@@ -23,6 +23,7 @@ import { Advanced, LineList, Section, Thing } from '../lines/Line'
 import { normalise } from '../lines/registry'
 import { SettingsPage } from '../lines/SettingsPage'
 import { MOST_ACCOUNTS } from './accounts/most'
+import { AppLine } from './accounts/AppLine'
 import { SsoDetailsLine, SsoLines, SsoWhoLine } from './accounts/SignIn'
 import { Ask, LineFailed, touch } from './pieces'
 
@@ -38,6 +39,7 @@ export default function AccountsPage() {
       <Section title={t('serverAccounts.sections.signIn')}>
         <SsoLines />
         <SsoWhoLine />
+        <AppLine />
       </Section>
       <Advanced>
         <SsoDetailsLine />

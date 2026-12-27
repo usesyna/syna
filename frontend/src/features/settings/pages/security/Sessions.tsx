@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Monitor } from 'lucide-react'
+import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
@@ -17,7 +17,9 @@ import { LineFailed, touch } from '../pieces'
 
 type Session = Schemas['SessionOut']
 
-/** The browsers the account is signed in to. The server keeps no name for them. */
+const DEVICE_ICONS = { ios: Smartphone, android: Smartphone, ipados: Tablet, macos: Laptop }
+
+/** Where the account is signed in: browsers, which have no name, and devices with the app. */
 export function Sessions() {
   const { t } = useTranslation('settings')
   const queryClient = useQueryClient()
@@ -35,9 +37,10 @@ export function Sessions() {
         api.DELETE('/api/v1/auth/sessions/{session_id}', { params: { path: { session_id: id } } }),
       ),
     onError: refused,
-    onSuccess: async () => {
+    onSuccess: async (_, id) => {
+      const device = sessions.data?.find((item) => item.id === id)?.app
       await refresh()
-      notify({ title: t('youSecurity.sessions.ended') })
+      notify({ title: t(`youSecurity.sessions.${device ? 'deviceEnded' : 'ended'}`) })
     },
   })
   const endOthers = useMutation({
@@ -52,7 +55,16 @@ export function Sessions() {
   if (!sessions.data) return <Line id="you.sessions" name={t('youSecurity.sessions.this')} />
   const list = [...sessions.data].sort((a, b) => Number(b.current) - Number(a.current))
   return (
-    <LineList id="you.sessions" value={t('youSecurity.sessions.count', { count: list.length })}>
+    <LineList
+      id="you.sessions"
+      value={
+        !list.some((session) => session.app)
+          ? t('youSecurity.sessions.count', { count: list.length })
+          : list.length === 1
+            ? t('youSecurity.sessions.onlyDevice')
+            : t('youSecurity.sessions.withDevices', { count: list.length })
+      }
+    >
       {list.map((session) => (
         <SessionThing
           key={session.id}
@@ -91,6 +103,7 @@ function SessionThing({
   onEnd: () => void
 }) {
   const { t, i18n } = useTranslation('settings')
+  const { t: tApp } = useTranslation('app')
   const [now] = useState(() => new Date())
   // With the day of the week the date reads well after "since" in every language.
   const day = (value: string) =>
@@ -109,17 +122,24 @@ function SessionThing({
       : started.toDateString() === yesterday.toDateString()
         ? t('youSecurity.sessions.yesterday', { time })
         : t('youSecurity.sessions.day', { day: day(session.created_at) })
+  const device = session.app
+  const Icon = device ? DEVICE_ICONS[device.platform] : Monitor
   return (
     <Thing
       id={`session:${session.id}`}
-      icon={<Monitor aria-hidden className="size-4 text-fg-subtle" />}
-      name={t(`youSecurity.sessions.${session.current ? 'this' : 'other'}`)}
+      icon={<Icon aria-hidden className="size-4 text-fg-subtle" />}
+      name={device?.name ?? t(`youSecurity.sessions.${session.current ? 'this' : 'other'}`)}
       value={
         <span className="font-normal text-fg-muted">
-          {t(`youSecurity.sessions.${session.method === 'passkey' ? 'valuePasskey' : 'value'}`, {
-            start,
-            end: day(session.expires_at),
-          })}
+          {device
+            ? t('youSecurity.sessions.device', {
+                platform: tApp(`platform.${device.platform}`),
+                when: formatDateTime(device.last_seen_at, i18n.language),
+              })
+            : t(`youSecurity.sessions.${session.method === 'passkey' ? 'valuePasskey' : 'value'}`, {
+                start,
+                end: day(session.expires_at),
+              })}
         </span>
       }
       end={
@@ -130,11 +150,13 @@ function SessionThing({
             className={touch}
             loading={pending}
             aria-label={
-              session.current
-                ? t('youSecurity.sessions.endThis')
-                : t('youSecurity.sessions.endOther', {
-                    when: formatDateTime(session.created_at, i18n.language),
-                  })
+              device
+                ? t('youSecurity.sessions.endDevice', { name: device.name })
+                : session.current
+                  ? t('youSecurity.sessions.endThis')
+                  : t('youSecurity.sessions.endOther', {
+                      when: formatDateTime(session.created_at, i18n.language),
+                    })
             }
             onClick={onEnd}
           >

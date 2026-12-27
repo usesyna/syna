@@ -146,7 +146,7 @@ export const LINES = [
     id: 'you.sessions',
     page: 'security',
     list: true,
-    keywords: 'sessions devices sign out logout',
+    keywords: 'app telefono iphone android sessions devices phone sign out logout',
   },
   {
     id: 'you.connect',
@@ -610,6 +610,11 @@ export const LINES = [
       'sso accesso unico google workspace microsoft okta oidc login single sign-on oidc okta',
   },
   { id: 'server.ssoWho', page: 'users', keywords: 'dominio email invitati registrazione domains' },
+  {
+    id: 'server.app',
+    page: 'users',
+    keywords: 'app iphone ipad android mac telefono dispositivi phone devices mobile',
+  },
   {
     id: 'server.ssoDetails',
     page: 'users',
