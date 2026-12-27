@@ -109,7 +109,11 @@
     "group_full": "ha accettato l’invito, ma un gruppo è pieno e non ne fa parte",
     "group_full_place": "ha accettato l’invito, ma il gruppo {{place}} è pieno e non ne fa parte",
     "access_end": "Un accesso sta per finire",
-    "access_end_place": "Un accesso a {{place}} sta per finire"
+    "access_end_place": "Un accesso a {{place}} sta per finire",
+    "access_requested": "chiede un accesso",
+    "access_requested_place": "chiede di aprire “{{place}}”",
+    "access_given": "Puoi aprire quello che avevi chiesto",
+    "access_given_place": "Ora puoi aprire “{{place}}”"
   },
   "places": {
     "comment": "Commento in {{title}}",

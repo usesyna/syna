@@ -109,7 +109,11 @@
     "group_full": "accepted the invite, but a group is full and they are not in it",
     "group_full_place": "accepted the invite, but the group {{place}} is full and they are not in it",
     "access_end": "An access is about to end",
-    "access_end_place": "An access to {{place}} is about to end"
+    "access_end_place": "An access to {{place}} is about to end",
+    "access_requested": "asked for access",
+    "access_requested_place": "asks to open “{{place}}”",
+    "access_given": "You can open what you asked for",
+    "access_given_place": "You can now open “{{place}}”"
   },
   "places": {
     "comment": "Comment on {{title}}",

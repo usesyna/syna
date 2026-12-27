@@ -11,6 +11,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { AutoExtractedBadge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
+import { RequestCard } from '@/features/accessRequests/RequestCard'
 import { useReply } from '@/features/comments/api'
 import { linkify } from '@/features/comments/body'
 import { postMessage, conversationKeys } from '@/features/conversations/api'
@@ -232,6 +233,8 @@ export function Detail({
   const day = entry.kind === 'task' && dueDay(entry.row)
   const reminder =
     entry.kind === 'people' && entry.notice.kind === 'message_reminder' ? entry.notice : null
+  const asked =
+    entry.kind === 'people' && entry.notice.kind === 'access_requested' ? entry.notice : null
   return (
     <article className="max-w-3xl break-words p-4 sm:p-8">
       <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">
@@ -254,7 +257,12 @@ export function Detail({
           {reminder.excerpt}
         </blockquote>
       )}
-      {entry.kind === 'people' && !reminder && (
+      {asked && (
+        <div className="mt-5">
+          <RequestCard id={asked.source.id} workspace={entry.workspace} />
+        </div>
+      )}
+      {entry.kind === 'people' && !reminder && !asked && (
         <Reply entry={entry} body={replyBody} setBody={setReplyBody} />
       )}
       {entry.kind === 'task' && (
