@@ -200,6 +200,35 @@ Nobody answers their own request. Agents, bots, access tokens and apps neither a
 
 The audit log records that a request was made and how it ended, with the title only for those who can open the thing.
 
+## Review who has access
+
+Access given for a good reason tends to stay after the reason is gone. A review asks the people who know to look at each name again. It is off until an owner turns it on.
+
+An owner opens **Settings, People and access, Advanced, Review of who has access** and chooses every 3, 6 or 12 months, or presses **Start one now**. Turning it on starts nothing on that day: the line says when the first one begins.
+
+A review writes down who has what on the day it starts, in three kinds of lists:
+
+| List | Who is in it | Who answers |
+| --- | --- | --- |
+| Each group | Everybody in the group | Who is responsible for it |
+| Each private project | Who was added to it by hand | Who was given its administration |
+| Who manages the workspace | Owners, admins and people with a duty | The owners |
+
+People who open a private project through a group are in the list of the group. People who are suspended have no access and are left out.
+
+Who has to answer finds it in the inbox and in the bell, and chooses for each person:
+
+- **Keep**: nothing changes;
+- **Remove**: the person leaves the group, or the project, or stops managing the workspace. In the last case they stay as an editor. It happens at once, after a confirmation.
+
+Nobody answers for themselves. Another responsible person or an owner does it, and an owner also answers for the people responsible for a group. Only when a workspace has a single owner can that owner confirm their own place, and they cannot remove it.
+
+After one week without an answer there is a reminder, after two weeks another, and after three the list passes to the owners. When the responsible person leaves, who takes their place gets the list, or the owners if nobody does. Owners see every list from the start and can answer at any time.
+
+**Silence never removes anybody.** Who was not answered for keeps what they have, and the review says so. A review ends when every person has an answer, or when the next one starts.
+
+Owners download each review as a CSV file from the same line: who had what, the answer, who gave it and when. It can serve as evidence of access reviews for ISO 27001 or SOC 2. The audit log records when a review starts and ends, and each removal like any other.
+
 ## See who can access what
 
 `GET /api/v1/workspaces/{workspace_id}/members` lists every member with role, clearance, status, whether the account is active, and the date they joined.

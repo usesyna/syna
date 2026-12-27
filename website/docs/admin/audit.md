@@ -61,6 +61,7 @@ Actions are grouped by what they concern. The list is not exhaustive: new featur
 | --- | --- |
 | Workspace | `workspace.create`, `workspace.update`, `workspace.change_settings`, `workspace.change_models` |
 | Members | `member.change_role`, `member.change_clearance`, `member.change_projects`, `member.change_status`, `member.change_end`, `member.end_stay` (the last day of a stay went by), `member.remove`, `member.change_access` (many people at once, through a group or an end date), `member.correct_access` (the nightly check found somebody whose saved access was not what they were given, and kept the narrower of the two) |
+| Requests and reviews | `access_request.*` for who asks to open something and the answer, `access_review.schedule`, `access_review.start`, `access_review.finish` |
 | Invitations | `invite.create`, `invite.accept`, `invite.regenerate`, `invite.revoke` |
 | Projects | `project.create`, `project.rename`, `project.change_visibility`, `project.change_default_level`, `project.change_fact_review_mode`, `project_member.add`, `project_member.change_role`, `project_member.remove` |
 | Levels | `level.create`, `level.update` |
@@ -71,7 +72,7 @@ Actions are grouped by what they concern. The list is not exhaustive: new featur
 | Memory | `memory_item.raise_level`, `memory_item.lower_level`, `memory_item.change_audience`, `memory_item.trash`, `memory_item.restore`, `memory_item.purge`, `memory_item.verify`, `memory_report.create`, `memory_report.resolve` |
 | Databases and files | `database.change_row_access` (who sees the rows), `database.change_people` (who opens the database), `database.follow_source`, `database.unfollow_source`, `database.export`, `database.import`, `attachment.create`, `attachment.trash`, `attachment.purge` |
 | Rules | `automation_rule.*` events such as run and pause |
-| Agents | `agent.create`, `agent.update`, `agent.enable`, `agent.disable`, `agent.pause`, `agent.delete`, `agent.run`, `agent.undo`, and `agent.write` for each change an agent makes, with the agent, its run and the admin behind it |
+| Agents | `agent.create`, `agent.update`, `agent.enable`, `agent.disable`, `agent.pause`, `agent.delete`, `agent.run`, `agent.undo`, and `agent.write` for each change an agent makes, with the agent, its run and the person behind it |
 | Conversations | `conversation.create`, `conversation.update`, `conversation.archive`, `conversation.unarchive`, `conversation.change_visibility`, `conversation.change_level`, `conversation.change_memory`, `conversation_member.add`, `conversation_member.change_role`, `conversation_member.remove`, `member.convert_guest`; `retention.change` (how long messages are kept), `retention.delete` (how many messages and files expired); `slack_import.*` for the history of Slack |
 | Bots and webhooks | `bot.create`, `bot.update`, `bot.deactivate`, `bot.reactivate`, `bot_token.*`, `bot.events_*`; `webhook.create`, `webhook.update`, `webhook.pause`, `webhook.resume`, `webhook.rotate_secret`, `webhook.revoke` (on the channel, with `webhook_id`) |
 | Agents | `mcp.write`: every write through the agent server, on what it changed, with the token and the client |
