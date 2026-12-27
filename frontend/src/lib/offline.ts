@@ -22,6 +22,8 @@ interface OfflinePlugin {
   read: (options: { address: string }) => Promise<{ body: string; at: number }>
   forget: (options: { address: string }) => Promise<void>
   challenge: () => Promise<void>
+  /** Fails with `expired` once the days without the server are over. */
+  left: () => Promise<void>
   /** The next one to confirm: none when there is no more, or the network is paid by use. */
   unconfirmed: () => Promise<{ address?: string }>
 }
@@ -35,7 +37,7 @@ interface Shared {
   readOnly: boolean
   /** When it began. */
   since: number
-  /** What was kept is too old to be shown. */
+  /** What was kept, and what the page still has of it, is too old to be shown. */
   expired: boolean
   /** Whether the native side began the last round it was told of: if not, nothing is given back. */
   sure: boolean
@@ -163,6 +165,7 @@ function challenge(): void {
 /** The server could not be reached. */
 export function away(why: Away): void {
   shared.met = false
+  void checkAge()
   if (shared.away === why) return
   if (!shared.away) {
     shared.since = Date.now()
@@ -182,11 +185,11 @@ export function away(why: Away): void {
 
 /** The server answered. */
 export function answered(): void {
-  if (shared.met) return
+  if (shared.met && !shared.expired) return
   shared.met = true
   challenge()
   void confirmRecent()
-  if (!shared.away) return
+  if (!shared.away && !shared.expired) return
   shared.away = null
   shared.readOnly = false
   shared.expired = false
@@ -200,6 +203,28 @@ export function doubtKept(): void {
   if (!plugin()) return
   challenge()
   void confirmRecent()
+}
+
+const DAYS_MS = 7 * 86_400_000
+
+/** Closes what is on screen too once the days without the server are over. */
+async function checkAge(): Promise<void> {
+  if (shared.expired) return
+  const native = plugin()
+  if (!native) return
+  const long = shared.away !== null && Date.now() - shared.since > DAYS_MS
+  const over = await native.left().then(
+    () => false,
+    (error: unknown) => (error as { code?: unknown } | null)?.code === 'expired',
+  )
+  if (long || over) expire()
+}
+
+function expire(): void {
+  if (shared.expired) return
+  shared.expired = true
+  shared.served.clear()
+  changed()
 }
 
 /** Whether what is read and written may stay on the device: never on the web. */
@@ -271,10 +296,7 @@ export async function readKept(address: string): Promise<Response | null> {
     changed()
     return new Response(body, { headers: { 'Content-Type': 'application/json' } })
   } catch (error) {
-    if ((error as { code?: unknown } | null)?.code === 'expired' && !shared.expired) {
-      shared.expired = true
-      changed()
-    }
+    if ((error as { code?: unknown } | null)?.code === 'expired') expire()
     return null
   }
 }
@@ -323,8 +345,11 @@ function ask(address: string): Promise<unknown> {
 
 if (plugin()) {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && shared.met) void confirmRecent()
+    if (document.visibilityState !== 'visible') return
+    void checkAge()
+    if (shared.met) void confirmRecent()
   })
+  setInterval(() => shared.away && void checkAge(), 60_000)
   // Before a request finds out: what is being written is put away at once.
   window.addEventListener('offline', () => away('offline'))
 }

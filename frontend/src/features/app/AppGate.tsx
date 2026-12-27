@@ -1,8 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
-import { useInstance, useMe } from '@/api/hooks'
+import { queryKeys, useInstance, useMe } from '@/api/hooks'
+import { clearReadData } from '@/api/session'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { AuthLayout } from '@/features/auth/AuthLayout'
@@ -52,8 +54,11 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
   const instance = useInstance()
   const me = useMe()
   const tooOld = useExpired()
+  const queryClient = useQueryClient()
   useFailedFiles()
   const reason = ((): Reason | null => {
+    // Also over what is on screen: what the page has of it is as old.
+    if (tooOld) return 'tooOld'
     if (instance.data) {
       const refusal = refusalOf(instance.data.app_contract)
       if (refusal) return refusal
@@ -66,7 +71,7 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
       isApiError(me.error) &&
       [0, 502, 503, 504].includes(me.error.status)
     )
-      return tooOld ? 'tooOld' : 'unreachable'
+      return 'unreachable'
     return null
   })()
   const out = me.data === null
@@ -76,6 +81,12 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
     void nativePush().unread({ count: 0 })
     signedOut()
   }, [out])
+  useEffect(() => {
+    if (!tooOld || framed) return
+    // The pages are closed by now: nobody holds what they had read.
+    clearReadData(queryClient)
+    void queryClient.resetQueries({ queryKey: queryKeys.me, exact: true })
+  }, [tooOld, queryClient])
   // The half beside follows the first one, which shows the reason.
   if (framed) return children
   if (!reason)

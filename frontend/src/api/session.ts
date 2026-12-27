@@ -32,10 +32,15 @@ export function onSessionCleared(clear: () => void): () => void {
 
 /** A new sign-in can reuse this tab, but none of the previous account's data. */
 export function clearSessionData(client: QueryClient) {
+  clearReadData(client, true)
+}
+
+/** What was read, wherever the page has it. */
+export function clearReadData(client: QueryClient, signedOut = false) {
   dropIdleDocuments()
   for (const clear of clearers) clear()
-  client.setQueryData(queryKeys.me, null)
-  // Only the account itself (null now) and the instance stay: what is kept under the
+  if (signedOut) client.setQueryData(queryKeys.me, null)
+  // Only the account itself and the instance stay: what is kept under the
   // account, like what Syna remembers about the person, goes with it.
   client.removeQueries({
     predicate: ({ queryKey }) =>

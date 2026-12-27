@@ -37,6 +37,7 @@ function phone() {
       calls.push('challenge')
       return Promise.resolve()
     }),
+    left: vi.fn(() => Promise.resolve()),
     unconfirmed: vi.fn<() => Promise<{ address?: string }>>(() => Promise.resolve({})),
   }
 }
@@ -238,6 +239,35 @@ it('gives back nothing until the round that hides it has begun, nor when it cann
   await vi.waitFor(() => expect(native.calls).toContain('allow true'))
   expect(native.calls.slice(-2)).toEqual(['challenge', 'allow true'])
   expect((await fetch(PAGE)).ok).toBe(true)
+})
+
+it('closes also what is on screen when the days are over, with the app open or on return', async () => {
+  vi.useFakeTimers()
+  vi.resetModules()
+  Reflect.deleteProperty(window, 'synaOffline')
+  window.fetch = network
+  await import('./server')
+  const { useExpired } = await import('./offline')
+  const { act, renderHook } = await import('@testing-library/react')
+  const { result } = renderHook(() => useExpired())
+  await fetch('/api/v1/instance')
+  gone()
+  await fetch('/api/v1/instance').catch(() => {})
+  await act(() => vi.advanceTimersByTimeAsync(120_000))
+  expect(result.current).toBe(false)
+  native.left.mockRejectedValue(failure('expired'))
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect(result.current).toBe(true)
+  native.left.mockResolvedValue(undefined)
+  network.mockImplementation(() => Promise.resolve(Response.json({ app_offline: true })))
+  await act(() => fetch('/api/v1/instance'))
+  expect(result.current).toBe(false)
+  native.left.mockRejectedValue(failure('expired'))
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(result.current).toBe(true)
 })
 
 it('keeps the people without what manages them', async () => {
