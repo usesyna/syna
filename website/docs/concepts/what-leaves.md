@@ -49,9 +49,11 @@ The notification is encrypted on your server with keys made on the device, one s
 
 The relay stores nothing: no list of devices, servers or notifications. The code of the device is sealed inside the address your server writes to, and only the relay can open it. Its own log records only errors of Apple and Google, without addresses, devices or servers. It runs on Cloudflare, which handles its traffic as it does for any site and may keep technical data about the requests, such as network addresses, under its own terms.
 
+A notification that does not reach the device within 4 hours is given up, by Apple and Google as well: it stays in the bell. When your server cannot hand one to the relay it tries again three times, in about 20 minutes.
+
 When a device cannot open a notification, it says only that there is news in Syna. Once opened, the text is shown by the phone like that of any other app: whoever looks at the screen can read it, and the phone may keep it in its own list of notifications. How much text there is depends on **How much notifications show** in [Notifications](../use/notifications.md#notification-settings) and on what the workspace allows.
 
-Nothing goes to the relay until notifications on devices are on for the server and a person turns them on in the app. Turned off on a device, its keys are deleted there: what was still on its way can no longer be opened.
+Nothing goes to the relay until an instance admin turns on `app_push_enabled` (see [the instance admin](../operate/instance-admin.md)) and a person turns notifications on in the app. Turned off on a device, its keys are deleted there: what was still on its way can no longer be opened.
 
 ## The model provider
 
