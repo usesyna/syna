@@ -25,6 +25,17 @@ struct Glance {
         var quiet = true
         /// What tells a link of a widget from one of a page or of another app.
         var key = UUID().uuidString
+
+        /// What each place is called where a widget is set up. Nothing with the lock on: whoever
+        /// holds the phone gets there without opening the app.
+        var names: [String?] {
+            places.map { place in
+                if quiet { return nil }
+                // Two accounts on the same server are told apart by who they are of.
+                let alone = places.filter { $0.host == place.host }.count == 1
+                return alone ? place.host : "\(place.host), \(place.person)"
+            }
+        }
     }
 
     struct Row: Codable, Equatable {

@@ -1,5 +1,6 @@
 package com.usesyna.app;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -297,6 +298,23 @@ public class WidgetTest {
             assertNull(Links.unknown());
             assertFalse(Links.receive(link));
             assertNull(Links.take(second));
+        }
+    }
+
+    @Test
+    public void withTheLockOnTheSettingsNameNobody() throws Exception {
+        try (Stub stub = new Stub(WidgetTest::feed)) {
+            String host = Uri.parse(signIn(stub, "anna").url).getAuthority();
+            assertEquals(host, WidgetSettings.names(context, Servers.all())[1]);
+            signIn(stub, "bruno");
+            assertEquals(host + ", bruno@example.com", WidgetSettings.names(context, Servers.all())[2]);
+            context.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putInt("after", 0).commit();
+            Lock.restart();
+            Lock.start(context);
+            assertArrayEquals(
+                new String[] { context.getString(R.string.widget_in_use), "Server 1", "Server 2" },
+                WidgetSettings.names(context, Servers.all())
+            );
         }
     }
 

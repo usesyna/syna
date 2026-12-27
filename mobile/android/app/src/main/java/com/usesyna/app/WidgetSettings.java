@@ -2,6 +2,7 @@ package com.usesyna.app;
 
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -25,16 +26,10 @@ public class WidgetSettings extends AppCompatActivity {
         }
         List<Server> servers = Servers.all();
         String before = Widgets.choices(this).getString(String.valueOf(widget), null);
-        String[] names = new String[servers.size() + 1];
-        names[0] = getString(R.string.widget_in_use);
+        String[] names = names(this, servers);
         int checked = before == null ? 0 : -1;
         for (int i = 0; i < servers.size(); i++) {
-            Server server = servers.get(i);
-            // Two accounts on the same server are told apart by who they are of.
-            boolean alone = servers.stream().filter((other) -> other.url.equals(server.url)).count() == 1;
-            String host = Uri.parse(server.url).getAuthority();
-            names[i + 1] = alone ? host : host + ", " + server.person;
-            if (server.id.equals(before)) checked = i + 1;
+            if (servers.get(i).id.equals(before)) checked = i + 1;
         }
         new AlertDialog.Builder(this)
             .setTitle(R.string.widget_server)
@@ -48,5 +43,20 @@ public class WidgetSettings extends AppCompatActivity {
             .setNegativeButton(R.string.share_cancel, null)
             .setOnDismissListener((dialog) -> finish())
             .show();
+    }
+
+    /** With the lock of the app on they are only counted: whoever holds the phone gets here. */
+    static String[] names(Context context, List<Server> servers) {
+        String[] names = new String[servers.size() + 1];
+        names[0] = context.getString(R.string.widget_in_use);
+        for (int i = 0; i < servers.size(); i++) {
+            Server server = servers.get(i);
+            // Two accounts on the same server are told apart by who they are of.
+            boolean alone = servers.stream().filter((other) -> other.url.equals(server.url)).count() == 1;
+            String host = Uri.parse(server.url).getAuthority();
+            if (Widgets.quiet()) names[i + 1] = context.getString(R.string.widget_server_number, i + 1);
+            else names[i + 1] = alone ? host : host + ", " + server.person;
+        }
+        return names;
     }
 }

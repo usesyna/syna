@@ -111,7 +111,7 @@ final class Widgets {
     }
 
     /** The lock of the app is on: nothing but numbers. */
-    private static boolean quiet() {
+    static boolean quiet() {
         return Lock.after() != Lock.NEVER;
     }
 

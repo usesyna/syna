@@ -18,11 +18,9 @@ struct ServerChoice: AppEntity {
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 
     static var all: [ServerChoice] {
-        let places = Glance.shared.known?.places ?? []
-        return [inUse] + places.map { place in
-            // Two accounts on the same server are told apart by who they are of.
-            let alone = places.filter { $0.host == place.host }.count == 1
-            return .init(id: place.id.uuidString, name: alone ? place.host : "\(place.host), \(place.person)")
+        guard let known = Glance.shared.known else { return [inUse] }
+        return [inUse] + zip(known.places, known.names).enumerated().map { index, one in
+            .init(id: one.0.id.uuidString, name: one.1 ?? String(localized: "server \(index + 1)"))
         }
     }
 }

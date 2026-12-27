@@ -48,5 +48,6 @@
     <string name="widget_photo">Foto</string>
     <string name="widget_voice">Voce</string>
     <string name="widget_server">Server</string>
+    <string name="widget_server_number">Server %1$d</string>
     <string name="widget_in_use">Quello in uso</string>
 </resources>

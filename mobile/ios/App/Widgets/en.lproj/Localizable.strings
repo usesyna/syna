@@ -1,5 +1,6 @@
 "server" = "Server";
 "server.inUse" = "The one in use";
+"server %lld" = "Server %lld";
 "today.name" = "My things today";
 "today.about" = "What is assigned to you and due today or late.";
 "today.none" = "Nothing due today.";

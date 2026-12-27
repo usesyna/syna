@@ -181,6 +181,18 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(links.take(for: second), .none)
     }
 
+    func testWithTheLockOnTheSettingsNameNobody() async throws {
+        let stub = await Stub { _ in .json(["tasks": []]) }
+        _ = try await signIn(stub)
+        let host = try XCTUnwrap(widgets.store.known?.places.first?.host)
+        XCTAssertEqual(widgets.store.known?.names, [host])
+        _ = try await signIn(stub, "b")
+        XCTAssertEqual(widgets.store.known?.names, ["\(host), a@example.com", "\(host), b@example.com"])
+        widgets.setQuiet(true)
+        XCTAssertEqual(widgets.store.known?.names, [nil, nil])
+        XCTAssertEqual(ServerChoice.all.map(\.name), ["The one in use", "Server 1", "Server 2"])
+    }
+
     /// Only the camera of the capture, and only while it can take a photo: whatever has the focus.
     func testOnlyTheCameraOfTheCaptureIsPressed() async throws {
         let page = WKWebView()

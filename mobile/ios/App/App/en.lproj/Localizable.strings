@@ -2,4 +2,5 @@
 "PUSH_QUIET" = "New message";
 "server" = "Server";
 "server.inUse" = "The one in use";
+"server %lld" = "Server %lld";
 "today.name" = "My things today";

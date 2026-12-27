@@ -1,5 +1,6 @@
 "server" = "Server";
 "server.inUse" = "Quello in uso";
+"server %lld" = "Server %lld";
 "today.name" = "Le mie cose di oggi";
 "today.about" = "Ciò che è assegnato a te e scade oggi o è in ritardo.";
 "today.none" = "Niente in scadenza oggi.";
