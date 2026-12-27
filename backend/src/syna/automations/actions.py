@@ -1407,7 +1407,8 @@ async def _record_write(
     read: Collection[uuid.UUID] = (),
 ) -> None:
     """Write the block, if the owner may still edit the page where the sources were chosen
-    and every input is still readable by everyone who reads the page; ``read``, the items
+    and every input is still readable by everyone who reads the page, who may know of all the
+    people its rows named (``provenance``, with ``rows.with_people``); ``read``, the items
     a draft read itself, also still in the rule's project (:func:`_left_rule_project`).
 
     The inputs and their projects are locked before the page, in the order a change of
@@ -1434,6 +1435,8 @@ async def _record_write(
     )
     usable = await current_levels(ctx, inputs, scope, lock=True) is not None
     usable = usable and not await _left_rule_project(ctx, read)
+    outside = await _outside_readers(ctx.session, page.workspace_id, *chosen_for)
+    usable = usable and not await _names_too_many(ctx, outside, provenance)
     fresh = await _editable_page(ctx, page.id, lock=True)
     if fresh is None or (fresh.project_id, fresh.level_rank) != chosen_for:
         await ctx.session.commit()
@@ -1609,6 +1612,9 @@ async def living_block(ctx: RunContext) -> None:
     model writes for it (:func:`_living_queries`) run beside it, with the same reader.
     """
     from syna.ask.provenance import Provenance, marked, private_projects, source_of
+    from syna.ask.service import passages_of
+    from syna.ask.versions import read as read_versions
+    from syna.databases.rows import with_people
 
     action: RuleLivingBlockAction = ctx.action
     binding = await ctx.session.scalar(
@@ -1643,6 +1649,11 @@ async def living_block(ctx: RunContext) -> None:
         ),
     )
     private = await private_projects(ctx.session, ctx.principal.user_id)
+    # Who is outside knows only some of the people the rows name.
+    outside = await _outside_readers(
+        ctx.session, page.workspace_id, page.project_id, page.level_rank
+    )
+    told = [*outside, *([ctx.caller] if ctx.caller is not None else [])]
     read = Provenance()
     zone = ZoneInfo(get_settings(ctx.workspace).time_zone)
     now = datetime.now(UTC).astimezone(zone)
@@ -1659,6 +1670,7 @@ async def living_block(ctx: RunContext) -> None:
                 # Only what may reach the model: content above the ceiling takes no place.
                 within_ceiling=True,
                 match="any",
+                told_to=told,
             )
             for query in queries
         ]
@@ -1694,6 +1706,14 @@ async def living_block(ctx: RunContext) -> None:
         read.add(item)
         texts.setdefault(item.id, []).append(passage.text)
     provenance = marked(read, private).dump()
+    if outside:
+        everybody = [reader, *told]
+        provenance = await with_people(ctx.session, everybody, provenance)
+        found_in = passages_of(passage for passage in passages if passage.item_id in texts)
+        versions = await read_versions(ctx.session, found_in, everybody)
+        if any(version.revision == "" for version in versions.values()):
+            # Changed since it was found: whom its text named then is not known.
+            raise SourcesChanged()
     sources = [
         Source(item_id, items[item_id].title, "\n".join(parts), items[item_id].level_rank)
         for item_id, parts in texts.items()
@@ -2218,9 +2238,9 @@ async def digest(ctx: RunContext) -> None:
             await _preview_write(ctx, existing, shapes.listed(statements))
             continue
         inputs = [item.id for item in changed]
-        if await _names_too_many(ctx, await _outside_readers(ctx.session, *place), frozen):
-            raise SourcesChanged()
         if drafted is not None:
+            if await _names_too_many(ctx, await _outside_readers(ctx.session, *place), frozen):
+                raise SourcesChanged()
             assert page is not None
             statements = await _telling_waiting(ctx, statements, changed)
             await _prepare_page_draft(ctx, page, scope, statements, inputs, *drafted, since)
@@ -2230,7 +2250,7 @@ async def digest(ctx: RunContext) -> None:
             continue
         assert page is not None
         await _record_write(
-            ctx, binding, page, shapes.listed(statements), NOTHING_CHANGED, inputs, provenance
+            ctx, binding, page, shapes.listed(statements), NOTHING_CHANGED, inputs, frozen
         )
 
 
@@ -2340,11 +2360,6 @@ async def publish_draft(
     if page is None:
         ctx.skip("page_unavailable")
         return
-    outside = await _outside_readers(
-        ctx.session, page.workspace_id, page.project_id, page.level_rank
-    )
-    if await _names_too_many(ctx, outside, draft.provenance):
-        raise SourcesChanged()
     # On the first approval the block and its binding come with the content, once every
     # check passed: a refused approval leaves the page as it was.
     binding = await ctx.session.scalar(

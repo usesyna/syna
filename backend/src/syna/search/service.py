@@ -1564,6 +1564,7 @@ async def retrieve(
     rewritten: Rewritten | None = None,
     rank_verified: bool = False,
     lexical_only: bool = False,
+    told_to: Sequence[Principal] = (),
 ) -> list[RetrievedChunk]:
     """The ``k`` passages that best match ``query`` among what the caller can read.
 
@@ -1581,6 +1582,8 @@ async def retrieve(
 
     Pass ``rewritten`` when a model wrote ``query`` from earlier answers (see
     :class:`Rewritten`). With ``lexical_only`` the search skips query embedding.
+    ``told_to`` are others who will read what is written from the passages: each passage has
+    the text they and the caller read together.
     """
     query = _clean(query)
     workspaces = await _workspaces(
@@ -1590,7 +1593,7 @@ async def retrieve(
         return []
     return await _passages(
         session,
-        _visibility(principal),
+        dataclasses.replace(_visibility(principal), principals=(principal, *told_to)),
         principal.user_id,
         query,
         workspaces,
