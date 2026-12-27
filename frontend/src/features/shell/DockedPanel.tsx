@@ -89,6 +89,7 @@ export function DockedPanel({ label, open, onOpenChange, children, className }: 
         {createPortal(
           <aside
             aria-label={label}
+            inert
             className={cn(
               panelMode === 'sheet' ? phoneSheetClasses : overlaySheetClasses,
               className,

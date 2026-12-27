@@ -72,6 +72,8 @@ test('a dialog opened from it stays above it and in use', async () => {
   const name = screen.getByRole('textbox', { name: 'Name' })
   expect(name).toHaveValue('Quay')
   expect(name).toHaveFocus()
+  // What is behind the dialog is out of reach for a screen reader too.
+  expect(document.querySelector('aside[aria-label="Notes"]')).toHaveAttribute('inert')
 
   await userEvent.keyboard('{Escape}')
   expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull()
