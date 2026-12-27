@@ -254,6 +254,16 @@ def question_terms(question: str) -> QuestionTerms:
     return QuestionTerms(terms, excluded)
 
 
+# As ``websearch_to_tsquery`` takes them, once ``unaccent`` made every dash one.
+_DASH = r"-\u2010\u2011\u2013\u2014\u2212"
+_EXCLUDED = re.compile(rf'(?<!\w)[{_DASH}][{_DASH}\s]*("[^"]*"?|[^\s"]+)')
+
+
+def without_excluded(query: str) -> str:
+    """The query without the words it leaves out (``-word``, ``-"some words"``)."""
+    return " ".join(_EXCLUDED.sub(" ", query).split())
+
+
 def term_matches(word: str, term: str) -> bool:
     """Whether a folded word stands for a folded query term: same word or same stem, roughly."""
     if word == term:

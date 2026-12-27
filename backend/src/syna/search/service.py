@@ -41,7 +41,7 @@ import json
 import math
 import uuid
 from collections import Counter
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import combinations
@@ -116,6 +116,7 @@ from syna.search.text import (
     term_query,
     text_query,
     title_matches,
+    without_excluded,
 )
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces import people
@@ -953,49 +954,89 @@ async def _as_read(
     question: QuestionTerms | None,
 ) -> list[_Scored]:
     """``scored`` with the text its readers read (``memory.access.texts_for``). An item whose
-    text is not the one stored is found by the words of its own, and once: neither a word
-    left out nor the vector of the whole text brings it."""
+    text is not the one stored is found by the words of its own, and once, with its passage
+    that answers best: the vector of the whole text does not bring it. Of a row whose text is
+    the one stored, only its passages: a summary may tell what the row said before."""
     texts = await access.texts_for(session, principals, [entry.candidate for entry in scored])
     if not texts:
         return scored
+    stored = {
+        chunk_id: (passage, body, " ".join(labels or ()))
+        for chunk_id, passage, body, labels in await session.execute(
+            select(MemoryChunk.id, MemoryChunk.body, MemoryItem.body, MemoryItem.labels)
+            .join(MemoryItem, MemoryItem.id == MemoryChunk.item_id)
+            .where(
+                MemoryChunk.id.in_(
+                    [e.candidate.chunk_id for e in scored if e.candidate.item_id in texts]
+                )
+            )
+        )
+    }
+    own = {
+        entry.candidate.item_id: (entry.candidate.title or "", stored[entry.candidate.chunk_id][2])
+        for entry in scored
+        if texts.get(entry.candidate.item_id) is not None and entry.candidate.chunk_id in stored
+    }
+    found = await _best_passages(session, own, texts, query, question) if own else {}
+    kept = []
+    for entry in scored:
+        item_id, chunk_id = entry.candidate.item_id, entry.candidate.chunk_id
+        if item_id not in texts:
+            kept.append(entry)
+        elif texts[item_id] is None:
+            passage, body, _ = stored.get(chunk_id, (None, "", ""))
+            if passage in chunk_text(body):
+                kept.append(entry)
+        elif item_id in found:
+            kept.append(dataclasses.replace(entry, text=found.pop(item_id)))
+    return kept
+
+
+async def _best_passages(
+    session: AsyncSession,
+    own: dict[uuid.UUID, tuple[str, str]],
+    texts: Mapping[uuid.UUID, str | None],
+    query: str,
+    question: QuestionTerms | None,
+) -> dict[uuid.UUID, str]:
+    """Of each of these items (its title and labels), the passage of its text in ``texts``
+    that matches best."""
     pieces = values(
         column("item_id", Uuid),
         column("ordinal", Integer),
         column("title", String),
+        column("labels", String),
         column("body", String),
         name="read_pieces",
     ).data(
         [
-            (item_id, ordinal, title or "", piece)
-            for item_id, title in {
-                entry.candidate.item_id: entry.candidate.title for entry in scored
-            }.items()
-            if item_id in texts
-            for ordinal, piece in enumerate(chunk_text(texts[item_id]))
+            (item_id, ordinal, title, labels, piece)
+            for item_id, (title, labels) in own.items()
+            for ordinal, piece in enumerate(chunk_text(texts[item_id] or ""))
         ]
+        or [(uuid.uuid4(), 0, "", "", "")]
     )
+    vector = document_vector(pieces.c.title, pieces.c.body, pieces.c.labels)
+    matches = vector.op("@@", return_type=Boolean)
+    stmt = select(pieces.c.item_id, pieces.c.body)
     if question is not None and question.terms:
         wanted = [q for q in await _term_queries(session, question.terms) if q]
-        queries = [_tsquery(q) for q in wanted]
+        if not wanted:
+            return {}
+        asked = _tsquery(_any_of(wanted))
+        if question.excluded:
+            left_out = await _term_queries(session, [Term(word) for word in question.excluded])
+            if any(left_out):
+                stmt = stmt.where(~matches(_tsquery(_any_of([q for q in left_out if q]))))
     else:
-        queries = [select(text_query(literal(query))).scalar_subquery()]
-    vector = document_vector(pieces.c.title, pieces.c.body)
+        asked = select(text_query(literal(query))).scalar_subquery()
+    rows = await session.execute(
+        stmt.where(matches(asked)).order_by(func.ts_rank(vector, asked, 1).desc(), pieces.c.ordinal)
+    )
     found: dict[uuid.UUID, str] = {}
-    if queries:
-        matching = or_(*(vector.op("@@", return_type=Boolean)(q) for q in queries))
-        rows = await session.execute(
-            select(pieces.c.item_id, pieces.c.body).where(matching).order_by(pieces.c.ordinal)
-        )
-        for item_id, body in rows:
-            found.setdefault(item_id, body)
-    kept = []
-    for entry in scored:
-        item_id = entry.candidate.item_id
-        if item_id not in texts:
-            kept.append(entry)
-        elif item_id in found:
-            kept.append(dataclasses.replace(entry, text=found.pop(item_id)))
-    return kept
+    for item_id, body in rows:
+        found.setdefault(item_id, body)
+    return found
 
 
 async def _ranked_chunks(
@@ -1016,6 +1057,12 @@ async def _ranked_chunks(
     base = _readable_chunks(
         visibility, _CANDIDATE_COLUMNS, workspaces, project_ids, filters, within_ceiling
     )
+    asked = query
+    if (kept := without_excluded(query)) != query and await people.outside(
+        session, visibility.principals
+    ):
+        # What a word left out takes away would tell who is named: it counts only below.
+        query = kept
     question = question_terms(query) if match == "any" else None
     if question is not None and question.terms:
         lists = [await _any_word_candidates(session, base, question)]
@@ -1057,7 +1104,8 @@ async def _ranked_chunks(
             score += TITLE_BOOST
         scored.append(_Scored(candidate, score))
     scored.sort(key=lambda entry: (-entry.score, str(entry.candidate.chunk_id)))
-    scored = await _as_read(session, visibility.principals, scored, query, question)
+    question = question_terms(asked) if match == "any" else None
+    scored = await _as_read(session, visibility.principals, scored, asked, question)
     return scored, "hybrid" if query_vectors else "text", notice
 
 
