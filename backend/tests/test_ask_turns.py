@@ -7,8 +7,8 @@ import uuid
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.ask import conversations, service
 from syna.ask import router as ask_router
-from syna.ask import service
 from syna.ask.models import AskTurn
 from syna.ask.schemas import AskRequest
 from syna.memory import service as memory
@@ -366,3 +366,41 @@ async def test_saved_rewrite_follows_private_source_on_reload(world, fake, monke
     result = await world.owner.client.get(f"/ask/conversations/{first['conversation_id']}")
     assert result.json()["turns"][-1]["query"] == question
     assert not result.json()["turns"][0]["sources"]
+
+
+async def test_a_verified_answer_is_found_behind_newer_ones_and_follows_access(
+    db: AsyncSession,
+    world: World,
+    fake: FakeChat,
+    falcon: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(conversations, "VERIFIED_AT_ONCE", 1)
+
+    async def found(client, workspace_id: str) -> bool:
+        response = await client.get("/ask/verified-answer", params={"workspace_id": workspace_id})
+        assert response.status_code == 200, response.text
+        return response.json()["found"]
+
+    assert not await found(world.editor.client, world.acme)
+    first = await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+    assert first["sources"]
+    assert await found(world.editor.client, world.acme)
+    # It is the caller's own answer, of that workspace.
+    assert not await found(world.owner.client, world.acme)
+    assert not await found(world.outsider.client, world.acme)
+
+    # Newer ones that do not count: stopped, without sources, not answered.
+    for change in ({"stopped": True}, {"sources": []}, {"outcome": "not_covered"}):
+        other = await ask(world.editor.client, "What does the falcon eat?", workspace_id=world.acme)
+        turn = await db.get_one(AskTurn, uuid.UUID(other["id"]))
+        for name, value in change.items():
+            setattr(turn, name, value)
+        await db.commit()
+    assert await found(world.editor.client, world.acme)
+
+    # Nor does it, once something it relied on is out of reach.
+    for item_id in (await db.get_one(AskTurn, uuid.UUID(first["id"]))).item_ids:
+        await memory.raise_level(db, world.owner.principal, item_id, 20)
+    await db.commit()
+    assert not await found(world.editor.client, world.acme)

@@ -58,6 +58,7 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    tuple_,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -106,6 +107,8 @@ TITLE_LENGTH = 120
 TITLE_TIMEOUT = 5
 # How much of a source is looked at for what it says about an answer.
 MAX_READ = 200_000
+# How many answers are checked at a time for one whose source can be opened.
+VERIFIED_AT_ONCE = 20
 
 
 async def title_from_question(
@@ -568,6 +571,40 @@ async def turns_of(session: AsyncSession, conversation: AskConversation) -> list
             .order_by(AskTurn.created_at, AskTurn.id)
         )
     )
+
+
+async def has_verified_answer(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> bool:
+    """Whether a finished answer to the caller in a workspace, with everything it relied on
+    still readable, has a source they can open. The newest answers are looked at first."""
+    stmt = (
+        select(AskTurn)
+        .join(AskConversation, AskConversation.id == AskTurn.conversation_id)
+        .where(
+            *await _visible(session, principal),
+            AskConversation.workspace_id == workspace_id,
+            AskTurn.outcome == "answered",
+            AskTurn.stopped.is_(False),
+            func.jsonb_array_length(AskTurn.sources) > 0,
+        )
+        .order_by(AskTurn.created_at.desc(), AskTurn.id.desc())
+        .limit(VERIFIED_AT_ONCE)
+    )
+    older: list[ColumnElement[bool]] = []
+    while True:
+        turns = list(await session.scalars(stmt.where(*older)))
+        if not turns:
+            return False
+        references = await _references(session, principal, turns)
+        for turn in turns:
+            if _readable(turn, references):
+                sources, _ = _sources(turn, references, turn_readable=True)
+                if any(source.state == "available" for source in sources):
+                    return True
+        if len(turns) < VERIFIED_AT_ONCE:
+            return False
+        older = [tuple_(AskTurn.created_at, AskTurn.id) < (turns[-1].created_at, turns[-1].id)]
 
 
 def _item_ids(turn: AskTurn) -> set[uuid.UUID]:

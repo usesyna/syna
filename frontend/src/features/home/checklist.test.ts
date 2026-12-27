@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  audienceOf,
-  buildChecklist,
-  hasVerifiedAnswer,
-  isSettled,
-  indexingSources,
-} from './checklist'
+import { audienceOf, buildChecklist, isSettled, indexingSources } from './checklist'
 
 const base = {
   kind: 'company' as const,
@@ -225,36 +219,6 @@ describe('buildChecklist', () => {
       expect(audienceOf('viewer')).toBe('reader')
       expect(audienceOf('guest')).toBeUndefined()
     })
-  })
-})
-
-describe('hasVerifiedAnswer', () => {
-  const source = { state: 'available' }
-  const turn = (patch: object) => ({
-    outcome: 'answered',
-    stopped: false,
-    sources: [source],
-    ...patch,
-  })
-  const check = (...turns: object[]) =>
-    hasVerifiedAnswer({ turns } as unknown as Parameters<typeof hasVerifiedAnswer>[0])
-
-  it('counts a finished answer with a readable source', () => {
-    expect(check(turn({}))).toBe(true)
-  })
-
-  it('does not count a question without sources, stopped, restricted or not answered', () => {
-    expect(check()).toBe(false)
-    expect(check(turn({ sources: [] }))).toBe(false)
-    expect(check(turn({ outcome: 'not_covered' }))).toBe(false)
-    expect(check(turn({ outcome: 'provider_error' }))).toBe(false)
-    expect(check(turn({ stopped: true }))).toBe(false)
-    expect(check(turn({ withheld: true }))).toBe(false)
-    expect(check(turn({ sources: [{ state: 'restricted' }, { state: 'removed' }] }))).toBe(false)
-  })
-
-  it('counts a later successful turn after an unanswered one', () => {
-    expect(check(turn({ sources: [] }), turn({}))).toBe(true)
   })
 })
 

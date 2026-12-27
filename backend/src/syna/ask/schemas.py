@@ -479,6 +479,10 @@ class AskConversationListItem(AskConversationOut):
     has_pending_proposal: bool
 
 
+class AskVerifiedAnswer(BaseModel):
+    found: bool
+
+
 class AskConversationPage(BaseModel):
     items: list[AskConversationListItem]
     total: int

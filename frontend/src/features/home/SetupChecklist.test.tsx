@@ -190,8 +190,8 @@ it('says so when progress cannot be read, and restores it on retry', async () =>
   let fail = true
   const unmount = mount((url) => {
     const path = url.pathname
-    if (path.endsWith('/ask/conversations')) {
-      return fail ? Response.json({}, { status: 500 }) : Response.json({ items: [], total: 0 })
+    if (path.endsWith('/ask/verified-answer')) {
+      return fail ? Response.json({}, { status: 500 }) : Response.json({ found: false })
     }
     if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
     if (path.endsWith('/projects')) return Response.json([project])
@@ -217,7 +217,7 @@ it('hides the first steps with a way to undo it', async () => {
   const unmount = mount((url) => {
     const path = url.pathname
     if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
-    if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
+    if (path.endsWith('/ask/verified-answer')) return Response.json({ found: false })
     if (path.endsWith('/projects')) return Response.json([project])
     if (path.endsWith('/rules'))
       return Response.json({ external_processing_max_rank: null, models: [] })
@@ -252,7 +252,7 @@ it('reads nothing while the guide is hidden, and starts again when it is shown',
   try {
     expect(await screen.findByRole('region', { name: 'First steps' })).toBeVisible()
     expect(seen.some((path) => path.endsWith('/memory/items'))).toBe(true)
-    expect(seen.some((path) => path.endsWith('/ask/conversations'))).toBe(true)
+    expect(seen.some((path) => path.endsWith('/ask/verified-answer'))).toBe(true)
   } finally {
     shown()
   }
@@ -269,7 +269,7 @@ it('asks across the workspace and takes an editor model from the workspace rules
     if (path.endsWith('/instance')) {
       return Response.json({ capabilities: [], services: { chat_model: false } })
     }
-    if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
+    if (path.endsWith('/ask/verified-answer')) return Response.json({ found: false })
     if (path.endsWith('/projects')) {
       return Response.json([
         { ...project, role: 'editor' },
@@ -363,38 +363,10 @@ it('keeps the project of a page started at once, and not for another person', as
   expect(localStorage.getItem('syna.setup-first-page.ada.other')).toBeNull()
 })
 
-const turn = (sources: { state: string }[]) => ({
-  outcome: 'answered',
-  stopped: false,
-  withheld: false,
-  sources,
-})
-
-function history(
-  conversation: (id: string) => Response,
-  count: number,
-): (url: URL) => Response | undefined {
-  return (url) => {
-    const path = url.pathname
-    if (path.endsWith('/ask/conversations')) {
-      const offset = Number(url.searchParams.get('offset') ?? 0)
-      const limit = Number(url.searchParams.get('limit') ?? 30)
-      const items = Array.from({ length: count }, (_, index) => ({ id: `c${index + 1}` })).slice(
-        offset,
-        offset + limit,
-      )
-      return Response.json({ items, total: count })
-    }
-    const detail = /\/ask\/conversations\/(c\d+)$/.exec(path)
-    const id = detail?.[1]
-    return id ? conversation(id) : undefined
-  }
-}
-
 const quiet = (url: URL) => {
   const path = url.pathname
   if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
-  if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
+  if (path.endsWith('/ask/verified-answer')) return Response.json({ found: false })
   if (path.endsWith('/projects')) return Response.json([project])
   if (path.endsWith('/rules')) {
     return Response.json({
@@ -407,59 +379,12 @@ const quiet = (url: URL) => {
   return Response.json([])
 }
 
-it('finds a verified answer behind more than five newer conversations', async () => {
-  await i18n.changeLanguage('en')
-  const unmount = mount((url) => {
-    const read = history(
-      (id) =>
-        Response.json({
-          id,
-          turns: [turn(id === 'c12' ? [{ state: 'available' }] : [])],
-        }),
-      12,
-    )(url)
-    return read ?? quiet(url)
-  })
-  try {
-    await waitFor(() => expect(document.querySelector('[class*="h-40"]')).toBeNull())
-    expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
-    expect(screen.queryByRole('alert')).toBeNull()
-  } finally {
-    unmount()
-  }
-})
-
-it('follows the history past its first page to find a verified answer', async () => {
-  await i18n.changeLanguage('en')
-  const unmount = mount((url) => {
-    const read = history(
-      (id) =>
-        Response.json({
-          id,
-          turns: [turn(id === 'c130' ? [{ state: 'available' }] : [])],
-        }),
-      150,
-    )(url)
-    return read ?? quiet(url)
-  })
-  try {
-    await waitFor(() => expect(document.querySelector('[class*="h-40"]')).toBeNull())
-    expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
-    expect(screen.queryByRole('alert')).toBeNull()
-  } finally {
-    unmount()
-  }
-})
-
 it('leaves the feed once the answer is verified, even if an optional request failed', async () => {
   await i18n.changeLanguage('en')
   const unmount = mount((url) => {
     if (url.pathname.endsWith('/invites')) return Response.json({}, { status: 500 })
-    const read = history(
-      (id) => Response.json({ id, turns: [turn([{ state: 'available' }])] }),
-      1,
-    )(url)
-    return read ?? quiet(url)
+    if (url.pathname.endsWith('/ask/verified-answer')) return Response.json({ found: true })
+    return quiet(url)
   })
   try {
     await waitFor(() => expect(document.querySelector('[class*="h-40"]')).toBeNull())
@@ -470,16 +395,11 @@ it('leaves the feed once the answer is verified, even if an optional request fai
   }
 })
 
-it('offers a retry when a conversation could not be read', async () => {
+it('offers a retry when it cannot be told whether an answer was verified', async () => {
   await i18n.changeLanguage('en')
-  const unmount = mount((url) => {
-    const read = history(
-      (id) =>
-        id === 'c1' ? Response.json({}, { status: 500 }) : Response.json({ id, turns: [turn([])] }),
-      2,
-    )(url)
-    return read ?? quiet(url)
-  })
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/ask/verified-answer') ? Response.json({}, { status: 500 }) : quiet(url),
+  )
   try {
     expect(await screen.findByText("We couldn't check your progress.")).toBeVisible()
   } finally {
@@ -544,12 +464,7 @@ it('asks the first question in its row, with suggestions, and keeps the answer a
   answering()
   const unmount = mount((url) => {
     const path = url.pathname
-    if (path.endsWith('/ask/conversations')) {
-      return Response.json({ items: asks.length ? [{ id: 'c1' }] : [], total: asks.length })
-    }
-    if (path.endsWith('/ask/conversations/c1')) {
-      return Response.json({ id: 'c1', turns: [turn([{ state: 'available' }])] })
-    }
+    if (path.endsWith('/ask/verified-answer')) return Response.json({ found: asks.length > 0 })
     return quiet(url)
   })
   try {

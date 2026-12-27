@@ -102,6 +102,7 @@ from syna.ask.schemas import (
     AskUnansweredOut,
     AskUnansweredPage,
     AskUnansweredUpdate,
+    AskVerifiedAnswer,
     Notice,
     TurnMode,
     UnansweredKind,
@@ -111,7 +112,7 @@ from syna.ask.schemas import (
 from syna.ask.service import AskResult, AskStart, HistoryTurn
 from syna.auth.models import User
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, still_valid
-from syna.db import SessionDep, SessionLocal
+from syna.db import ONLY_READS, SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
 from syna.permissions import Principal, ProjectAccess, require_project_role
@@ -733,6 +734,16 @@ async def list_ask_conversations(
             for row in rows
         ],
         total=total,
+    )
+
+
+@router.get("/ask/verified-answer", dependencies=ONLY_READS)
+async def get_ask_verified_answer(
+    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AskVerifiedAnswer:
+    """Whether the caller has an answer in this workspace with a source they can open now."""
+    return AskVerifiedAnswer(
+        found=await conversations.has_verified_answer(session, principal, workspace_id)
     )
 
 

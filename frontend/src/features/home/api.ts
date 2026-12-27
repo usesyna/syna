@@ -4,8 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
-import { askKeys, getConversation } from '@/features/ask/api'
-import { hasVerifiedAnswer } from './checklist'
+import { askKeys } from '@/features/ask/api'
 
 export type SampleStatus = Schemas['SampleWorkspaceStatus']
 
@@ -191,50 +190,19 @@ export function useWroteContent(workspaceId: string, userId: string, enabled: bo
   })
 }
 
-const SCAN = 10
-const HISTORY_PAGE = 100
-
-/**
- * Whether one of the workspace's conversations holds a finished answer with a source the person
- * can read. The history is followed page by page, newest first, a few conversations at a time,
- * until one qualifies or none is left, so an early answer is never missed behind newer questions.
- * A conversation that cannot be opened fails the query unless an answer was found: it may have
- * been the one.
- */
+/** Whether the person has an answer in the workspace with a source they can open now. */
 export function useVerifiedAnswer(workspaceId: string) {
-  const queryClient = useQueryClient()
   return useQuery({
     queryKey: askKeys.verifiedAnswer(workspaceId),
     retry: false,
     queryFn: async ({ signal }) => {
-      let unread = false
-      for (let offset = 0; ; offset += HISTORY_PAGE) {
-        const history = await unwrap(
-          api.GET('/api/v1/ask/conversations', {
-            params: {
-              query: { workspace_id: workspaceId, limit: HISTORY_PAGE, offset },
-            },
-            signal,
-          }),
-        )
-        for (let start = 0; start < history.items.length; start += SCAN) {
-          const chunk = await Promise.allSettled(
-            history.items.slice(start, start + SCAN).map((item) =>
-              queryClient.fetchQuery({
-                queryKey: askKeys.conversation(item.id),
-                queryFn: ({ signal }) => getConversation(item.id, signal),
-              }),
-            ),
-          )
-          if (chunk.some((read) => read.status === 'fulfilled' && hasVerifiedAnswer(read.value))) {
-            return true
-          }
-          if (chunk.some((read) => read.status === 'rejected')) unread = true
-        }
-        if (!history.items.length || offset + history.items.length >= history.total) break
-      }
-      if (unread) throw new Error('A conversation could not be read')
-      return false
+      const { found } = await unwrap(
+        api.GET('/api/v1/ask/verified-answer', {
+          params: { query: { workspace_id: workspaceId } },
+          signal,
+        }),
+      )
+      return found
     },
   })
 }

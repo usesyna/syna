@@ -1,5 +1,3 @@
-import type { ConversationDetail } from '@/features/ask/api'
-
 export type StepId =
   'project' | 'content' | 'browse' | 'shared' | 'model' | 'answer' | 'source' | 'invite' | 'agent'
 
@@ -166,21 +164,6 @@ export function buildChecklist(input: ChecklistInput): Step[] {
 /** True once every step is known: the checklist is not drawn half-loaded, so it never flashes wrong. */
 export function isSettled(steps: Step[]): steps is (Step & { done: boolean })[] {
   return steps.every((step) => step.done !== undefined)
-}
-
-/**
- * Whether a conversation holds a finished answer with at least one source the person can
- * read. A question that was only asked, stopped, answered without sources, withheld or refused does not
- * count.
- */
-export function hasVerifiedAnswer(conversation: Pick<ConversationDetail, 'turns'>): boolean {
-  return conversation.turns.some(
-    (turn) =>
-      turn.outcome === 'answered' &&
-      !turn.stopped &&
-      !turn.withheld &&
-      turn.sources.some((source) => source.state === 'available'),
-  )
 }
 
 interface SourceLike {
