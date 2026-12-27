@@ -22,7 +22,7 @@ NOT_WALKED: dict[str, str] = {
     "/mcp/claude-code/install/{grant}": "single use, for the session that asked for it",
     "/mcp/claude-code/install/{grant}/bootstrap": "single use, a script without content",
     "/databases/{database_id}/places": "asks the address service, about no content",
-    "/capture/{capture_id}/files/{file_id}": "files come only by e-mail: test_capture_mail",
+    "/capture/{capture_id}/files/{file_id}": "files of the person's own inbox: test_capture_files",
     "/connections/{connection_id}/capture-address": "needs the mail connector",
     "/linked/hello": "what this server says of itself: test_linked_servers",
     "/linked/me": "the caller themselves, for a linked server only",
@@ -545,6 +545,7 @@ WRITES = """
 /bots/{bot_id}/tokens/{token_id}/rotate
 /capture
 /capture/address
+/capture/files
 /capture/mail/inbound
 /capture/mail/resend
 /capture/tokens

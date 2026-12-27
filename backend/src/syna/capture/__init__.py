@@ -26,13 +26,19 @@ its prefix).
   cross-origin access.
 * The share target of the installed web app points at the same page.
 * Other clients (a phone shortcut, a script) use a capture token.
+* Files (photos, recordings, anything) come with ``POST /capture/files``, at most
+  ``limits.CAPTURE_FILES`` for each capture, under the size limit of any upload and with the
+  type their content says. They are kept as those of a mail, below.
+* A client that may send twice, because an answer was lost, sends the same ``attempt_id``:
+  the inbox keeps a receipt of it (``capture_receipts``) and adds nothing the second time.
 * Mail sent or forwarded to the person's private capture address, from the address of
   their account (``syna.capture.inbound``). Such a capture keeps its sender and its
   files (``capture_files``, in the blob store); filing it adds the files to the project
   at the level of what was filed, discarding it purges them.
 
 CSRF and CORS: the session cookie is ``SameSite=Lax``, so a cross-site form or
-script cannot post with it, and ``POST /capture`` takes JSON only. No CORS
+script cannot post with it, and writes that come from another site with it are
+refused (``syna.cross_site``). No CORS
 headers are added for capture: browsers post from the instance's own pages,
 other clients are not browsers.
 

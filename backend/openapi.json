@@ -9769,6 +9769,19 @@
       },
       "CaptureCreate": {
         "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.",
+            "title": "Attempt Id"
+          },
           "client": {
             "anyOf": [
               {
@@ -9862,7 +9875,7 @@
             "$ref": "#/components/schemas/CaptureFetch"
           },
           "files": {
-            "description": "The files of a mail.",
+            "description": "Its files: added by you, or of a mail.",
             "items": {
               "$ref": "#/components/schemas/CaptureFileOut"
             },
@@ -10158,7 +10171,7 @@
             "$ref": "#/components/schemas/CaptureFetch"
           },
           "files": {
-            "description": "The files of a mail.",
+            "description": "Its files: added by you, or of a mail.",
             "items": {
               "$ref": "#/components/schemas/CaptureFileOut"
             },
@@ -10400,6 +10413,100 @@
           }
         },
         "title": "CaptureUpdate",
+        "type": "object"
+      },
+      "CaptureWithFiles": {
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.",
+            "title": "Attempt Id"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "bookmarklet, share, or the name of a client.",
+            "title": "Client"
+          },
+          "files": {
+            "description": "Photos, recordings and any other file.",
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "format": "binary",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text selected on the page.",
+            "title": "Text"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "CaptureWithFiles",
         "type": "object"
       },
       "CatchUp": {
@@ -21985,6 +22092,19 @@
             "title": "Attachment Ids",
             "type": "array"
           },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.",
+            "title": "Attempt Id"
+          },
           "body": {
             "maxLength": 40000,
             "title": "Body",
@@ -31913,6 +32033,19 @@
             "maxItems": 10,
             "title": "Attachment Ids",
             "type": "array"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.",
+            "title": "Attempt Id"
           },
           "body": {
             "maxLength": 40000,
@@ -68637,7 +68770,7 @@
     },
     "/api/v1/capture": {
       "post": {
-        "description": "Drop a link, selected text, a title or a note into your inbox.\n\nA link without selected text is read in the background: follow `fetch.state`.\nA person adds at most a few hundred captures an hour (429 `capture.rate_limited`)\nand has at most 20 pages being read at a time (429 `capture.too_many_pending`).",
+        "description": "Drop a link, selected text, a title or a note into your inbox.\n\nA link without selected text is read in the background: follow `fetch.state`.\nA person adds at most a few hundred captures an hour (429 `capture.rate_limited`)\nand has at most 20 pages being read at a time (429 `capture.too_many_pending`).\n409 `capture.already_taken` when the same `attempt_id` made one that was filed or\ndeleted since: there is nothing left to send.",
         "operationId": "create_capture",
         "requestBody": {
           "content": {
@@ -68679,6 +68812,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -68867,6 +69010,106 @@
           }
         ],
         "summary": "Get Capture Bookmarklet",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/files": {
+      "post": {
+        "description": "Drop files into your inbox, with or without the rest of a capture.\n\nAt most ten, each within the upload limit of the server. As `POST /capture` otherwise.",
+        "operationId": "create_capture_with_files",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureWithFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Capture With Files",
         "tags": [
           "capture"
         ]
@@ -69610,7 +69853,7 @@
     },
     "/api/v1/capture/{capture_id}/file": {
       "post": {
-        "description": "File into a project as a memory note (the link as its source) or as a page.\n\nNeeds the editor role in the project and a level within your clearance;\nthe files of a mail join the files of the project at the same level, and\nthe capture leaves the inbox.",
+        "description": "File into a project as a memory note (the link as its source) or as a page.\n\nNeeds the editor role in the project and a level within your clearance;\nits files join the files of the project at the same level, and\nthe capture leaves the inbox.",
         "operationId": "file_capture",
         "parameters": [
           {
@@ -69712,7 +69955,7 @@
     },
     "/api/v1/capture/{capture_id}/files/{file_id}": {
       "get": {
-        "description": "A file of a mailed capture, downloaded; its owner alone reaches it.",
+        "description": "A file of a capture, downloaded; its owner alone reaches it.",
         "operationId": "download_capture_file",
         "parameters": [
           {

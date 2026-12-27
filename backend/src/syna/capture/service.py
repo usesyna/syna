@@ -23,10 +23,18 @@ from syna import events, jobs, limits, net, permissions
 from syna.auth.models import User
 from syna.capture import mail
 from syna.capture.extract import MAX_TEXT_CHARS, Readable, TooComplex, readable
-from syna.capture.models import Capture, CaptureAddress, CaptureFile, CaptureToken, FetchState
+from syna.capture.models import (
+    Capture,
+    CaptureAddress,
+    CaptureFile,
+    CaptureReceipt,
+    CaptureToken,
+    FetchState,
+)
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.files import service as files
+from syna.files.extract import detect
 from syna.memory import service as memory
 from syna.pages import document
 from syna.pages import service as pages
@@ -36,7 +44,16 @@ from syna.permissions import Principal, Role
 from syna.ratelimit import RateLimiter
 from syna.security import hash_token, new_token
 from syna.storage.backend import get_storage
-from syna.storage.service import write_blob
+from syna.storage.download import INLINE_TYPES
+from syna.storage.service import (
+    DEFAULT_CONTENT_TYPE,
+    safe_content_type,
+    safe_file_name,
+    too_large_error,
+    upload_limit_bytes,
+    write_blob,
+    write_upload,
+)
 
 CAPTURE_TOKEN_PREFIX = "syna_cap_"
 CLIENT_NAME = "capture"
@@ -56,6 +73,8 @@ MAX_REDIRECTS = 5
 STALE_FETCH = timedelta(minutes=10)
 # A fetch still pending after this long (a worker stopped in the middle) fails for good.
 GIVE_UP_FETCH = timedelta(hours=1)
+# How long an inbox remembers a mail or an attempt it took, to keep it once.
+RECEIPT_TTL = timedelta(days=30)
 _LAST_USED_RESOLUTION = timedelta(minutes=1)
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
 _TEXT_TYPES = ("text/plain",)
@@ -140,6 +159,43 @@ async def _queue_fetch(session: AsyncSession, capture: Capture) -> None:
     )
 
 
+async def has_receipt(session: AsyncSession, owner_id: uuid.UUID, key: str) -> bool:
+    """Whether the inbox already took this message or attempt; old receipts go."""
+    await session.execute(
+        delete(CaptureReceipt).where(
+            CaptureReceipt.owner_id == owner_id,
+            CaptureReceipt.created_at < datetime.now(UTC) - RECEIPT_TTL,
+        )
+    )
+    found = await session.scalar(
+        select(CaptureReceipt.id).where(
+            CaptureReceipt.owner_id == owner_id, CaptureReceipt.message_key == key
+        )
+    )
+    return found is not None
+
+
+async def _earlier_attempt(session: AsyncSession, owner_id: uuid.UUID, key: str) -> Capture | None:
+    """The capture an attempt already made. Two requests with the same one wait for each
+    other until the transaction ends."""
+    lock = f"capture.attempt:{owner_id}:{key}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(lock, 0))))
+    if not await has_receipt(session, owner_id, key):
+        return None
+    capture = await session.scalar(
+        select(Capture)
+        .join(CaptureReceipt, CaptureReceipt.capture_id == Capture.id)
+        .where(CaptureReceipt.owner_id == owner_id, CaptureReceipt.message_key == key)
+    )
+    if capture is None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "capture.already_taken",
+            "This was already captured, then filed or deleted",
+        )
+    return capture
+
+
 async def create_capture(
     session: AsyncSession,
     owner_id: uuid.UUID,
@@ -149,13 +205,33 @@ async def create_capture(
     selection: str | None,
     note: str | None,
     client_name: str | None,
+    attempt_id: uuid.UUID | None = None,
+    uploads: Sequence[UploadFile] = (),
 ) -> Capture:
-    """Drop something into the owner's inbox. A URL without selected text is read later."""
-    if not (url or title or selection or note):
+    """Drop something into the owner's inbox. A URL without selected text is read later.
+
+    Sent again with the same ``attempt_id``, it is there once. The files follow the rules of
+    any upload: their number and size, and a type read from what they hold.
+    """
+    key = f"attempt:{attempt_id}" if attempt_id is not None else None
+    if key is not None:
+        earlier = await _earlier_attempt(session, owner_id, key)
+        if earlier is not None:
+            return earlier
+    if len(uploads) > limits.CAPTURE_FILES:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "capture.too_many_files",
+            f"Add at most {limits.CAPTURE_FILES} files at a time",
+            params={"limit": limits.CAPTURE_FILES},
+        )
+    if any(upload.size is not None and upload.size > upload_limit_bytes() for upload in uploads):
+        raise too_large_error()
+    if not (url or title or selection or note or uploads):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "capture.empty",
-            "Give at least a link, some text, a title or a note",
+            "Give at least a link, some text, a title, a note or a file",
         )
     if url and not selection:
         await _ensure_room_to_fetch(session, owner_id)
@@ -170,6 +246,10 @@ async def create_capture(
     )
     session.add(capture)
     await session.flush()
+    if key is not None:
+        session.add(CaptureReceipt(owner_id=owner_id, message_key=key, capture_id=capture.id))
+    for upload in uploads:
+        await _add_upload(session, capture, upload)
     if url and not selection:
         await _queue_fetch(session, capture)
     return capture
@@ -444,8 +524,9 @@ async def file_capture(
     The usual rules of the project apply: the editor role, a level within the
     caller's clearance (the project default when none is given).
     """
-    title = display_title(capture) or "Captured"
     attached = await files_of(session, [capture.id])
+    named = [file.file_name for file in attached.get(capture.id, [])]
+    title = display_title(capture) or next(iter(named), "Captured")
     if file_as is FileAs.NOTE:
         item = await memory.create_note(
             session,
@@ -491,7 +572,7 @@ async def file_capture(
         workspace_id, target_type, target_id = page.workspace_id, "page", page.id
         level = page.level_rank
     if attached.get(capture.id):
-        # The files of a mail join the project next to it, at its level.
+        # Its files join the project next to it, at its level.
         await files.upload_files(
             session,
             principal,
@@ -499,6 +580,7 @@ async def file_capture(
             [await _upload(file) for file in attached[capture.id]],
             level_rank=level,
             client_name=CLIENT_NAME,
+            use_mime_hint=True,
         )
     await events.emit(
         session,
@@ -512,7 +594,7 @@ async def file_capture(
     return filed
 
 
-# --- Files of a mailed capture ----------------------------------------------
+# --- Files of a capture -----------------------------------------------------
 
 
 async def files_of(
@@ -546,20 +628,47 @@ async def get_file(
     return found
 
 
-async def add_file(session: AsyncSession, capture: Capture, file: mail.MailFile) -> CaptureFile:
+def _storage_key(capture: Capture) -> str:
+    return f"captures/{capture.owner_id}/{uuid.uuid4().hex}"
+
+
+async def add_file(session: AsyncSession, capture: Capture, file: mail.MailFile) -> None:
     """Keep a file of a mail with its capture, in the blob store."""
-    key = f"captures/{capture.owner_id}/{uuid.uuid4().hex}"
+    key = _storage_key(capture)
     await write_blob(session, key, file.data)
-    row = CaptureFile(
-        capture_id=capture.id,
-        file_name=file.name,
-        content_type=file.content_type,
-        size_bytes=len(file.data),
-        storage_key=key,
+    await _add_row(session, capture, file.name, file.content_type, len(file.data), key)
+
+
+async def _add_upload(session: AsyncSession, capture: Capture, upload: UploadFile) -> None:
+    """Keep a file its person added, with the type its content says."""
+    name = safe_file_name(upload.filename)
+    head = await upload.read(8192)
+    await upload.seek(0)
+    _, content_type = detect(head, name)
+    if content_type == DEFAULT_CONTENT_TYPE:
+        # Audio and video, as the client calls them: never something a page would show.
+        said = safe_content_type(upload.content_type)
+        content_type = content_type if said in INLINE_TYPES else said
+    key = _storage_key(capture)
+    size = await write_upload(session, key, upload)
+    await _add_row(session, capture, name, content_type, size, key)
+
+
+async def _add_row(
+    session: AsyncSession, capture: Capture, name: str, content_type: str, size: int, key: str
+) -> None:
+    session.add(
+        CaptureFile(
+            capture_id=capture.id,
+            file_name=name,
+            content_type=content_type,
+            size_bytes=size,
+            storage_key=key,
+            # Of its own moment, not of the transaction: they are listed as they were added.
+            created_at=datetime.now(UTC),
+        )
     )
-    session.add(row)
     await session.flush()
-    return row
 
 
 async def _upload(file: CaptureFile) -> UploadFile:

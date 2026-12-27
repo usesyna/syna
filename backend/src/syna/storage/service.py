@@ -168,6 +168,25 @@ async def write_blob(session: AsyncSession, key: str, data: bytes) -> None:
     _track_blob(session, key, connection.sync_connection)
 
 
+async def write_upload(session: AsyncSession, key: str, upload: Readable) -> int:
+    """As :func:`write_blob`, from an upload as it is read: its size, within the limit."""
+    limit = upload_limit_bytes()
+    size = 0
+
+    async def chunks() -> AsyncIterator[bytes]:
+        nonlocal size
+        while chunk := await upload.read(CHUNK_SIZE):
+            size += len(chunk)
+            if size > limit:
+                raise too_large_error(limit)
+            yield chunk
+
+    connection = await session.connection()
+    await get_storage().write(key, chunks())
+    _track_blob(session, key, connection.sync_connection)
+    return size
+
+
 async def _store(
     session: AsyncSession,
     upload: Readable,

@@ -2106,6 +2106,8 @@ export interface paths {
      *     A link without selected text is read in the background: follow `fetch.state`.
      *     A person adds at most a few hundred captures an hour (429 `capture.rate_limited`)
      *     and has at most 20 pages being read at a time (429 `capture.too_many_pending`).
+     *     409 `capture.already_taken` when the same `attempt_id` made one that was filed or
+     *     deleted since: there is nothing left to send.
      */
     post: operations['create_capture']
     delete?: never
@@ -2153,6 +2155,28 @@ export interface paths {
     get: operations['get_capture_bookmarklet']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/files': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create Capture With Files
+     * @description Drop files into your inbox, with or without the rest of a capture.
+     *
+     *     At most ten, each within the upload limit of the server. As `POST /capture` otherwise.
+     */
+    post: operations['create_capture_with_files']
     delete?: never
     options?: never
     head?: never
@@ -2322,7 +2346,7 @@ export interface paths {
      * @description File into a project as a memory note (the link as its source) or as a page.
      *
      *     Needs the editor role in the project and a level within your clearance;
-     *     the files of a mail join the files of the project at the same level, and
+     *     its files join the files of the project at the same level, and
      *     the capture leaves the inbox.
      */
     post: operations['file_capture']
@@ -2341,7 +2365,7 @@ export interface paths {
     }
     /**
      * Download Capture File
-     * @description A file of a mailed capture, downloaded; its owner alone reaches it.
+     * @description A file of a capture, downloaded; its owner alone reaches it.
      */
     get: operations['download_capture_file']
     put?: never
@@ -18139,6 +18163,11 @@ export interface components {
     /** CaptureCreate */
     CaptureCreate: {
       /**
+       * Attempt Id
+       * @description An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.
+       */
+      attempt_id?: string | null
+      /**
        * Client
        * @description bookmarklet, share, or the name of a client.
        */
@@ -18172,7 +18201,7 @@ export interface components {
       fetch: components['schemas']['CaptureFetch']
       /**
        * Files
-       * @description The files of a mail.
+       * @description Its files: added by you, or of a mail.
        */
       files: components['schemas']['CaptureFileOut'][]
       /**
@@ -18291,7 +18320,7 @@ export interface components {
       fetch: components['schemas']['CaptureFetch']
       /**
        * Files
-       * @description The files of a mail.
+       * @description Its files: added by you, or of a mail.
        */
       files: components['schemas']['CaptureFileOut'][]
       /**
@@ -18378,6 +18407,35 @@ export interface components {
       text?: string | null
       /** Title */
       title?: string | null
+    }
+    /** CaptureWithFiles */
+    CaptureWithFiles: {
+      /**
+       * Attempt Id
+       * @description An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.
+       */
+      attempt_id?: string | null
+      /**
+       * Client
+       * @description bookmarklet, share, or the name of a client.
+       */
+      client?: string | null
+      /**
+       * Files
+       * @description Photos, recordings and any other file.
+       */
+      files: string[]
+      /** Note */
+      note?: string | null
+      /**
+       * Text
+       * @description Text selected on the page.
+       */
+      text?: string | null
+      /** Title */
+      title?: string | null
+      /** Url */
+      url?: string | null
     }
     /** CatchUp */
     CatchUp: {
@@ -23101,6 +23159,11 @@ export interface components {
        * @description Files the caller uploaded to this conversation and has not posted yet.
        */
       attachment_ids?: string[]
+      /**
+       * Attempt Id
+       * @description An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.
+       */
+      attempt_id?: string | null
       /** Body */
       body?: string
       /**
@@ -27400,6 +27463,11 @@ export interface components {
        * @description Files the caller uploaded to this conversation and has not posted yet.
        */
       attachment_ids?: string[]
+      /**
+       * Attempt Id
+       * @description An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.
+       */
+      attempt_id?: string | null
       /** Body */
       body?: string
       /**
@@ -45897,6 +45965,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -46031,6 +46108,84 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_capture_with_files: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['CaptureWithFiles']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

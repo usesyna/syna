@@ -36,7 +36,7 @@ For each capture address among its recipients:
   receiving server verified that address (``mail.authenticated``: DMARC, or SPF or DKIM
   for the sender's own domain; ``SYNA_CAPTURE_MAIL_AUTHSERV_ID`` names the server whose
   results count). It lands in their captures with its subject, its text and its files,
-  once per Message-ID (or source, without one) for :data:`RECEIPT_TTL`, even when its
+  once per Message-ID (or source, without one) for :data:`service.RECEIPT_TTL`, even when its
   capture was filed or deleted in the meantime.
 * A workspace's: the connection must be active. Mail claiming an allowed sender that
   the receiving server did not verify is refused. Other senders are refused, or held
@@ -71,7 +71,7 @@ from urllib.parse import quote, urljoin
 
 import httpx
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_email import EmailConfig
@@ -110,8 +110,6 @@ POLL_BATCH = 25
 # On the first poll, or when the server renumbered the folder: mail of the last day.
 FIRST_POLL_WINDOW = timedelta(days=1)
 IMAP_CURSOR_KEY = "capture_mail_imap_cursor"
-# How long a personal address remembers a message it took, to keep it once.
-RECEIPT_TTL = timedelta(days=30)
 # Polls that try a message which fails to be delivered before it is passed over for good.
 MAX_DELIVERY_ATTEMPTS = 5
 _PUBLIC_ONLY = net.Allowlist()
@@ -207,17 +205,7 @@ async def _to_inbox(
         _refuse(outcome, "the receiving server did not verify the sender")
         return
     key = message.message_id or "sha256:" + hashlib.sha256(raw).hexdigest()
-    await session.execute(
-        delete(CaptureReceipt).where(
-            CaptureReceipt.owner_id == user_id,
-            CaptureReceipt.created_at < datetime.now(UTC) - RECEIPT_TTL,
-        )
-    )
-    if await session.scalar(
-        select(CaptureReceipt.id).where(
-            CaptureReceipt.owner_id == user_id, CaptureReceipt.message_key == key
-        )
-    ):
+    if await service.has_receipt(session, user_id, key):
         outcome.duplicate += 1
         return
     limit = upload_limit_bytes()

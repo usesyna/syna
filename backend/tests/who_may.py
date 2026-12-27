@@ -236,6 +236,7 @@ POST /database-rows/{row_id}/automation-history/{change_id}/{decision}
 DELETE,PUT /auth/me/avatar
 GET /users/{user_id}/avatar
 POST /capture
+POST /capture/files
 GET /capture/inbox
 GET /capture/bookmarklet
 GET,POST /capture/tokens

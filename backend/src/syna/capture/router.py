@@ -1,10 +1,11 @@
 """Quick capture: add to the personal inbox, list, edit, file or discard, capture tokens."""
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, StringConstraints, field_validator
@@ -48,7 +49,17 @@ class CaptureCreate(BaseModel):
         default=None, max_length=120, description="bookmarklet, share, or the name of a client."
     )
 
+    attempt_id: uuid.UUID | None = Field(
+        default=None,
+        description="An identifier the client makes for this capture. Sent again with the same "
+        "one, as when the answer was lost, nothing is added: the answer is the first capture.",
+    )
+
     _url = field_validator("url")(_web_url)
+
+
+class CaptureWithFiles(CaptureCreate):
+    files: list[UploadFile] = Field(description="Photos, recordings and any other file.")
 
 
 class CaptureUpdate(BaseModel):
@@ -91,7 +102,7 @@ class CaptureOut(BaseModel):
     fetch: CaptureFetch
     client: str | None
     sender: str | None = Field(description="Who sent it, when it came by e-mail.")
-    files: list[CaptureFileOut] = Field(description="The files of a mail.")
+    files: list[CaptureFileOut] = Field(description="Its files: added by you, or of a mail.")
     created_at: datetime
     updated_at: datetime
 
@@ -223,7 +234,7 @@ async def capture_owner(
 CaptureOwner = Annotated[uuid.UUID, Depends(capture_owner)]
 
 
-@router.post("/capture", status_code=status.HTTP_201_CREATED, responses=responses(429))
+@router.post("/capture", status_code=status.HTTP_201_CREATED, responses=responses(409, 429))
 async def create_capture(
     payload: CaptureCreate, owner_id: CaptureOwner, session: SessionDep
 ) -> CaptureOut:
@@ -232,7 +243,35 @@ async def create_capture(
     A link without selected text is read in the background: follow `fetch.state`.
     A person adds at most a few hundred captures an hour (429 `capture.rate_limited`)
     and has at most 20 pages being read at a time (429 `capture.too_many_pending`).
+    409 `capture.already_taken` when the same `attempt_id` made one that was filed or
+    deleted since: there is nothing left to send.
     """
+    return await _create(session, owner_id, payload)
+
+
+@router.post(
+    "/capture/files",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(409, 413, 429),
+)
+async def create_capture_with_files(
+    payload: Annotated[CaptureWithFiles, Form(media_type="multipart/form-data")],
+    owner_id: CaptureOwner,
+    session: SessionDep,
+) -> CaptureOut:
+    """Drop files into your inbox, with or without the rest of a capture.
+
+    At most ten, each within the upload limit of the server. As `POST /capture` otherwise.
+    """
+    return await _create(session, owner_id, payload, payload.files)
+
+
+async def _create(
+    session: SessionDep,
+    owner_id: uuid.UUID,
+    payload: CaptureCreate,
+    uploads: Sequence[UploadFile] = (),
+) -> CaptureOut:
     capture = await service.create_capture(
         session,
         owner_id,
@@ -241,9 +280,11 @@ async def create_capture(
         selection=payload.text or None,
         note=payload.note or None,
         client_name=payload.client,
+        attempt_id=payload.attempt_id,
+        uploads=uploads,
     )
     await session.commit()
-    return CaptureOut.of(capture)
+    return await _detail(session, capture)
 
 
 @router.get("/capture/inbox")
@@ -476,7 +517,7 @@ async def get_capture(
 async def download_capture_file(
     capture_id: uuid.UUID, file_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> Response:
-    """A file of a mailed capture, downloaded; its owner alone reaches it."""
+    """A file of a capture, downloaded; its owner alone reaches it."""
     return await content_response(
         await service.get_file(session, principal.user_id, capture_id, file_id)
     )
@@ -533,7 +574,7 @@ async def file_capture(
     """File into a project as a memory note (the link as its source) or as a page.
 
     Needs the editor role in the project and a level within your clearance;
-    the files of a mail join the files of the project at the same level, and
+    its files join the files of the project at the same level, and
     the capture leaves the inbox.
     """
     capture = await service.get_capture(session, principal.user_id, capture_id, lock=True)

@@ -24,6 +24,7 @@ from syna.html_pages.document import FrameDocumentsMiddleware
 from syna.instance.setup import announce_setup_token
 from syna.limits import (
     AVATAR_MAX_BYTES,
+    CAPTURE_FILES,
     EMOJI_MAX_BYTES,
     GIF_MAX_BYTES,
     INCOMING_WEBHOOK_MAX_BYTES,
@@ -75,7 +76,12 @@ BODY_LIMITS = (
     ),
     # A raw mail posted by a provider, with its files (``syna.capture.inbound``).
     (rf"{API_PREFIX}/capture/mail/(inbound|resend)", lambda: capture_mail.MAX_MAIL_BYTES),
-    # Quick capture takes a selection and a note, never a file: far below the default.
+    (
+        rf"{API_PREFIX}/capture/files",
+        lambda: CAPTURE_FILES * get_settings().upload_max_mb * MB + 256 * 1024,
+    ),
+    # The rest of quick capture takes a selection and a note, never a file: far below the
+    # default.
     (rf"{API_PREFIX}/capture(/.*)?", lambda: capture_service.MAX_BODY_BYTES),
 )
 
