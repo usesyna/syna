@@ -22,7 +22,7 @@ export function OpenInApp() {
   const { t: tCommon } = useTranslation()
   const phone = useMediaQuery(PHONE)
   const contract = useInstance().data?.app_contract
-  const [path] = useState(() => pageToOpen(window.location))
+  const [path, setPath] = useState(() => pageToOpen(window.location))
   const [gone, setGone] = useState(
     () => framed || !path || localStorage.getItem(DISMISSED) !== null,
   )
@@ -32,8 +32,11 @@ export function OpenInApp() {
     if (!shown) return
     const start = window.location.pathname
     const leave = router.subscribe(({ location }) => {
+      const next = pageToOpen(location)
       // The first page may still be settling on its own address.
-      if (location.pathname !== start && pageToOpen(location) !== path) setGone(true)
+      if (location.pathname !== start && next !== path) setGone(true)
+      // The same page at another place: it opens in the app where it is now.
+      else setPath(next)
     })
     const onFocus = ({ target }: FocusEvent) => {
       if (target instanceof HTMLElement && target.matches('input, textarea, [contenteditable]'))
