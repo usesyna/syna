@@ -22,6 +22,7 @@ from syna.ask import conversations
 from syna.ask.models import AskTurn
 from syna.ask.service import AskResult, AskSource
 from syna.audiences import service as audiences
+from syna.auth.principal import SESSION_COOKIE
 from syna.automations import actions, engine, living, triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.config import get_settings
@@ -38,6 +39,7 @@ from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
 from syna.realtime import Recipients, resolve
 from syna.realtime.models import RealtimeEvent
+from syna.realtime.tickets import Caller
 from syna.search import service as search_service
 from syna.whiteboards import tasks as board_tasks
 from syna.workspaces import trash
@@ -342,9 +344,9 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
     hidden = await content(world.editor, destination)
     assert hidden["snapshot_only"]
     assert "Our risk register." in hidden["text"]
-    cookie = world.editor.client.cookies.get(realtime.SESSION_COOKIE)
+    caller = Caller(cookie=world.editor.client.cookies.get(SESSION_COOKIE))
     with pytest.raises(realtime.Denied) as denied:
-        await realtime._authorize(cookie, uuid.UUID(destination["id"]))
+        await realtime._authorize(caller, uuid.UUID(destination["id"]))
     assert denied.value.code == realtime.CLOSE_SNAPSHOT_ONLY
     [pending] = living_blocks(hidden["content"])
     assert pending["state"] == "pending"
@@ -375,7 +377,7 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
     assert (await world.owner.client.post(f"{path}/restore")).status_code == 204
     restored = await content(world.editor, destination)
     assert not restored["snapshot_only"]
-    assert (await realtime._authorize(cookie, uuid.UUID(destination["id"])))[1]
+    assert (await realtime._authorize(caller, uuid.UUID(destination["id"])))[1]
     if legacy_trash:
         [older] = (await world.owner.client.get(f"/ask/conversations/{unknown_id}")).json()["turns"]
         assert older["withheld"]
@@ -1410,7 +1412,7 @@ async def test_generated_text_does_not_outlive_the_access_of_its_sources(
     connection = realtime.Connection(None, world.editor.id, True)
     with pytest.raises(realtime.Denied) as denied:
         async with realtime._frame_access(
-            stale_room, connection, world.editor.client.cookies[realtime.SESSION_COOKIE]
+            stale_room, connection, Caller(cookie=world.editor.client.cookies[SESSION_COOKIE])
         ):
             pytest.fail("A stale room could serve the withdrawn generated text")
     assert denied.value.code == 1012
