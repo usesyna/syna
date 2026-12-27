@@ -1,0 +1,21 @@
+---
+// APPS: the same Syna on a tablet and a phone. What is not ready yet is said here.
+import Lines from './Lines.astro';
+import type { LandingCopy } from '../../i18n/landing';
+interface Props { t: LandingCopy }
+const a = Astro.props.t.apps;
+---
+<section class="s-light pad apps" id="apps" data-nav="light">
+  <div class="wrap center">
+    <Lines lines={a.lines} />
+    <p class="lede fade" set:html={a.lede} />
+  </div>
+  <div class="devices fade">
+    <div class="device tablet"><img src="/img/a-ipad.webp" srcset="/img/a-ipad-1x.webp 1000w, /img/a-ipad.webp 2000w" sizes="(max-width: 833px) 86vw, 900px" width="2000" height="1397" loading="lazy" decoding="async" alt={a.tabletAlt} /></div>
+    <div class="device phone"><img src="/img/a-phone.webp" srcset="/img/a-phone-1x.webp 390w, /img/a-phone.webp 780w" sizes="(max-width: 833px) 30vw, 236px" width="780" height="1688" loading="lazy" decoding="async" alt={a.phoneAlt} /></div>
+  </div>
+  <ul class="wrap apps-list">
+    {a.list.map(([name, text]) => <li><b>{name}</b><span>{text}</span></li>)}
+  </ul>
+  <p class="wrap center fine apps-note">{a.note}</p>
+</section>

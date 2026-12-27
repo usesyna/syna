@@ -166,6 +166,19 @@ const en = {
       },
     ],
   },
+  apps: {
+    lines: ['On your desk.', 'And in your pocket.'],
+    lede: 'Syna has its own app for <strong>iPhone, iPad and Android</strong>. It connects to your server, or to more than one.',
+    tabletAlt: 'Syna on a tablet: the sidebar with the projects, beside a database of customers and their renewals.',
+    phoneAlt: 'Syna on a phone: a team channel, with the box to write a message and the bar at the bottom.',
+    list: [
+      ['Capture', 'Keep a photo, a file or your voice while you do something else.'],
+      ['Share', 'Send a page or a picture to Syna from any other app.'],
+      ['Lock', 'Open it with your face or your fingerprint.'],
+      ['Fits the screen', 'One column on a phone, a sidebar on a tablet or an open foldable.'],
+    ],
+    note: 'The apps are in testing, and we plan to open them as a beta with the launch. On a Mac or a PC, Syna works in the browser.',
+  },
   selfhost: {
     lines: ['Your server.', 'Your data.'],
     lede: 'You need Docker, a terminal and a few minutes. <strong>Paste this and Syna is running.</strong>',
@@ -423,6 +436,19 @@ const it: LandingCopy = {
         href: '/for/teams/',
       },
     ],
+  },
+  apps: {
+    lines: ['Sulla scrivania.', 'E in tasca.'],
+    lede: 'Syna ha la sua app per <strong>iPhone, iPad e Android</strong>. Si collega al tuo server, o a più di uno.',
+    tabletAlt: 'Syna su un tablet: la barra laterale con i progetti, accanto a un database di clienti e rinnovi.',
+    phoneAlt: 'Syna su un telefono: un canale del team, con la casella per scrivere e la barra in basso.',
+    list: [
+      ['Cattura', 'Tieni una foto, un file o la tua voce mentre fai altro.'],
+      ['Condividi', 'Manda a Syna una pagina o un’immagine da qualsiasi altra app.'],
+      ['Blocco', 'Aprila con il volto o con l’impronta.'],
+      ['Si adatta allo schermo', 'Una colonna sul telefono, la barra laterale su un tablet o un pieghevole aperto.'],
+    ],
+    note: 'Le app sono in prova, e contiamo di aprirle in beta con il lancio. Su Mac e PC, Syna si usa dal browser.',
   },
   selfhost: {
     lines: ['Il tuo server.', 'I tuoi dati.'],

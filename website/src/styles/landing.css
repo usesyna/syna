@@ -202,6 +202,20 @@
 .more-list a:hover b{color:var(--link)}
 .more-list span{display:block;margin-top:4px;font-size:15px;line-height:1.4;color:var(--muted)}
 
+/* ============ APPS ============ */
+.devices{position:relative;width:min(1000px,100% - 44px);margin:clamp(56px,6vw,80px) auto 0;padding:0 5% clamp(28px,4vw,52px) 0}
+.device{background:#1d1d1f;overflow:hidden}
+.device img{width:100%}
+.tablet{border-radius:clamp(12px,2.6vw,30px);padding:clamp(6px,1.3vw,15px)}
+.tablet img{border-radius:clamp(6px,1.4vw,16px)}
+.phone{position:absolute;right:0;bottom:0;width:clamp(96px,25%,250px);border-radius:clamp(15px,3.6vw,40px);padding:clamp(4px,.8vw,9px);box-shadow:0 0 0 clamp(3px,.6vw,7px) var(--bg)}
+.phone img{border-radius:clamp(11px,2.9vw,32px)}
+.apps-list{list-style:none;padding:0;margin-top:clamp(44px,5vw,64px);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}
+.apps-list b{display:block;font-weight:600}
+.apps-list span{display:block;margin-top:4px;font-size:15px;line-height:1.45;color:var(--muted)}
+.apps-note{margin-top:36px}
+@media (max-width:833px){.apps-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 20px}}
+
 /* ============ SELF-HOST ============ */
 .install{width:min(980px,100% - 44px);margin:clamp(56px,6vw,80px) auto 0}
 .install .term-body{min-height:0;font-size:13.5px;padding:22px 24px 26px;color:#f5f5f7}
