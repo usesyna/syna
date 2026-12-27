@@ -97,10 +97,9 @@ final class ServerFiles: NSObject, WKURLSchemeHandler {
     @MainActor
     private func ask(
         _ request: URLRequest, _ url: URL
-    ) async throws -> (AsyncThrowingStream<Data, Error>, HTTPURLResponse) {
-        guard let server = Servers.shared.active, let session = Servers.shared.activeSession else {
-            throw URLError(.userAuthenticationRequired)
-        }
+    ) async throws -> (Body, HTTPURLResponse) {
+        guard let server else { throw URLError(.userAuthenticationRequired) }
+        let session = Servers.shared.session(of: server)
         let token = try await session.token()
         let answer = try await Self.fetch(request, url, from: server.url, token: token)
         guard answer.1.statusCode == 401 else { return answer }
@@ -125,7 +124,7 @@ final class ServerFiles: NSObject, WKURLSchemeHandler {
 
     private static func fetch(
         _ asked: URLRequest, _ url: URL, from server: URL, token: String
-    ) async throws -> (AsyncThrowingStream<Data, Error>, HTTPURLResponse) {
+    ) async throws -> (Body, HTTPURLResponse) {
         var request = URLRequest(url: try address(url, on: server))
         request.httpMethod = asked.httpMethod
         for name in ["Accept", "Range", "If-None-Match"] {
@@ -182,61 +181,129 @@ private struct Block {
     }
 }
 
-/// One request, whose body is handed over as it arrives.
-private final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let request: URLRequest
+/// The token goes to the server it belongs to and nowhere else.
+class OwnToken: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        guard let first = task.originalRequest?.url, let url = request.url else { return nil }
+        var next = request
+        if (url.scheme, url.host(), url.port) != (first.scheme, first.host(), first.port) {
+            next.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        return next
+    }
+}
+
+/// One request, whose body is handed over as it arrives and no faster than it is read.
+final class Download: OwnToken, URLSessionDataDelegate, @unchecked Sendable {
+    /// Above this much waiting to be read, the network waits too.
+    static let limit = 4 << 20
+
+    private let task: URLSessionDataTask
+    private let lock = NSLock()
     private var answered: CheckedContinuation<HTTPURLResponse, Error>?
-    private var body: AsyncThrowingStream<Data, Error>.Continuation?
+    private var reader: CheckedContinuation<Data?, Error>?
+    private var waiting: [Data] = []
+    private(set) var held = 0
+    private var suspended = false
+    private var end: Result<Data?, Error>?
 
     init(_ request: URLRequest) {
-        self.request = request
+        task = Http.session.dataTask(with: request)
+        super.init()
+        task.delegate = self
     }
 
-    func start() async throws -> (AsyncThrowingStream<Data, Error>, HTTPURLResponse) {
-        let task = Http.session.dataTask(with: request)
-        task.delegate = self
-        let stream = AsyncThrowingStream<Data, Error> { body = $0 }
-        body?.onTermination = { _ in task.cancel() }
+    func start() async throws -> (Body, HTTPURLResponse) {
+        let body = Body(self)
         let response = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                answered = continuation
+                lock.withLock { answered = continuation }
                 task.resume()
             }
         } onCancel: {
             task.cancel()
         }
-        return (stream, response)
+        return (body, response)
+    }
+
+    func cancel() { task.cancel() }
+
+    fileprivate func next() async throws -> Data? {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock {
+                    if waiting.isEmpty {
+                        if let end { continuation.resume(with: end) } else { reader = continuation }
+                        return
+                    }
+                    let data = waiting.removeFirst()
+                    held -= data.count
+                    if suspended, held < Self.limit / 2 {
+                        suspended = false
+                        task.resume()
+                    }
+                    continuation.resume(returning: data)
+                }
+            }
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     func urlSession(
         _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse
     ) async -> URLSession.ResponseDisposition {
         guard let response = response as? HTTPURLResponse else { return .cancel }
-        answered?.resume(returning: response)
-        answered = nil
+        lock.withLock {
+            answered?.resume(returning: response)
+            answered = nil
+        }
         return .allow
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        body?.yield(data)
+        lock.withLock {
+            if let reader {
+                self.reader = nil
+                reader.resume(returning: data)
+                return
+            }
+            waiting.append(data)
+            held += data.count
+            if held > Self.limit, !suspended {
+                suspended = true
+                task.suspend()
+            }
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        answered?.resume(throwing: error ?? URLError(.badServerResponse))
-        answered = nil
-        body?.finish(throwing: error)
+        lock.withLock {
+            let end: Result<Data?, Error> = error.map { .failure($0) } ?? .success(nil)
+            self.end = end
+            answered?.resume(throwing: error ?? URLError(.badServerResponse))
+            answered = nil
+            reader?.resume(with: end)
+            reader = nil
+        }
+    }
+}
+
+/// The body of a download, which stops when nobody reads it any more.
+final class Body: AsyncSequence, AsyncIteratorProtocol {
+    typealias Element = Data
+    private let download: Download
+
+    init(_ download: Download) {
+        self.download = download
     }
 
-    /// The token goes to the server it belongs to and nowhere else.
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest
-    ) async -> URLRequest? {
-        var next = request
-        if next.url?.host() != self.request.url?.host() || next.url?.port != self.request.url?.port
-            || next.url?.scheme != self.request.url?.scheme {
-            next.setValue(nil, forHTTPHeaderField: "Authorization")
-        }
-        return next
-    }
+    deinit { download.cancel() }
+
+    func makeAsyncIterator() -> Body { self }
+
+    func next() async throws -> Data? { try await download.next() }
 }

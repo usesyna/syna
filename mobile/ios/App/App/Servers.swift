@@ -40,8 +40,6 @@ final class Servers: ObservableObject {
         return session
     }
 
-    var activeSession: DeviceSession? { active.map(session(of:)) }
-
     func activate(_ id: UUID?) {
         active = all.first { $0.id == id }
         save()

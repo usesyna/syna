@@ -185,7 +185,7 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
         }
         var request = URLRequest(url: address)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        guard let (file, response) = try? await Http.session.download(for: request),
+        guard let (file, response) = try? await Http.session.download(for: request, delegate: OwnToken()),
             (response as? HTTPURLResponse)?.statusCode == 200
         else {
             notifyListeners("fileFailed", data: [:])
