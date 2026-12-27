@@ -174,11 +174,37 @@ public class ServersPlugin extends Plugin {
         answer(call, () -> {
             String id = call.getString("file");
             File file = id == null ? ServerFiles.place(getContext(), server, PART) : written(id);
-            try (OutputStream out = new FileOutputStream(file, true)) {
-                out.write(Base64.decode(call.getString("data", ""), Base64.DEFAULT));
-            }
+            append(call.getString("data", ""), file);
             return new JSObject().put("file", file.getParentFile().getName());
         });
+    }
+
+    /** Half a file is of no use: it does not stay when the rest cannot be written. */
+    static void append(String data, File file) throws IOException {
+        try (OutputStream out = new FileOutputStream(file, true)) {
+            out.write(Base64.decode(data, Base64.DEFAULT));
+        } catch (IOException | IllegalArgumentException failed) {
+            discard(file);
+            throw failed;
+        }
+    }
+
+    /** Deletes a file the page wrote that nobody took: it is not encrypted. */
+    @PluginMethod
+    public void discard(PluginCall call) {
+        answer(call, () -> {
+            try {
+                discard(written(call.getString("file", "")));
+            } catch (IOException gone) {
+                // Whoever took it moved it.
+            }
+            return new JSObject();
+        });
+    }
+
+    static void discard(File file) {
+        file.delete();
+        file.getParentFile().delete();
     }
 
     /** Shows a file the page wrote, from where the person can save it or send it on. */

@@ -17,6 +17,7 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "token", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "write", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "discard", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
     ]
     /// What a page asks while its view is going away, or of a server that is not its own.
@@ -110,19 +111,35 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
             let first = call.getString("file") == nil
             let id = try call.getString("file").map(Self.uuid) ?? UUID()
             let file = self.written(id)
-            try await Task.detached {
-                guard let data = Data(base64Encoded: text) else { throw URLError(.badURL) }
-                if first {
-                    try FileManager.default.createDirectory(
-                        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try Data().write(to: file)
-                }
-                let handle = try FileHandle(forWritingTo: file)
-                defer { try? handle.close() }
-                try handle.seekToEnd()
-                try handle.write(contentsOf: data)
-            }.value
+            try await Task.detached { try Self.append(text, to: file, first: first) }.value
             return ["file": id.uuidString]
+        }
+    }
+
+    /// Half a file is of no use: it does not stay when the rest cannot be written.
+    nonisolated static func append(_ text: String, to file: URL, first: Bool) throws {
+        do {
+            guard let data = Data(base64Encoded: text) else { throw URLError(.badURL) }
+            if first {
+                try FileManager.default.createDirectory(
+                    at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data().write(to: file)
+            }
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+
+    /// Deletes a file the page wrote that nobody took: it is not encrypted.
+    @objc func discard(_ call: CAPPluginCall) {
+        answer(call) {
+            try? FileManager.default.removeItem(at: self.written(try Self.uuid(call.getString("file") ?? "")))
+            return [:]
         }
     }
 

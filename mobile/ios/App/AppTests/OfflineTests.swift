@@ -138,6 +138,15 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(missing("one", server), .nothing)
     }
 
+    func testHalfAFileIsNotLeftBehind() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try ServersPlugin.append(Data("one".utf8).base64EncodedString(), to: file, first: true)
+        try ServersPlugin.append(Data(" two".utf8).base64EncodedString(), to: file, first: false)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "one two")
+        XCTAssertThrowsError(try ServersPlugin.append("not base64!", to: file, first: false))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testTheOldestGoFirst() async throws {
         let stub = await Stub { _ in .json([:]) }
         let server = try await signIn(stub)

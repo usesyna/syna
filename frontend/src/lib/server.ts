@@ -27,6 +27,8 @@ interface ServersPlugin {
   token: (options: { refused?: string }) => Promise<{ token: string }>
   /** Adds to a file the page is handing over, or starts one: `data` is in base64. */
   write: (options: { file?: string; data: string }) => Promise<{ file: string }>
+  /** Deletes one that was handed over, if it is still there. */
+  discard: (options: { file: string }) => Promise<void>
   open: (options: { name: string; file: string }) => Promise<void>
   /** `fileFailed`: a file of the server the person tapped could not be opened. */
   addListener: (event: 'fileFailed', then: () => void) => { remove: () => void }
@@ -531,12 +533,26 @@ async function openBlob(url: string, name: string) {
 export async function handOver(blob: Blob): Promise<string> {
   let file: string | undefined
   let start = 0
-  do {
-    const data = blob.size ? await base64(blob.slice(start, start + PIECE)) : ''
-    file = (await servers().write({ file, data })).file
-    start += PIECE
-  } while (start < blob.size)
-  return file
+  try {
+    do {
+      const data = blob.size ? await base64(blob.slice(start, start + PIECE)) : ''
+      file = (await servers().write({ file, data })).file
+      start += PIECE
+    } while (start < blob.size)
+    return file
+  } catch (error) {
+    // Half of it is of no use, and is not encrypted.
+    if (file) await discard([file])
+    throw error
+  }
+}
+
+/** Deletes files that were handed over and nobody took. */
+export async function discard(files: string[]): Promise<void> {
+  for (const file of files)
+    await servers()
+      .discard({ file })
+      .catch(() => {})
 }
 
 if (inApp) install(appServer)

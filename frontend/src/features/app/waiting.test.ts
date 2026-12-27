@@ -13,7 +13,8 @@ import {
 } from './waiting'
 import type { Written } from './waiting'
 
-const { phone, createCapture, postMessage } = vi.hoisted(() => ({
+const { phone, files, createCapture, postMessage } = vi.hoisted(() => ({
+  files: { write: vi.fn(), discard: vi.fn() },
   phone: { waiting: vi.fn(), read: vi.fn(), forget: vi.fn(), keep: vi.fn() },
   createCapture: vi.fn(),
   postMessage: vi.fn(),
@@ -21,6 +22,8 @@ const { phone, createCapture, postMessage } = vi.hoisted(() => ({
 vi.mock('@/lib/server', async (original) => ({
   ...(await original<typeof import('@/lib/server')>()),
   phone: () => phone,
+  handOver: (file: File) => files.write(file) as Promise<string>,
+  discard: (names: string[]) => files.discard(names) as Promise<void>,
 }))
 vi.mock('@/features/capture/api', () => ({ createCapture }))
 vi.mock('@/features/conversations/api', async (original) => ({
@@ -249,4 +252,12 @@ it('is kept once the phone has it, also when the list cannot be read', async () 
   await expect(
     keepWaiting({ id: 'k1', note: 'Note' }, { kind: 'capture' }),
   ).resolves.toBeUndefined()
+})
+
+it('leaves no file behind when the next one cannot be handed over', async () => {
+  files.write.mockResolvedValueOnce('first').mockRejectedValueOnce(new Error('full'))
+  const two = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]
+  await expect(keepWaiting({ id: 'k2' }, { kind: 'capture' }, two)).rejects.toThrow('full')
+  expect(phone.keep).not.toHaveBeenCalled()
+  expect(files.discard).toHaveBeenCalledWith(['first'])
 })

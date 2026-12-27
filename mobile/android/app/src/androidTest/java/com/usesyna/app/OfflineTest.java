@@ -176,6 +176,16 @@ public class OfflineTest {
     }
 
     @Test
+    public void halfAFileIsNotLeftBehind() throws Exception {
+        File file = ServerFiles.place(context, null, "part");
+        ServersPlugin.append("b25l", file);
+        ServersPlugin.append("IHR3bw==", file);
+        assertEquals("one two", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        assertThrows(Exception.class, () -> ServersPlugin.append("a", file));
+        assertFalse(file.getParentFile().exists());
+    }
+
+    @Test
     public void theOldestGoFirst() throws Exception {
         try (Stub stub = new Stub(OfflineTest::nothing)) {
             String server = signIn(stub, "anna");

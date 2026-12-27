@@ -10,7 +10,7 @@ import { postGlobalMessage } from '@/features/conversations/global/api'
 import { framed } from '@/lib/frame'
 import { newAttempt } from '@/lib/attempt'
 import { mayKeep } from '@/lib/offline'
-import { handOver, phone } from '@/lib/server'
+import { discard, handOver, phone } from '@/lib/server'
 import type { KeptItem, WaitingItem } from '@/lib/server'
 
 /*
@@ -232,16 +232,25 @@ export function retryWaiting(maxBytes: number, arrived?: Arrived): Promise<numbe
   return sendWaiting(maxBytes, arrived)
 }
 
-/** Keeps on the phone something written here. */
-export async function keepWaiting(
+async function store(
   item: Omit<KeptItem, 'more' | 'files'>,
   written: Written,
   files: File[] = [],
 ): Promise<void> {
-  const handed: KeptItem['files'] = []
-  for (const file of files)
-    handed.push({ file: await handOver(file), name: file.name, type: file.type })
-  await phone().keep({ ...item, more: JSON.stringify(written), files: handed })
+  const handed: NonNullable<KeptItem['files']> = []
+  try {
+    for (const file of files)
+      handed.push({ file: await handOver(file), name: file.name, type: file.type })
+    await phone().keep({ ...item, more: JSON.stringify(written), files: handed })
+  } finally {
+    // Kept, they are elsewhere and encrypted; if not, nothing is left of them.
+    await discard(handed.map(({ file }) => file))
+  }
+}
+
+/** Keeps on the phone something written here. */
+export async function keepWaiting(...what: Parameters<typeof store>): Promise<void> {
+  await store(...what)
   // It is kept, whether or not the list can be read now.
   await look().catch(() => {})
 }
