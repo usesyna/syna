@@ -23,6 +23,8 @@ from syna.db import SessionLocal
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.memory.service import upsert_source_item
+from syna.reports import service as reporting
+from syna.reports.models import ContentReport
 from syna.requests import asking
 from syna.requests.models import AccessRequest
 from syna.workspaces.models import GroupMember, ProjectMember
@@ -319,6 +321,17 @@ async def ask_for_access(world: LeakWorld) -> None:
         async with SessionLocal() as session:
             made = select(AccessRequest.id).order_by(AccessRequest.created_at.desc()).limit(1)
             world.at[name] = world.hidden.id(name, str(await session.scalar(made)), told)
+
+
+async def report_a_page(world: LeakWorld) -> None:
+    """Only who manages the workspace reads what a report says, and that there is one."""
+    reporting.hourly.clear()
+    note = world.hidden.word("reportnote", {"editor", *MANAGERS})
+    body = {"kind": "page", "target_id": world.at["hub"], "reason": "spam", "note": note}
+    await send(world.people["editor"], "POST", "/reports", body)
+    async with SessionLocal() as session:
+        made = str(await session.scalar(select(ContentReport.id)))
+    world.at["report"] = world.hidden.id("report", made, MANAGERS)
 
 
 async def review_accesses(world: LeakWorld) -> None:
@@ -1378,6 +1391,7 @@ async def build(
     await lose_a_group(world)
     await run_jobs()
     await ask_for_access(world)
+    await report_a_page(world)
     await review_accesses(world)
     await set_member(base, world.people["leaver"], status="suspended")
     bot = await install_bot(base.admin, base.acme)

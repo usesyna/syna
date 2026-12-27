@@ -152,6 +152,7 @@ _FOR_PEOPLE = or_(
             "comment_reply",
             "message_reminder",
             "access_requested",
+            "content_reported",
             "access_review",
             "access_review_ended",
         )

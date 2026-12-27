@@ -355,7 +355,7 @@ OPEN_PARAMETERS = {
     "action connection_action decision emoji index kind slot": "a word or a number",
     "token grant link hook_id": "a secret, not an id",
     "session_id token_id passkey_id binding_id subscription_id notification_id capture_id "
-    "scheduled_id snippet_id proposal_id change_id publication_id report_id server_id run_id "
+    "scheduled_id snippet_id proposal_id change_id publication_id server_id run_id "
     "link_id entry_id turn_id": "one's own, or inside what the address names",
     "provider_id feedback_id job_id level_id invite_id bot_id emoji_id gif_id export_id "
     "review_id agent_id": "what the settings of the workspace or of the instance show",

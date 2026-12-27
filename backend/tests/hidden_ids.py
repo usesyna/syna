@@ -1318,6 +1318,18 @@ ASKS: dict[str, list[Ask]] = {
         )
     ],
     "POST /pages/{page_id}/link-preview": [Ask({"url": "http://localhost:5180/pages/@hub"})],
+    "POST /reports": [
+        Ask({"kind": "page", "target_id": "@hub", "reason": "spam"}),
+        Ask({"kind": "message", "target_id": "@message", "reason": "spam"}),
+        Ask(
+            {
+                "kind": "person",
+                "target_id": "@editor",
+                "workspace_id": "@acme",
+                "reason": "spam",
+            }
+        ),
+    ],
     "POST /access-requests": [
         Ask({"path": "/pages/@hub"}),
         Ask({"path": "/projects/@general"}),
@@ -1526,6 +1538,7 @@ HIDDEN = {
     "item_id": "row_fact deal_mirror",
     "page_id": "private_html imported deal_page",
     "property_id": "deals_note foreign_property",
+    "report_id": "report",
     "request_id": "private_request",
     "revision_id": "private_first row_first deal_first",
     "rule_id": "private_rule row_rule deal_rule deals_rule foreign_rule",

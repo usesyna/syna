@@ -41,6 +41,7 @@ __all__ = [
     "page",
     "project",
     "reference",
+    "report",
     "scheduled_messages",
     "thread",
     "whiteboard",
@@ -134,6 +135,10 @@ def any_page(page_id: uuid.UUID) -> str:
 
 def access_request(workspace_slug: str, request_id: uuid.UUID) -> str:
     return f"/w/{workspace_slug}/requests/{request_id}"
+
+
+def report(workspace_slug: str, report_id: uuid.UUID) -> str:
+    return f"/w/{workspace_slug}/reports/{report_id}"
 
 
 def access_review(workspace_slug: str) -> str:

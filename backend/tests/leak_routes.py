@@ -96,6 +96,7 @@ IDS = {
     "grant_id": "grant_given grant_tasks",
     "request_id": "secret_request private_request",
     "review_id": "access_review",
+    "report_id": "report",
     "slug": "site",
 }
 PATHS: dict[str, dict[str, str]] = {
@@ -497,6 +498,8 @@ COUNTED = (
 
 # The POST routes that write: they answer with what the caller made or changed.
 WRITES = """
+/reports
+/reports/{report_id}/close
 /access-requests
 /access-requests/{request_id}/answer
 /agent-runs/{run_id}/changes/{index}/undo
@@ -518,10 +521,10 @@ WRITES = """
 /auth/login/passkey/finish
 /auth/login/two-step
 /auth/logout
+/auth/me/deletion
 /auth/me/password
 /auth/passkeys/registration/begin
 /auth/passkeys/registration/finish
-/auth/me/deletion
 /auth/passkeys/{passkey_id}/remove
 /auth/setup
 /auth/tokens

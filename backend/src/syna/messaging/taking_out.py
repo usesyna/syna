@@ -59,7 +59,9 @@ def _require_takeable(message: Message) -> None:
         raise _refused("message.not_takeable", "This message can't be taken out of here")
 
 
-async def _plain(session: AsyncSession, principal: Principal, message: Message) -> tuple[str, str]:
+async def written_out(
+    session: AsyncSession, principal: Principal, message: Message
+) -> tuple[str, str]:
     """The text of a message with its references written out, and the name of its author."""
     ids = mentioned_users(message.mentions)
     if message.author_id is not None:
@@ -106,7 +108,7 @@ async def forward(
         quote = dict(message.forwarded)
         original = message.forwarded_from_id or message.id
     else:
-        text, author = await _plain(session, principal, message)
+        text, author = await written_out(session, principal, message)
         files = await session.scalar(
             select(func.count()).where(MessageAttachment.message_id == message.id)
         )
@@ -148,7 +150,7 @@ async def make_row(
     found = await get_database(session, principal, database_id, Role.EDITOR)
     if found.page.workspace_id != source.conversation.workspace_id:
         raise _refused("message.row_elsewhere", "Choose a database of the same workspace")
-    text, author = await _plain(session, principal, message)
+    text, author = await written_out(session, principal, message)
     if message.forwarded and not text:
         text, author = message.forwarded["body"] or "", shown_name(message.forwarded["author_name"])
     level = source.conversation.level_rank

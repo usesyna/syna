@@ -176,6 +176,12 @@ GET /workspaces/{workspace_id}/ask/unanswered
 PATCH /workspaces/{workspace_id}/ask/unanswered/{entry_id}
 GET /projects/{project_id}/ask/suggestions
 GET /mcp/activity
+GET /reports/options
+POST /reports
+GET /reports/{report_id}
+POST /reports/{report_id}/close
+GET /me/blocks
+DELETE,PUT /me/blocks/{user_id}
 POST /access-requests
 GET /access-requests/{request_id}
 POST /access-requests/{request_id}/answer
@@ -819,6 +825,7 @@ notifications/tasks.py:send_push
 pages/tasks.py:sync_memory
 requests/tasks.py:ask
 requests/tasks.py:close
+reports/tasks.py:look_again
 requests/tasks.py:look_again
 retention/tasks.py:delete
 reviews/tasks.py:go_on

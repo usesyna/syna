@@ -284,7 +284,7 @@ async def references(
 # --- Output -----------------------------------------------------------------
 
 
-def _can_delete(principal: Principal, comment: Comment, target: Target) -> bool:
+def can_delete(principal: Principal, comment: Comment, target: Target) -> bool:
     return comment.author_id == principal.user_id or target.role.at_least(Role.ADMIN)
 
 
@@ -355,7 +355,7 @@ async def comments_out(
             agent=comment.agent,
             agent_client=comment.agent_client,
             can_edit=comment.deleted_at is None and comment.author_id == principal.user_id,
-            can_delete=comment.deleted_at is None and _can_delete(principal, comment, target),
+            can_delete=comment.deleted_at is None and can_delete(principal, comment, target),
         )
         for comment in comments
     ]
@@ -1143,7 +1143,7 @@ async def delete_comment(
     The first comment of a thread that has replies stays as a tombstone; a
     thread without any comment left goes.
     """
-    if not _can_delete(principal, comment, target):
+    if not can_delete(principal, comment, target):
         raise _forbidden(
             "comment.not_author", "Only the author or an admin of the project can delete it"
         )
