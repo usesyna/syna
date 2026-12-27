@@ -178,6 +178,28 @@ What already left Syna stays out: a file somebody downloaded, a text somebody co
 
 An owner cannot have an end. Nobody extends their own.
 
+## Requests for access
+
+Someone signed in who opens an address they cannot see gets one page: "It does not exist, or you cannot open it". It says the same whether there is something at that address or not, before and after they ask. **Ask for access** sends a request, with a note if they want to add one.
+
+The request reaches the inbox and the bell of who can answer it:
+
+- for something in a project, who manages the project;
+- for a page or a channel kept for some people, who may share it;
+- where none of them can let the person in, for example because it is above the person's confidentiality limit, the administrators of the workspace who can, and otherwise an owner.
+
+Who answers has these choices:
+
+- **Let them read it**, with a last day if they want one. For most pages this opens the whole project for reading, up to the person's confidentiality limit, and the request says so. When their limit is too low, an administrator with a high enough limit can raise it here;
+- **Add them to a group** that opens it, among the groups they may add people to. Syna first says what the group gives;
+- **No**. The person is not told, and asking again for the same thing reaches nobody for 30 days.
+
+A request closes by itself when the access arrives in another way, or when the person leaves or the thing is deleted. Asking again for the same thing joins the open request. Each person can send 10 requests an hour and have 20 open.
+
+Nobody answers their own request. Agents, bots, access tokens and apps neither ask nor answer. Requests from people outside the workspace go nowhere, and the page does not tell them so. Direct messages and private groups cannot be asked for.
+
+The audit log records that a request was made and how it ended, with the title only for those who can open the thing.
+
 ## See who can access what
 
 `GET /api/v1/workspaces/{workspace_id}/members` lists every member with role, clearance, status, whether the account is active, and the date they joined.

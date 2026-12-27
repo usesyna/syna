@@ -79,4 +79,4 @@ A token never reads more than its owner could. It receives conversation text onl
 
 ## What people without access see
 
-Something you cannot open is not shown with a title, a snippet or a count. A citation or a link to it appears as a restricted placeholder, and a list of results does not say how many items were left out. A link to something that does not exist, or that belongs to another workspace, looks exactly the same. The [trust rules](trust-rules.md) list every place this applies.
+Something you cannot open is not shown with a title, a snippet or a count. A citation or a link to it appears as a restricted placeholder, and a list of results does not say how many items were left out. A link to something that does not exist, or that belongs to another workspace, looks exactly the same, and whoever meets it can [ask for access](../admin/people.md#requests-for-access). The [trust rules](trust-rules.md) list every place this applies.
