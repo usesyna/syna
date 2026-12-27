@@ -170,6 +170,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertNil(lock.after)
         own = true
         try await lock.set(60)
+        XCTAssertTrue(PushVault.quiet, "Notifications say nothing of what is inside")
         XCTAssertEqual(Lock().locked, true, "A new start is locked")
         XCTAssertEqual(Lock().opened, false, "And no page has started")
 

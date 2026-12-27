@@ -1,6 +1,7 @@
 import LocalAuthentication
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// The lock of the app, off until the person turns it on: their face, their finger or the code
 /// of the phone. While it is on, what is inside is covered as soon as the app is not in front,
@@ -41,6 +42,8 @@ final class Lock: ObservableObject {
         self.after = after
         locked = after != nil
         opened = after == nil
+        // Also for who locked the app before it had notifications.
+        PushVault.setQuiet(after != nil)
     }
 
     /// What cannot be read, as before the phone was ever unlocked, counts as locked.
@@ -103,6 +106,9 @@ final class Lock: ObservableObject {
         open()
         if let after { try Keychain.write(String(after), Self.account) } else { Keychain.delete(Self.account) }
         self.after = after
+        PushVault.setQuiet(after != nil)
+        // From now on they say nothing of what is inside: neither do those already shown.
+        if after != nil { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
     }
 
     // MARK: - The system
