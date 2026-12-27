@@ -152,28 +152,86 @@ function install(server: AppServer | null) {
     private toServer = false
     private sent = false
     private stopped = false
+    private address: [method: string, url: string] = ['', '']
+    private headers: [name: string, value: string][] = []
+    private body: XMLHttpRequestBodyInit | null = null
+    private token: string | null = null
+    private again: 'may' | 'does' | 'did' = 'may'
+
+    constructor() {
+      super()
+      // Before those of the page, which must not hear of an answer that is asked for again.
+      const hold = (event: Event) => {
+        if (this.again === 'does') event.stopImmediatePropagation()
+      }
+      this.addEventListener('readystatechange', (event) => {
+        if (this.readyState === 4 && this.again === 'may' && this.refused()) this.again = 'does'
+        hold(event)
+      })
+      this.addEventListener('load', hold)
+      this.addEventListener('loadend', (event) => {
+        if (this.again !== 'does') return
+        hold(event)
+        this.again = 'did'
+        this.sent = false
+        super.open(...this.address)
+        for (const header of this.headers) super.setRequestHeader(...header)
+        this.sendWith(this.token ?? undefined)
+      })
+    }
     override open(method: string, url: string | URL, ...rest: []) {
       const path = apiPath(url)
       this.toServer = path !== null
-      super.open(method, path === null ? url : `${origin}${path}`, ...rest)
+      this.address = [method, path === null ? String(url) : `${origin}${path}`]
+      this.headers = []
+      this.again = 'may'
+      this.stopped = this.sent = false
+      super.open(...this.address, ...rest)
+    }
+    override setRequestHeader(name: string, value: string) {
+      super.setRequestHeader(name, value)
+      this.headers.push([name, value])
     }
     override send(body?: XMLHttpRequestBodyInit | null) {
       if (!this.toServer) return super.send(body)
       this.withCredentials = false
-      accessToken().then(
+      this.body = body ?? null
+      this.sendWith()
+    }
+    private sendWith(refused?: string) {
+      accessToken(refused).then(
         (token) => {
           if (this.stopped) return
           this.sent = true
-          if (token) this.setRequestHeader('Authorization', `Bearer ${token}`)
-          super.send(body)
+          this.token = token
+          if (token) super.setRequestHeader('Authorization', `Bearer ${token}`)
+          super.send(this.body)
         },
-        () => this.dispatchEvent(new ProgressEvent('error')),
+        () => {
+          if (this.stopped) return
+          this.dispatchEvent(new ProgressEvent('error'))
+          this.dispatchEvent(new ProgressEvent('loadend'))
+        },
       )
+    }
+    /** Whether the server refused the token itself, which another one may replace. */
+    private refused(): boolean {
+      if (!this.toServer || !this.token || this.status !== 401) return false
+      try {
+        const answer = (
+          this.responseType === 'json' ? this.response : JSON.parse(this.responseText)
+        ) as { code?: unknown } | null
+        return answer?.code === 'auth.invalid_token'
+      } catch {
+        return false
+      }
     }
     override abort() {
       this.stopped = true
       super.abort()
-      if (this.toServer && !this.sent) this.dispatchEvent(new ProgressEvent('abort'))
+      if (!this.toServer || this.sent) return
+      this.dispatchEvent(new ProgressEvent('abort'))
+      this.dispatchEvent(new ProgressEvent('loadend'))
     }
   }
 
