@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -197,22 +198,64 @@ function startupPreloads(): Plugin {
   }
 }
 
+/*
+ * The native app carries this frontend in its package: `vite build --mode app`. No server sends
+ * headers for it, so the page itself says what it may do: run only the code of the package, and
+ * talk only to servers in https. SYNA_APP_LOCAL=1 also lets a debug build reach this computer.
+ */
+function appPolicy(): Plugin {
+  return {
+    name: 'syna-app-policy',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const inline = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(
+          ([, code]) => `'sha256-${createHash('sha256').update(code!).digest('base64')}'`,
+        )
+        const local = process.env.SYNA_APP_LOCAL ? ' http://localhost:* ws://localhost:*' : ''
+        const policy = [
+          "default-src 'self'",
+          `script-src 'self' 'wasm-unsafe-eval' ${inline.join(' ')}`,
+          "worker-src 'self' blob:",
+          "style-src 'self' 'unsafe-inline'",
+          "img-src 'self' data: blob: https:",
+          "media-src 'self' blob: https:",
+          "font-src 'self' data:",
+          `connect-src 'self' blob: data: https: wss:${local}`,
+          "frame-src 'self' blob: https:",
+          "object-src 'none'",
+          "base-uri 'none'",
+          "form-action 'none'",
+        ].join('; ')
+        return [
+          {
+            tag: 'meta',
+            injectTo: 'head-prepend',
+            attrs: { 'http-equiv': 'Content-Security-Policy', content: policy },
+          },
+        ]
+      },
+    },
+  }
+}
+
 // The end-to-end suite points the proxy at its own API with SYNA_API_URL, and
 // a second checkout can run on its own ports with SYNA_WEB_PORT.
 const backend = process.env.SYNA_API_URL ?? 'http://localhost:8010'
 const port = Number(process.env.SYNA_WEB_PORT ?? 5180)
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
     excalidrawFonts(),
     pdfAssets(),
-    startupPreloads(),
+    mode === 'app' ? appPolicy() : startupPreloads(),
     publicSitePaths(backend),
     noFraming(),
   ],
   build: {
+    outDir: mode === 'app' ? 'dist-app' : 'dist',
     rolldownOptions: {
       output: {
         // These modules already load together on every entry to the app.
@@ -226,6 +269,8 @@ export default defineConfig({
   server: {
     port,
     strictPort: true,
+    // The API says which other origins may call it: only the native app.
+    cors: false,
     proxy: {
       // ws: the realtime endpoint of pages is a WebSocket under /api.
       '/api': { target: backend, ws: true },
@@ -240,4 +285,4 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test-setup.ts'],
   },
-})
+}))
