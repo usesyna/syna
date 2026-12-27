@@ -6,6 +6,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/app/providers'
 import { CaptureForm } from './CaptureForm'
 
+const { sendCapture, mayKeep } = vi.hoisted(() => ({ sendCapture: vi.fn(), mayKeep: vi.fn() }))
+vi.mock('@/features/app/waiting', async (original) => ({
+  ...(await original<typeof import('@/features/app/waiting')>()),
+  sendCapture,
+}))
+vi.mock('@/lib/offline', async (original) => ({
+  ...(await original<typeof import('@/lib/offline')>()),
+  mayKeep,
+}))
 vi.mock('@/api/upload', () => ({
   postForm: (path: string, body: FormData) => {
     sent.push({ path, body })
@@ -175,4 +184,26 @@ it('opens the camera or records for who came from a widget, without the keyboard
   rerender(form('voice'))
   expect(press).toHaveBeenCalledOnce()
   expect(record.begin).toEqual({ what: 'voice' })
+})
+
+it('is saved on the phone first in the app, which knows when the form was closed', async () => {
+  mayKeep.mockReturnValue(true)
+  let settle: (value: string) => void = () => {}
+  sendCapture.mockReturnValue(new Promise((resolve) => (settle = resolve)))
+  const onWaiting = vi.fn()
+  const { unmount } = render(
+    <QueryClientProvider client={createQueryClient()}>
+      <CaptureForm onSaved={() => {}} onWaiting={onWaiting} />
+    </QueryClientProvider>,
+  )
+  await userEvent.type(screen.getByLabelText('Note'), 'Keep this')
+  await userEvent.click(save())
+  const [, body, , open] = sendCapture.mock.lastCall as [string, object, File[], () => boolean]
+  expect(body).toMatchObject({ note: 'Keep this' })
+  expect(sent).toEqual([])
+  expect(open()).toBe(true)
+  unmount()
+  expect(open()).toBe(false)
+  settle('waits')
+  mayKeep.mockReturnValue(false)
 })

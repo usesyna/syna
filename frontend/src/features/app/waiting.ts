@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { createCapture } from '@/features/capture/api'
+import type { Capture } from '@/features/capture/api'
 import { sizeOf, totalLimit } from '@/features/capture/draft'
 import i18n from '@/i18n'
 import { postMessage } from '@/features/conversations/api'
@@ -253,6 +254,49 @@ export async function keepWaiting(...what: Parameters<typeof store>): Promise<vo
   await store(...what)
   // It is kept, whether or not the list can be read now.
   await look().catch(() => {})
+}
+
+/**
+ * Saves a capture that is on the phone before it leaves, as a message: closing the form does not
+ * lose it. `waits` when it stays there. What the server refuses goes back to the form if it is
+ * still `open`, and stays on the phone with the reason if not.
+ */
+export async function sendCapture(
+  id: string,
+  body: Omit<KeptItem, 'id' | 'more' | 'files'>,
+  files: File[],
+  open: () => boolean,
+): Promise<Capture | null | 'waits'> {
+  direct.add(id)
+  unwanted.delete(id)
+  let kept = false
+  try {
+    kept = await store({ id, ...body }, { kind: 'capture' }, files).then(
+      () => true,
+      () => false,
+    )
+    const capture = await createCapture({ ...body, client: 'web', attempt_id: id }, files)
+    if (kept)
+      await phone()
+        .forget({ id })
+        .catch(() => unwanted.add(id))
+    return capture
+  } catch (error) {
+    if (!kept) throw error
+    if (unreached(error)) return 'waits'
+    if (!open()) {
+      if (!mayPass(error)) refuse({ id }, errorMessage(error))
+      return 'waits'
+    }
+    // Changed or sent again from the form, it is another one.
+    await phone()
+      .forget({ id })
+      .catch(() => unwanted.add(id))
+    throw error
+  } finally {
+    direct.delete(id)
+    if (kept) await look().catch(() => {})
+  }
 }
 
 /**

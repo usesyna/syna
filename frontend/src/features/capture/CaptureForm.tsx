@@ -1,8 +1,8 @@
-import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { keepWaiting, unreached } from '@/features/app/waiting'
+import { sendCapture } from '@/features/app/waiting'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
@@ -15,9 +15,8 @@ import { voiceName } from '@/features/conversations/voiceName'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { newAttempt } from '@/lib/attempt'
 import { mayKeep } from '@/lib/offline'
-import type { KeptItem } from '@/lib/server'
 import { TOUCH, useMediaQuery } from '@/lib/useMediaQuery'
-import { useCreateCapture } from './api'
+import { refreshInboxes, useCreateCapture } from './api'
 import type { Capture, CaptureDraft } from './api'
 import { AddToCapture, CaptureFiles } from './CaptureFiles'
 import type { Begin } from './events'
@@ -68,15 +67,27 @@ export function CaptureForm({
   const [withLink, setWithLink] = useState(Boolean(initial.url))
   const [recording, setRecording] = useState(false)
   const create = useCreateCapture()
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => void (open.current = false)
+  }, [])
+  const queryClient = useQueryClient()
+  // In the app it is on the phone before it leaves, so that closing the form does not lose it.
   const keep = useMutation({
     mutationFn: ({
+      id,
+      body,
       files,
-      ...item
-    }: Pick<KeptItem, 'id' | keyof typeof LIMITS> & { files: File[] }) =>
-      keepWaiting(item, { kind: 'capture' }, files),
-    onSuccess: onWaiting,
+    }: {
+      id: string
+      body: ReturnType<typeof toBody>
+      files: File[]
+    }) => sendCapture(id, body as Partial<typeof fields>, files, () => open.current),
+    onSuccess: (capture) => (capture === 'waits' ? undefined : refreshInboxes(queryClient)),
   })
   const busy = create.isPending || keep.isPending
+  const failure = create.error ?? keep.error
   const { files, attempt, ...fields } = draft
   // Not in the middle of a recording, which would be left out.
   const total = totalLimit(maxBytes)
@@ -108,15 +119,14 @@ export function CaptureForm({
     // A recording alone is called by its time, wherever it is filed.
     const name = files[0] && !hasContent(fields) ? voiceName(files[0].name, files[0].type) : null
     if (name) body.title = name
+    if (onWaiting && mayKeep())
+      return keep.mutate(
+        { id: attempt, body, files },
+        { onSuccess: (capture) => (capture === 'waits' ? onWaiting() : onSaved(capture)) },
+      )
     create.mutate(
       { ...body, files, attempt_id: attempt, client: client ?? 'web' },
-      {
-        onSuccess: onSaved,
-        onError: (error) => {
-          if (onWaiting && mayKeep() && unreached(error))
-            keep.mutate({ ...(body as Partial<typeof fields>), id: attempt, files })
-        },
-      },
+      { onSuccess: onSaved },
     )
   }
 
@@ -179,9 +189,9 @@ export function CaptureForm({
       className="flex min-h-0 flex-col"
     >
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 pt-4 pb-5">
-        {create.isError && !busy ? (
+        {failure && !busy ? (
           <FormAlert>
-            {isApiError(create.error, 429) ? t('form.tooFast') : errorMessage(create.error)}
+            {isApiError(failure, 429) ? t('form.tooFast') : errorMessage(failure)}
           </FormAlert>
         ) : null}
         {/* What changes while it is being sent would be lost. */}

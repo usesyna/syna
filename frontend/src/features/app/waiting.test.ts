@@ -7,6 +7,7 @@ import {
   keepWaiting,
   onWritten,
   retryWaiting,
+  sendCapture,
   sendMessage,
   sendWaiting,
   useWaiting,
@@ -244,6 +245,25 @@ it('never sends what was being written in a page', async () => {
   expect(await sendWaiting(1)).toBe(1)
   expect(createCapture.mock.calls[0]?.[0]).toMatchObject({ attempt_id: 'own', client: 'web' })
   expect(postMessage).not.toHaveBeenCalled()
+})
+
+it('has a capture on the phone before it leaves, also when its form is closed meanwhile', async () => {
+  const waiting = remembers()
+  createCapture.mockImplementationOnce(() => {
+    expect(waiting()).toEqual(['c1'])
+    return Promise.reject(new ApiError(0))
+  })
+  expect(await sendCapture('c1', { note: 'Note' }, [], () => false)).toBe('waits')
+  expect(waiting()).toEqual(['c1'])
+  // Refused with nobody looking, it stays with the reason; with the form open it goes back there.
+  createCapture.mockRejectedValue(new ApiError(413))
+  expect(await sendCapture('c2', { note: 'Note' }, [], () => false)).toBe('waits')
+  expect(waiting()).toEqual(['c1', 'c2'])
+  await expect(sendCapture('c3', { note: 'Note' }, [], () => true)).rejects.toThrow()
+  expect(waiting()).toEqual(['c1', 'c2'])
+  createCapture.mockResolvedValue({ id: 'saved' })
+  expect(await sendCapture('c4', { note: 'Note' }, [], () => true)).toEqual({ id: 'saved' })
+  expect(waiting()).toEqual(['c1', 'c2'])
 })
 
 it('is kept once the phone has it, also when the list cannot be read', async () => {
