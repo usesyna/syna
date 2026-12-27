@@ -152,7 +152,7 @@ function Person({
 
   const give = (what: 'keep' | 'remove') =>
     answer.mutate(
-      { id: person.id, answer: what },
+      { id: person.id, answer: what, by: me?.user.name },
       {
         onSuccess: () => {
           setAsking(false)

@@ -8,12 +8,13 @@ export type ReviewList = Schemas['ReviewList']
 export type ReviewPerson = Schemas['ReviewPerson']
 
 const reviewsKey = (workspaceId: string) => ['access-reviews', workspaceId] as const
+const allKey = (workspaceId: string) => [...reviewsKey(workspaceId), 'all'] as const
 const mineKey = (workspaceId: string) => [...reviewsKey(workspaceId), 'mine'] as const
 
 /** How often the accesses are checked and how the last reviews went: of the owners. */
 export function useReviews(workspaceId: string) {
   return useQuery({
-    queryKey: [...reviewsKey(workspaceId), 'all'],
+    queryKey: allKey(workspaceId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/access-reviews', {
@@ -63,21 +64,54 @@ export function useStart(workspaceId: string) {
   })
 }
 
+type Mine = Schemas['ReviewToAnswer']
+type Answer = { id: string; answer: 'keep' | 'remove'; by?: string }
+
+/** The lists once a person is answered for, without reading them all again. */
+const answeredIn = (review: Mine, { id, answer, by }: Answer): Mine => ({
+  ...review,
+  lists: review.lists.map((list) => {
+    if (!list.people.some((person) => person.id === id)) return list
+    const gone = answer === 'remove' && { is_there: false, can_answer: false, can_remove: false }
+    const people = list.people.map((person) =>
+      person.id === id
+        ? { ...person, answer, answered_by: by ?? null, is_yours: false, ...gone }
+        : person,
+    )
+    return {
+      ...list,
+      people,
+      is_yours: people.some((person) => person.is_yours),
+      waiting_for: people.some((person) => person.is_there && person.answer === null)
+        ? list.waiting_for
+        : [],
+    }
+  }),
+})
+
 export function useAnswerFor(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, answer }: { id: string; answer: 'keep' | 'remove' }) =>
+    mutationFn: ({ id, answer }: Answer) =>
       unwrap(
         api.POST('/api/v1/workspaces/{workspace_id}/access-reviews/entries/{entry_id}', {
           params: { path: { workspace_id: workspaceId, entry_id: id } },
           body: { answer },
         }),
       ),
-    onSettled: async () => {
-      for (const key of ['inbox', 'notifications', 'workspaces', 'projects'])
+    onSuccess: async (_, given) => {
+      // A refresh already under way would bring back what was there before.
+      await queryClient.cancelQueries({ queryKey: mineKey(workspaceId) })
+      queryClient.setQueryData<Mine>(
+        mineKey(workspaceId),
+        (review) => review && answeredIn(review, given),
+      )
+      const changed = given.answer === 'remove' ? ['workspaces', 'projects'] : []
+      for (const key of ['inbox', 'notifications', ...changed])
         void queryClient.invalidateQueries({ queryKey: [key] })
-      await queryClient.invalidateQueries({ queryKey: reviewsKey(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: allKey(workspaceId) })
     },
+    onError: () => queryClient.invalidateQueries({ queryKey: mineKey(workspaceId) }),
   })
 }
 

@@ -19,6 +19,7 @@ const person = (id: string, name: string, more = {}) => ({
   answer: null,
   answered_by: null,
   is_there: true,
+  is_yours: true,
   can_answer: true,
   can_remove: true,
   ...more,
@@ -32,7 +33,12 @@ const design: ReviewList = {
   is_yours: true,
   people: [
     person('1', 'Rosa'),
-    person('2', 'Ugo', { holds: ['responsible'], can_answer: false, can_remove: false }),
+    person('2', 'Ugo', {
+      holds: ['responsible'],
+      is_yours: false,
+      can_answer: false,
+      can_remove: false,
+    }),
   ],
 }
 const MINE = 'GET workspaces/w1/access-reviews/mine'
@@ -50,6 +56,9 @@ it('keeps at once and removes only after saying what is lost', async () => {
     body: { answer: 'keep' },
   })
   expect(screen.queryByRole('button', { name: 'Keep Ugo' })).toBeNull()
+  // The answer is in its place without reading the lists again.
+  expect(await screen.findByText(/^Stays/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Keep Rosa' })).toBeNull()
 
   await userEvent.click(await screen.findByRole('button', { name: 'Remove Rosa' }))
   const dialog = await screen.findByRole('dialog')
