@@ -35,7 +35,7 @@ from .test_database_forms import intake  # noqa: F401
 from .test_database_forms import publish as publish_form
 from .test_exports import request as request_export
 from .test_exports import storage_dir  # noqa: F401
-from .test_groups import change, new_group, person
+from .test_groups import change, groups_of, new_group, person, url
 from .test_guests import channel, guest  # noqa: F401
 from .test_oauth import approved_code, authorize, http_client, pkce, register, request_of
 from .test_sharing import page, preview, publish, read
@@ -616,8 +616,9 @@ async def test_sources_stop_or_are_left(world: World, scenario: Scenario, db: As
     ).status_code < 300
 
 
+@pytest.mark.parametrize("first", ["the end", "a change", "the deletion"])
 async def test_a_source_ends_with_the_place_that_let_it(
-    world: World, scenario: Scenario, db: AsyncSession
+    world: World, scenario: Scenario, db: AsyncSession, first: str
 ) -> None:
     group = await to_group(world, Action.PERSONAL_SOURCES, world.editor)
     until = (datetime.now(UTC) + timedelta(days=5)).date().isoformat()
@@ -627,6 +628,12 @@ async def test_a_source_ends_with_the_place_that_let_it(
     assert (await load(db, mine["id"])).state == "active"
     # Nothing they open changes with it.
     await in_the_past(GroupMember, GroupMember.user_id == world.editor.id)
+    [group] = await groups_of(world, world.owner)
+    if first == "a change":
+        await change(world, group, name="Others")
+    elif first == "the deletion":
+        gone = await world.owner.client.delete(url(world, group))
+        assert gone.status_code == 204, gone.text
     await tasks.end_access.func()
     await run_jobs()
     assert (await load(db, mine["id"])).state == "paused"

@@ -276,6 +276,29 @@ async def places_in(session: AsyncSession, group: Group) -> list[Place]:
     return [Place(*row) for row in found]
 
 
+async def _ended_there(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_ids: Collection[uuid.UUID],
+    group: Group | None = None,
+) -> set[uuid.UUID]:
+    """Of these people, those whose place in the group, or in any, came to its end and who could
+    do something for being in it, by the settings: that is not in what is worked out."""
+    chosen = set().union(*(await chosen_groups(session, workspace_id)).values())
+    if group is not None:
+        chosen &= {group.id}
+    return set(
+        await session.scalars(
+            select(GroupMember.user_id).where(
+                GroupMember.workspace_id == workspace_id,
+                matches_ids(GroupMember.user_id, user_ids),
+                matches_ids(GroupMember.group_id, chosen),
+                GroupMember.ends_at <= func.statement_timestamp(),
+            )
+        )
+    )
+
+
 async def set_group(
     session: AsyncSession,
     group: Group,
@@ -291,6 +314,7 @@ async def set_group(
     after = before if people is None else {place.user_id for place in people}
     # Before the rows of the group: who leaves the workspace takes them in this order too.
     await lock_people(session, group.workspace_id, before | after)
+    ended = await _ended_there(session, group.workspace_id, before, group)
     if gone := before - after:
         await session.execute(
             delete(GroupMember).where(
@@ -337,7 +361,7 @@ async def set_group(
                 ],
             )
     await session.flush()
-    return await _work_out(session, group.workspace_id, before | after)
+    return ended | await _work_out(session, group.workspace_id, before | after)
 
 
 async def set_group_people(
@@ -396,15 +420,16 @@ async def remove_group(session: AsyncSession, group: Group) -> set[uuid.UUID]:
     workspace = await session.get_one(
         Workspace, group.workspace_id, with_for_update={"key_share": True}, populate_existing=True
     )
+    people = await people_of(session, group)
+    ended = await _ended_there(session, group.workspace_id, people, group)
     named = workspace.settings.get("allowed_groups") or {}
     if any(str(group.id) in ids for ids in named.values()):
         left = {action: [i for i in ids if i != str(group.id)] for action, ids in named.items()}
         workspace.settings = {**workspace.settings, "allowed_groups": left}
-    people = await people_of(session, group)
     await lock_people(session, group.workspace_id, people)
     await session.delete(group)
     await session.flush()
-    return await _work_out(session, group.workspace_id, people)
+    return ended | await _work_out(session, group.workspace_id, people)
 
 
 async def hold_group_people(session: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
@@ -535,18 +560,7 @@ async def end(
         .execution_options(synchronize_session=False)
     )
     changed = await _work_out(session, workspace_id, user_ids)
-    # What the settings let the people of a group do is not in what was worked out.
-    chosen = set().union(*(await chosen_groups(session, workspace_id)).values())
-    changed |= set(
-        await session.scalars(
-            select(GroupMember.user_id).where(
-                GroupMember.workspace_id == workspace_id,
-                matches_ids(GroupMember.user_id, user_ids),
-                matches_ids(GroupMember.group_id, chosen),
-                GroupMember.ends_at <= func.statement_timestamp(),
-            )
-        )
-    )
+    changed |= await _ended_there(session, workspace_id, user_ids)
     if changed:
         await announce_many(session, workspace_id, changed, reason="end")
     await session.execute(
