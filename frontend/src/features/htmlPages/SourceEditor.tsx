@@ -5,6 +5,7 @@ import { Annotation, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { useEffect, useEffectEvent, useRef } from 'react'
+import { noteTyping } from '@/features/app/fieldTyping'
 import type { EditorReady } from '@/features/pages/editor/types'
 
 const fromServer = Annotation.define<boolean>()
@@ -69,7 +70,10 @@ export default function SourceEditor({
                 (change) => change.docChanged && !change.annotation(fromServer),
               )
             ) {
-              reportChange(update.state.doc.toString())
+              const [before, after] = [update.startState, update.state].map((s) => s.doc.toString())
+              const typed = update.transactions.every((change) => change.isUserEvent('input.type'))
+              noteTyping(update.view, before!, after!, typed)
+              reportChange(after!)
             }
           }),
         ],

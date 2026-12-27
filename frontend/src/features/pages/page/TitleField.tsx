@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { typedIn } from '@/features/app/fieldTyping'
 import { keepText, unreached } from '@/features/app/waiting'
 import { errorMessage } from '@/api/errors'
 import { cn } from '@/lib/cn'
@@ -52,6 +53,8 @@ export function TitleField({
   // The title on its way to the server: Enter saves it and the blur that follows must not again.
   const saving = useRef<string | null>(null)
   const history = useRef(new TypingHistory())
+  // What undo brought back, which may be of others.
+  const restored = useRef<string | null>(null)
   const [draft, setDraft] = useState(page.title)
   const [focused, setFocused] = useState(false)
   // Someone else renamed the page: follow, unless this person is typing.
@@ -153,6 +156,7 @@ export function TitleField({
     const state = history.current[direction](current)
     if (!state) return
     element.value = state.value
+    restored.current = state.value.trim()
     element.setSelectionRange(state.start, state.end)
     change(state.value)
   }
@@ -195,11 +199,14 @@ export function TitleField({
     const title = value.trim()
     if (title === page.title || title === saving.current) return
     saving.current = title
+    // Where there was no title, all of it is of who writes it.
+    const typed = typedIn(title) ?? (page.title || title === restored.current ? '' : title)
     update.mutate(
       { pageId: page.id, title },
       {
         onError: (error) => {
-          if (unreached(error)) void keepText(page.id, { whole: title }, false).catch(() => {})
+          if (unreached(error))
+            void keepText(page.id, { typed, whole: title }, false).catch(() => {})
           notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) })
         },
         // A failed save can be tried again.

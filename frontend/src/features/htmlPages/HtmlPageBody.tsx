@@ -3,6 +3,7 @@ import { CodeXml, PanelTop } from 'lucide-react'
 import { Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlocker } from 'react-router'
+import { typedIn } from '@/features/app/fieldTyping'
 import { keepText, unreached } from '@/features/app/waiting'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -78,7 +79,9 @@ function Editor({
       ),
     onMutate: () => queryClient.cancelQueries({ queryKey: sourceKey }),
     onError: (error, { html }) => {
-      if (unreached(error)) void keepText(pageId, { whole: html }, false).catch(() => {})
+      if (!unreached(error)) return
+      const typed = typedIn(html) ?? (source.data?.html ? '' : html)
+      void keepText(pageId, { typed, whole: html }, false).catch(() => {})
     },
     onSuccess: (saved, sent) => {
       queryClient.setQueryData(sourceKey, saved)

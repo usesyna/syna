@@ -2,6 +2,7 @@ import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-quer
 import type { MutationFilters } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { typedIn } from '@/features/app/fieldTyping'
 import { keepText, unreached } from '@/features/app/waiting'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -724,9 +725,13 @@ export function useDatabaseActions(database: Database) {
       } catch (error) {
         // In the app the words stay on the phone, to be read again in their row.
         if (unreached(error) && !body.undo_tokens)
-          for (const { row_id, value } of body.cells)
-            if (row_id && typeof value === 'string')
-              void keepText(row_id, { whole: value }, false).catch(() => {})
+          for (const { row_id, value, expected_value, sources } of body.cells)
+            if (row_id && typeof value === 'string') {
+              // One empty cell that was not filled from others is all of who wrote it.
+              const alone = body.cells.length === 1 && !expected_value && !sources?.length
+              const typed = typedIn(value) ?? (alone ? value : '')
+              void keepText(row_id, { typed, whole: value }, false).catch(() => {})
+            }
         if (
           isCurrent() &&
           (isApiError(error, 404) || isApiError(error, 409)) &&
