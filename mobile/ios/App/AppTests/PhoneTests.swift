@@ -56,6 +56,15 @@ final class PhoneTests: XCTestCase {
         }())
     }
 
+    func testWhatIsKeptAgainDoesNotStartItsDaysAgain() throws {
+        for days in [29.0, 31] {
+            let at = Date.now.addingTimeInterval(-days * 86_400)
+            try store.add(.init(id: UUID(), at: at, text: "of \(Int(days))"), files: [], for: place)
+        }
+        store.dropOld(of: place.id)
+        XCTAssertEqual(store.items(of: place.id).map(\.text), ["of 29"])
+    }
+
     func testAFileTooLargeLeavesNothingBehind() throws {
         let large = try file("film.mov", Data(count: (5 << 20) + 1))
         XCTAssertThrowsError(try store.add(.init(id: UUID(), at: .now), files: [large], for: place)) {

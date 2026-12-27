@@ -69,8 +69,10 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
             let (server, id) = try self.item(call)
             guard let place = self.store.places.first(where: { $0.id == server }) else { throw Waiting.Gone() }
             guard !self.store.has(id, for: server) else { return [:] }
+            // Written before, and kept again: it does not start its days again.
+            let at = call.getDouble("at").map { min(.now, Date(timeIntervalSince1970: $0 / 1000)) } ?? .now
             let item = Waiting.Item(
-                id: id, at: .now, url: call.getString("url"), title: call.getString("title"),
+                id: id, at: at, url: call.getString("url"), title: call.getString("title"),
                 text: call.getString("text"), note: call.getString("note"), more: call.getString("more"))
             let folder = Servers.files(of: server).appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: folder) }

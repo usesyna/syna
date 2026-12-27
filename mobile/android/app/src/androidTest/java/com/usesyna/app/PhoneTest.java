@@ -179,6 +179,23 @@ public class PhoneTest {
     }
 
     @Test
+    public void whatIsKeptAgainDoesNotStartItsDaysAgain() throws Exception {
+        try (Stub stub = new Stub(PhoneTest::nothing)) {
+            Server server = signIn(stub, "anna");
+            long day = 86_400_000L, now = System.currentTimeMillis();
+            for (long days : new long[] { 29, 31 }) {
+                JSONObject said = new JSONObject().put("text", "of " + days).put("at", now - days * day);
+                Waiting.add(UUID.randomUUID().toString(), said, List.of(), server.id);
+            }
+            Waiting.dropOld(server.id);
+            List<JSONObject> left = Waiting.items(server.id);
+            assertEquals(1, left.size());
+            assertEquals("of 29", left.get(0).getString("text"));
+            assertEquals(now - 29 * day, left.get(0).getLong("at"));
+        }
+    }
+
+    @Test
     public void whatCannotBeDeletedIsNotCalledDeleted() throws Exception {
         try (Stub stub = new Stub(PhoneTest::nothing)) {
             Server server = signIn(stub, "anna");

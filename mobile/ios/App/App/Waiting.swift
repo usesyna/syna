@@ -134,6 +134,8 @@ struct Waiting {
             let sealed = try AES.GCM.seal(
                 JSONEncoder().encode(item), using: key, authenticating: Self.mark(item.id, -1, 0))
             try sealed.combined!.write(to: started.appending(path: "item"))
+            // Its days count from when it was written.
+            try manager.setAttributes([.creationDate: item.at], ofItemAtPath: started.path)
             try manager.moveItem(at: started, to: home(place.id, item.id))
         } catch {
             try? manager.removeItem(at: started)

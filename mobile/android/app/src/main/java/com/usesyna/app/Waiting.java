@@ -138,11 +138,14 @@ final class Waiting {
                 if (total > totalMax(server)) throw new TooMuch();
                 list.put(new JSONObject().put("name", file.name()).put("type", file.type()).put("size", size));
             }
-            JSONObject item = new JSONObject(said.toString()).put("files", list).put("at", System.currentTimeMillis());
+            long now = System.currentTimeMillis(), at = Math.min(now, said.optLong("at", now));
+            JSONObject item = new JSONObject(said.toString()).put("files", list).put("at", at);
             try (OutputStream out = new FileOutputStream(new File(started, "item"))) {
                 byte[] text = item.toString().getBytes(StandardCharsets.UTF_8);
                 out.write(seal(key, text, text.length, id, -1, 0));
             }
+            // Its days count from when it was written.
+            started.setLastModified(at);
             publish(started, server, id);
         } catch (Exception failed) {
             delete(started);

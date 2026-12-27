@@ -50,6 +50,8 @@ export interface WaitingItem {
 
 export type KeptItem = Pick<WaitingItem, 'id' | 'url' | 'title' | 'text' | 'note' | 'more'> & {
   files?: { file: string; name: string; type: string }[]
+  /** When it was written, in milliseconds, if not now: its 30 days count from there. */
+  at?: number
 }
 
 interface AppLock {
