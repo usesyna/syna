@@ -31,7 +31,8 @@ publish again silently:
   longer shown by a served page, raised, trashed or purged): its confirmation is
   withdrawn for good, with the sub-pages it carried. Coming back makes it a
   pending addition that needs a new confirmation;
-* the workspace setting turned ``off``: every link of the workspace is suspended.
+* the workspace no longer letting whoever confirmed a link publish: the link is suspended,
+  unless what is there was left going (``syna.workspaces.switches``).
 
 The public endpoints withdraw too, as a safety net, any confirmed page or file
 they find not qualifying at the time of a view or a download.
@@ -90,7 +91,6 @@ from syna.sharing.schemas import (
 from syna.workspaces import people as people_of
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Project, Workspace
-from syna.workspaces.switches import kept_people
 
 TOKEN_BYTES = 32
 
@@ -620,6 +620,12 @@ async def lock_page(session: AsyncSession, found: PageAccess) -> PageAccess:
     """Before confirming: wait for level, tree and trash changes in the page's project,
     and hold them off until the transaction ends, along with answer inserts."""
     project_id = found.page.project_id
+    # Who may publish does not change meanwhile: what a change stops is all there.
+    await session.execute(
+        select(Workspace.id)
+        .where(Workspace.id == found.page.workspace_id)
+        .with_for_update(read=True)
+    )
     await session.execute(
         select(Project.id).where(Project.id == project_id).with_for_update(read=True)
     )
@@ -1087,13 +1093,11 @@ async def _on_file_change(session: AsyncSession, event: events.Event) -> None:
 
 
 async def _on_settings_change(session: AsyncSession, event: events.Event) -> None:
-    change = (event.metadata.get("changes") or {}).get("public_links")
-    if change is None or change.get("to") != "off":
+    stopped = event.payload["stopped"].get("link")
+    if not stopped:
         return
-    workspace = await session.get_one(Workspace, event.workspace_id)
-    kept = kept_people(workspace, Action.PUBLISH)
     for link in await _active_links(session, event.workspace_id, include_trash=True):
-        if link.confirmed_by_id not in kept:
+        if link.id in stopped:
             await _suspend(session, link, SuspendReason.SETTING_OFF)
 
 

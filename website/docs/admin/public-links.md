@@ -95,7 +95,7 @@ A link is suspended, with a reason, when:
 - `level_raised`: the shared page was raised above the level confirmed,
 - `trashed`: the shared page went to the trash,
 - `moved`: the shared page moved to another project,
-- `setting_off`: the workspace setting was turned off,
+- `setting_off`: whoever published it could no longer publish after a change of the workspace setting,
 - `cannot_publish`: the person who confirmed the link could not create it now, because their role, clearance or membership changed, or the workspace rule became stricter.
 
 The first four reasons are recorded when they happen, so that undoing the change does not publish again silently. `cannot_publish` is different: it is decided each time the link is read, and ends by itself as soon as the person who confirmed it may publish again. Someone who may publish resumes the link with a new preview and confirmation (`PATCH` with `resume` and `confirm`). They become the person who confirmed it.

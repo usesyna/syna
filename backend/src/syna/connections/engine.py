@@ -1064,6 +1064,12 @@ def _backoff(failures: int, retry_after: float | None) -> timedelta:
     return delay * random.uniform(1.0, 1.1)
 
 
+OWNER_NOT_ALLOWED = Sentence(
+    "connection.state.owner_not_allowed",
+    "Paused because this workspace no longer lets its owner connect sources of their own.",
+)
+
+
 async def owner_problem(session: AsyncSession, connection: Connection) -> Sentence | None:
     """Why the owner of a personal connection can no longer feed it, or None."""
     if connection.owner_id is None:
@@ -1089,10 +1095,7 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> Senten
     if workspace is None or not await permissions.is_allowed(
         session, workspace, permissions.Action.PERSONAL_SOURCES, kept=True
     ):
-        return Sentence(
-            "connection.state.owner_not_allowed",
-            "Paused because this workspace no longer lets its owner connect sources of their own.",
-        )
+        return OWNER_NOT_ALLOWED
     return None
 
 

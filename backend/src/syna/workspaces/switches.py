@@ -5,19 +5,30 @@ Who may do what is in the settings (``syna.workspaces.settings``) and checked by
 people who may not any more have going, or leaves it going (``WorkspaceSettings.kept``, by
 person): it still takes everything else it took, and starting or changing it takes the right.
 Applications never go on.
+
+What stops, stops for good, whatever the settings say later: who has it turns it on again.
+Applications aside, whose access works again when it is allowed again.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import permissions
-from syna.workspaces.models import Action, Workspace, WorkspaceMember
-from syna.workspaces.settings import WorkspaceSettings
+from syna.workspaces.models import (
+    Action,
+    Project,
+    ProjectMember,
+    Role,
+    Workspace,
+    WorkspaceMember,
+)
+from syna.workspaces.settings import WorkspaceSettings, get_settings
 
 # What each of the people who may do it has going: the id of the thing, and the person.
 type Going = dict[Action, dict[Any, uuid.UUID]]
@@ -30,11 +41,6 @@ class Stopping(BaseModel):
     people: int
     # For applications, the people whose applications stop.
     things: int
-
-
-def kept_people(workspace: Workspace, action: Action) -> set[uuid.UUID]:
-    kept = (workspace.settings.get("kept") or {}).get(action.value, ())
-    return {uuid.UUID(user_id) for user_id in kept}
 
 
 def changed_actions(changes: Mapping[str, dict[str, Any]]) -> list[Action]:
@@ -89,6 +95,31 @@ async def settle(
     return updated
 
 
+async def ended(
+    session: AsyncSession, workspace: Workspace, before: Going, public: Going
+) -> dict[str, list[uuid.UUID]]:
+    """What stops for good, by kind, once the settings are changed: of what was going, and of
+    what was ``public`` (:func:`confirmed`) also what nobody opens now, as in the trash."""
+    found: dict[str, list[uuid.UUID]] = {}
+    if Action.PUBLISH in public:
+        was = public[Action.PUBLISH]
+        if get_settings(workspace).public_links == "off":
+            was = await _published(session, workspace.id, _any)
+        now = await _published(session, workspace.id, _let_publish)
+        for kind, thing in sorted(was.keys() - now.keys()):
+            found.setdefault(kind, []).append(thing)
+    if sources := before.get(Action.PERSONAL_SOURCES):
+        found["source"] = sorted(sources.keys() - await _sources(session, workspace.id))
+    return found
+
+
+async def confirmed(session: AsyncSession, workspace_id: uuid.UUID, before: Going) -> Going:
+    """When who may publish changes, what is published by whom the settings let."""
+    if Action.PUBLISH not in before:
+        return {}
+    return {Action.PUBLISH: await _published(session, workspace_id, _let_publish)}
+
+
 def counted(stopped: Going) -> list[Stopping]:
     return [
         Stopping(action=action, people=len(set(things.values())), things=len(things))
@@ -102,7 +133,9 @@ async def _going(
 ) -> dict[Any, uuid.UUID]:
     match action:
         case Action.PUBLISH:
-            return await _published(session, workspace_id)
+            from syna.sharing.content import publishing_access
+
+            return await _published(session, workspace_id, publishing_access, in_trash=False)
         case Action.PERSONAL_SOURCES:
             return await _sources(session, workspace_id)
         case Action.CREATE_AGENTS:
@@ -114,43 +147,64 @@ async def _going(
             return {}
 
 
-async def _published(session: AsyncSession, workspace_id: uuid.UUID) -> dict[Any, uuid.UUID]:
+def _any(workspace_id, project_id, user_id, level_rank) -> ColumnElement[bool]:
+    return true()
+
+
+def _let_publish(workspace_id, project_id, user_id, level_rank) -> ColumnElement[bool]:
+    """Whether the settings let the person publish in the project, also where they do not now
+    for another reason: a project in the trash, a person suspended, or who only reads by now."""
+    member, place = aliased(WorkspaceMember), aliased(ProjectMember)
+    role = (
+        select(
+            case(
+                (member.role.in_((Role.OWNER, Role.ADMIN)), member.role),
+                (place.role == Role.ADMIN, place.role),
+                else_=literal(Role.EDITOR, member.role.type),
+            )
+        )
+        .outerjoin(place, and_(place.project_id == project_id, place.user_id == member.user_id))
+        .where(member.workspace_id == workspace_id, member.user_id == user_id)
+        .correlate_except(member, place)
+        .scalar_subquery()
+    )
+    role = func.coalesce(role, literal(Role.EDITOR, member.role.type))
+    return permissions.may(Action.PUBLISH, workspace_id, user_id, role, kept=True)
+
+
+async def _published(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    counts: Callable[..., ColumnElement[bool]],
+    *,
+    in_trash: bool = True,
+) -> dict[Any, uuid.UUID]:
+    """The links, sites and forms on the web that count, of who confirmed them."""
     from syna.databases.models import DatabaseForm, DatabaseView
     from syna.pages.models import Page
-    from syna.sharing.content import publishing_access
     from syna.sharing.models import PublicLink, PublicLinkStatus
     from syna.sites.models import PublicSite
-    from syna.workspaces.models import Project
 
     found: dict[Any, uuid.UUID] = {}
-    for kind, stmt in (
+    for kind, stmt, project_id, confirmed_by_id, level_rank in (
         (
             "link",
             select(PublicLink.id, PublicLink.confirmed_by_id).where(
                 PublicLink.workspace_id == workspace_id,
                 PublicLink.status == PublicLinkStatus.ACTIVE,
-                publishing_access(
-                    workspace_id,
-                    PublicLink.project_id,
-                    PublicLink.confirmed_by_id,
-                    PublicLink.level_rank,
-                ),
             ),
+            PublicLink.project_id,
+            PublicLink.confirmed_by_id,
+            PublicLink.level_rank,
         ),
         (
             "site",
             select(PublicSite.id, PublicSite.confirmed_by_id)
             .join(Project, Project.id == PublicSite.project_id)
-            .where(
-                Project.workspace_id == workspace_id,
-                PublicSite.published_at.is_not(None),
-                publishing_access(
-                    workspace_id,
-                    PublicSite.project_id,
-                    PublicSite.confirmed_by_id,
-                    PublicSite.level_rank,
-                ),
-            ),
+            .where(Project.workspace_id == workspace_id, PublicSite.published_at.is_not(None)),
+            PublicSite.project_id,
+            PublicSite.confirmed_by_id,
+            PublicSite.level_rank,
         ),
         (
             "form",
@@ -159,14 +213,15 @@ async def _published(session: AsyncSession, workspace_id: uuid.UUID) -> dict[Any
             .join(Page, Page.id == DatabaseView.database_id)
             .where(
                 Page.workspace_id == workspace_id,
-                Page.trashed_at.is_(None),
                 DatabaseForm.confirmed_digest.is_not(None),
-                publishing_access(
-                    workspace_id, Page.project_id, DatabaseForm.confirmed_by_id, Page.level_rank
-                ),
+                true() if in_trash else Page.trashed_at.is_(None),
             ),
+            Page.project_id,
+            DatabaseForm.confirmed_by_id,
+            Page.level_rank,
         ),
     ):
+        stmt = stmt.where(counts(workspace_id, project_id, confirmed_by_id, level_rank))
         found |= {(kind, thing): user_id for thing, user_id in await session.execute(stmt)}
     return found
 

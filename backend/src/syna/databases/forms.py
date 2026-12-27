@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import HTTPException
 from pydantic import HttpUrl, ValidationError
-from sqlalchemy import or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -50,8 +50,7 @@ from syna.permissions import Principal
 from syna.security import hash_token, new_token
 from syna.sharing import service as sharing
 from syna.workspaces import people as known_people
-from syna.workspaces.models import Role, Workspace, WorkspaceMember
-from syna.workspaces.switches import kept_people
+from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
 PUBLIC_TYPES = frozenset(
@@ -701,25 +700,10 @@ async def submit(
 
 
 async def _on_workspace_settings(session: AsyncSession, event: events.Event) -> None:
-    change = (event.metadata.get("changes") or {}).get("public_links")
-    if change is None or change.get("to") != "off":
-        return
-    workspace_id = uuid.UUID(str(event.workspace_id))
-    kept = kept_people(await session.get_one(Workspace, workspace_id), permissions.Action.PUBLISH)
-    form_ids = (
-        select(DatabaseView.id)
-        .join(Page, Page.id == DatabaseView.database_id)
-        .where(Page.workspace_id == workspace_id, DatabaseView.layout == DatabaseViewLayout.FORM)
-    )
-    await session.execute(
-        update(DatabaseForm)
-        .where(
-            DatabaseForm.id.in_(form_ids),
-            DatabaseForm.confirmed_digest.is_not(None),
-            or_(DatabaseForm.confirmed_by_id.is_(None), DatabaseForm.confirmed_by_id.not_in(kept)),
+    if stopped := event.payload["stopped"].get("form"):
+        await session.execute(
+            update(DatabaseForm).where(DatabaseForm.id.in_(stopped)).values(confirmed_digest=None)
         )
-        .values(confirmed_digest=None)
-    )
 
 
 async def _on_page_change(session: AsyncSession, event: events.Event) -> None:

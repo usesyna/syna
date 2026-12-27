@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, insert, literal, or_, select, tuple_, update
+from sqlalchemy import func, insert, literal, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, weblinks
@@ -27,7 +27,6 @@ from syna.sites.schemas import (
 from syna.workspaces.models import Action, Project, ProjectVisibility, Role, Workspace
 from syna.workspaces.service import ensure_level_exists
 from syna.workspaces.settings import get_settings as get_workspace_settings
-from syna.workspaces.switches import kept_people
 
 
 def _url(slug: str) -> str:
@@ -399,14 +398,11 @@ async def _on_policy_change(session: AsyncSession, event: events.Event) -> None:
         sites = sites.where(PublicSite.project_id == uuid.UUID(event.target_id))
         reason = "project_private"
     else:
-        change = (event.metadata.get("changes") or {}).get("public_links")
-        if change is None or change.get("to") != "off":
+        stopped = event.payload["stopped"].get("site")
+        if not stopped:
             return
         reason = "workspace_publishing_off"
-        kept = kept_people(await session.get_one(Workspace, event.workspace_id), Action.PUBLISH)
-        sites = sites.where(
-            or_(PublicSite.confirmed_by_id.is_(None), PublicSite.confirmed_by_id.not_in(kept))
-        )
+        sites = sites.where(PublicSite.id.in_(stopped))
     for site in await session.scalars(sites):
         await _withdraw(session, site, event.workspace_id, reason=reason)
 

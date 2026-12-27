@@ -1174,10 +1174,10 @@ async def test_links_follow_the_current_publishing_rule_and_can_be_taken_over(
         )
         assert response.status_code == 200, response.text
 
-    async def suspended(page_id: str, token: str) -> None:
+    async def suspended(page_id: str, token: str, reason: str = "cannot_publish") -> None:
         await assert_gone(anonymous, token)
         link = (await state(world.owner, page_id))["link"]
-        assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+        assert (link["status"], link["suspended_reason"]) == ("suspended", reason)
         assert (await state(world.admin, page_id))["published"] is False
 
     # An admin publishes while only admins may, then becomes an editor.
@@ -1193,12 +1193,15 @@ async def test_links_follow_the_current_publishing_rule_and_can_be_taken_over(
     by_editor = await page(world.owner, world.general, "By editor", level_rank=0)
     editor_token = (await publish(world.editor, by_editor["id"]))["link"]["token"]
     await allow(world, "admins")
-    await suspended(by_editor["id"], editor_token)
-    await suspended(by_admin["id"], admin_token)
+    await suspended(by_editor["id"], editor_token, "setting_off")
+    await suspended(by_admin["id"], admin_token, "setting_off")
+    # For good: who may publish again says so.
+    await allow(world, "editors")
+    await suspended(by_editor["id"], editor_token, "setting_off")
+    await change(world.editor, by_editor["id"], resume=True, confirm=True)
+    assert (await read(anonymous, editor_token)).status_code == 200
 
     # A clearance below the level of the page, or leaving the workspace, stops it too.
-    await allow(world, "editors")
-    assert (await read(anonymous, editor_token)).status_code == 200
     internal = await page(world.owner, world.general, "Internal", level_rank=10)
     internal_token = (await publish(world.editor, internal["id"]))["link"]["token"]
     await member(world.editor, clearance_rank=0)

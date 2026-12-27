@@ -449,6 +449,7 @@ async def update_settings(
     from syna.workspaces import switches
 
     going = await switches.going(session, workspace, changes)
+    public = await switches.confirmed(session, workspace.id, going)
     workspace.settings = updated.model_dump(mode="json")
     await session.flush()
     if going:
@@ -464,6 +465,8 @@ async def update_settings(
         target_type="workspace",
         target_id=workspace.id,
         metadata={"changes": changes},
+        # What lets go of it does, whatever the settings are.
+        payload={"stopped": await switches.ended(session, workspace, going, public)},
     )
     return updated
 

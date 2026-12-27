@@ -1867,6 +1867,15 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
             .values(lease_token=None, lease_until=None)
             .execution_options(synchronize_session=False)
         )
+    # Here and not in the job: they stay so also if the workspace lets them again before it.
+    for connection in await session.scalars(
+        select(Connection)
+        .where(Connection.id.in_(event.payload.get("stopped", {}).get("source", ())))
+        .order_by(Connection.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ):
+        await engine.pause(session, connection, engine.OWNER_NOT_ALLOWED, reason="owner_access")
     if event.workspace_id is None:
         return  # A deactivated account pauses its connections (see _pause_for_owner).
     await jobs.enqueue(

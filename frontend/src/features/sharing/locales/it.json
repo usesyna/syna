@@ -106,7 +106,7 @@
       "level_raised": "La pagina è stata portata sopra il livello a cui era stata condivisa, quindi il link si è fermato. Controlla cosa contiene, poi condividila di nuovo.",
       "trashed": "La pagina è finita nel cestino, quindi il link si è fermato.",
       "moved": "La pagina è stata spostata in un altro progetto, quindi il link si è fermato. Condividila di nuovo se deve restare pubblica.",
-      "setting_off": "I link pubblici sono stati disattivati per questo spazio di lavoro, quindi il link si è fermato.",
+      "setting_off": "In questo spazio di lavoro è cambiato chi può pubblicare sul web, quindi il link si è fermato.",
       "other": "Il link si è fermato dopo una modifica alla pagina.",
       "cannot_publish": "{{name}} ha confermato questo link e non può più pubblicare questa pagina, quindi il link non è raggiungibile. Chi può pubblicarla può prenderlo in carico."
     },

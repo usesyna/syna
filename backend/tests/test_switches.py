@@ -421,6 +421,49 @@ async def test_what_is_public_stops_or_is_left(
     assert await open_() == (404, 404)
 
 
+@pytest.mark.parametrize("state", ["there", "suspended", "trashed"])
+@pytest.mark.parametrize("who", ["off", "admins", "groups"])
+async def test_what_stopped_stays_so_when_it_is_allowed_again(
+    api: Api, world: World, published: dict[str, str], who: str, state: str
+) -> None:
+    owner, anonymous = world.owner.client, api.client()
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    # Also what nobody opens while the choice is made.
+    if state == "suspended":
+        await owner.patch(member, json={"status": "suspended"})
+    elif state == "trashed":
+        gone = await owner.post(f"/trash/project/{world.general}", json={"name": "General"})
+        assert gone.status_code < 300, gone.text
+    await switch(world, public_links=who)
+    await switch(world, public_links="editors")
+    if state == "suspended":
+        await owner.patch(member, json={"status": "active"})
+    elif state == "trashed":
+        back = await owner.post(f"/trash/project/{world.general}/restore")
+        assert back.status_code < 300, back.text
+    assert (await read(anonymous, published["token"])).status_code == 404
+    assert (await anonymous.get(PUBLIC)).status_code == 404
+
+
+async def test_only_what_a_choice_of_groups_no_longer_lets_stops(
+    api: Api, world: World, published: dict[str, str]
+) -> None:
+    async def is_open() -> bool:
+        return (await read(api.client(), published["token"])).status_code == 200
+
+    first = await new_group(world, "First", world.editor)
+    other = await new_group(world, "Other")
+    await switch(
+        world, public_links="groups", allowed_groups={"public_links": [first["id"], other["id"]]}
+    )
+    assert await is_open()
+    await switch(world, allowed_groups={"public_links": [first["id"]]})
+    assert await is_open()
+    await switch(world, allowed_groups={"public_links": [other["id"]]})
+    await switch(world, allowed_groups={"public_links": [first["id"], other["id"]]})
+    assert not await is_open()
+
+
 async def test_what_is_left_ends_with_the_access_of_the_person(
     api: Api, world: World, published: dict[str, str]
 ) -> None:
@@ -444,6 +487,10 @@ async def test_a_form_stops_or_is_left(
     assert (await anonymous.get(path)).status_code == 200
     await switch(world, public_links="admins")
     assert (await anonymous.get(path)).status_code == 404
+    # For good, also when they may again.
+    await switch(world, public_links="editors")
+    assert (await anonymous.get(path)).status_code == 404
+    await switch(world, public_links="admins")
     denied = await world.editor.client.get(f"{form['manager']}/public-preview")
     assert denied.status_code == 403
 
@@ -525,8 +572,12 @@ async def test_sources_stop_or_are_left(world: World, scenario: Scenario, db: As
     changed = await world.editor.client.patch(f"/connections/{mine['id']}", json={"name": "More"})
     assert refusal(changed) == NOT_ALLOWED
 
+    # For good, also when they may again before the jobs run.
     await switch(world, personal_sources="off")
+    await switch(world, personal_sources="editors")
     await run_jobs()
+    assert (await load(db, mine["id"])).state == "paused"
+    await switch(world, personal_sources="off")
     assert (await load(db, mine["id"])).state == "paused"
     assert (await load(db, shared["id"])).state == "active"
     for step in ("resume", "sync", "activate", "retry"):
@@ -540,6 +591,22 @@ async def test_sources_stop_or_are_left(world: World, scenario: Scenario, db: As
     assert (
         await world.editor.client.delete(f"/connections/{mine['id']}?items=keep")
     ).status_code < 300
+
+
+async def test_a_source_ends_with_the_place_that_let_it(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    group = await to_group(world, Action.PERSONAL_SOURCES, world.editor)
+    until = (datetime.now(UTC) + timedelta(days=5)).date().isoformat()
+    await change(world, group, people=[person(world.editor, ends_on=until)])
+    mine = await activate(world.editor, await create(world.editor, world.acme, scope="personal"))
+    await run_jobs()
+    assert (await load(db, mine["id"])).state == "active"
+    # Nothing they open changes with it.
+    await in_the_past(GroupMember, GroupMember.user_id == world.editor.id)
+    await tasks.end_access.func()
+    await run_jobs()
+    assert (await load(db, mine["id"])).state == "paused"
 
 
 # --- Applications ----------------------------------------------------------------------------
@@ -593,22 +660,6 @@ async def test_applications_stop_at_once_and_reach_nothing(api: Api, world: Worl
     # Nothing was deleted: allowed again, it works again.
     await switch(world, connect_apps="everyone")
     assert (await everywhere.get(f"/projects/{world.general}")).status_code == 200
-async def test_a_source_ends_with_the_place_that_let_it(
-    world: World, scenario: Scenario, db: AsyncSession
-) -> None:
-    group = await to_group(world, Action.PERSONAL_SOURCES, world.editor)
-    until = (datetime.now(UTC) + timedelta(days=5)).date().isoformat()
-    await change(world, group, people=[person(world.editor, ends_on=until)])
-    mine = await activate(world.editor, await create(world.editor, world.acme, scope="personal"))
-    await run_jobs()
-    assert (await load(db, mine["id"])).state == "active"
-    # Nothing they open changes with it.
-    await in_the_past(GroupMember, GroupMember.user_id == world.editor.id)
-    await tasks.end_access.func()
-    await run_jobs()
-    assert (await load(db, mine["id"])).state == "paused"
-
-
 
 
 async def test_the_application_of_a_group_ends_with_the_group(api: Api, world: World) -> None:

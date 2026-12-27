@@ -106,7 +106,7 @@
       "level_raised": "The page was raised above the level it was shared at, so the link stopped. Check what it contains, then share it again.",
       "trashed": "The page went to the trash, so the link stopped.",
       "moved": "The page moved to another project, so the link stopped. Share it again if it should stay public.",
-      "setting_off": "Public links were turned off for this workspace, so the link stopped.",
+      "setting_off": "Who can publish on the web changed in this workspace, so the link stopped.",
       "other": "The link stopped after a change to the page.",
       "cannot_publish": "{{name}} confirmed this link and can no longer publish this page, so it is not being served. Someone who can publish it can take it over."
     },
