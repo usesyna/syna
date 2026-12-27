@@ -2,19 +2,24 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
+from pydantic import SecretStr
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
-from syna.auth.app_access import REUSE_TOLERANCE
+from syna.auth import app_access
+from syna.auth.app_access import DEVICE_LIFETIME, REUSE_TOLERANCE
 from syna.auth.models import AppCode, AppDevice, SessionMethod, SocketTicket, User, UserSession
 from syna.auth.principal import SESSION_COOKIE
 from syna.auth.service import create_session
+from syna.config import get_settings
 from syna.pages.realtime import CLOSE_UNAUTHENTICATED
+from syna.realtime.hub import CLOSE_TRY_AGAIN
 
 from .conftest import PASSWORD, Actor, Api, Streams, World, app_code, app_tokens, bearer
 from .migration_support import run_migration
@@ -129,20 +134,58 @@ async def test_an_expired_access_token_is_refreshed(
     assert await status_of(anonymous, (await refresh(anonymous, tokens)).json()) == 200
 
 
-async def test_a_lost_answer_can_be_asked_again_for_a_moment(
-    world: World, anonymous: AsyncClient, db: AsyncSession
-) -> None:
-    first = await app_tokens(world.editor.client)
-    lost = await refresh(anonymous, first)
-    again = await refresh(anonymous, first)
-    assert (lost.status_code, again.status_code) == (200, 200)
-    assert await status_of(anonymous, again.json()) == 200
-    # The moment counts from the first use: asking again does not make it longer.
+async def age_first_use(db: AsyncSession) -> None:
     used_at = datetime.now(UTC) - REUSE_TOLERANCE - timedelta(seconds=1)
     await db.execute(update(AppDevice).values(used_at=used_at))
     await db.commit()
+
+
+@pytest.mark.parametrize("arrives_last", [0, 1])
+async def test_a_repeated_refresh_gets_the_same_answer(
+    world: World, anonymous: AsyncClient, db: AsyncSession, arrives_last: int
+) -> None:
+    """Whichever answer the device keeps, it goes on with it."""
+    first = await app_tokens(world.editor.client)
+    answers = [await refresh(anonymous, first), await refresh(anonymous, first)]
+    assert [answer.status_code for answer in answers] == [200, 200]
+    kept = answers[arrives_last].json()
+    assert await status_of(anonymous, kept) == 200
+    await age_first_use(db)
+    following = await refresh(anonymous, kept)
+    assert following.status_code == 200
+    assert await status_of(anonymous, following.json()) == 200
+
+
+async def test_refreshes_at_once_agree(world: World, anonymous: AsyncClient) -> None:
+    first = await app_tokens(world.editor.client)
+    answers = await asyncio.gather(*(refresh(anonymous, first) for _ in range(6)))
+    assert {answer.status_code for answer in answers} == {200}
+    pairs = {(a.json()["access_token"], a.json()["refresh_token"]) for a in answers}
+    assert len(pairs) == 1
+    assert (await refresh(anonymous, answers[0].json())).status_code == 200
+
+
+async def test_asking_again_does_not_make_the_moment_longer(
+    world: World, anonymous: AsyncClient, db: AsyncSession
+) -> None:
+    first = await app_tokens(world.editor.client)
+    await refresh(anonymous, first)
+    again = (await refresh(anonymous, first)).json()
+    await age_first_use(db)
     assert (await refresh(anonymous, first)).status_code == 401
-    assert await status_of(anonymous, again.json()) == 401
+    assert await status_of(anonymous, again) == 401
+
+
+async def test_who_holds_a_used_token_and_the_database_makes_no_other(
+    world: World, anonymous: AsyncClient, db: AsyncSession
+) -> None:
+    first = await app_tokens(world.editor.client)
+    second = (await refresh(anonymous, first)).json()
+    device = str(vars(await db.scalar(select(AppDevice))))
+    secret = second["refresh_token"].partition(".")[2]
+    assert not [part for part in (secret, second["access_token"]) if part in device]
+    with patch.object(get_settings(), "secret_key", SecretStr("another key")):
+        assert app_access._next(first["refresh_token"]).refresh_token != second["refresh_token"]
 
 
 @pytest.mark.parametrize("age", [1, 2])
@@ -152,9 +195,7 @@ async def test_a_token_used_before_signs_the_device_out(
     stolen = tokens = await app_tokens(world.editor.client)
     for _ in range(age):
         tokens = (await refresh(anonymous, tokens)).json()
-    used_at = datetime.now(UTC) - REUSE_TOLERANCE - timedelta(seconds=1)
-    await db.execute(update(AppDevice).values(used_at=used_at))
-    await db.commit()
+    await age_first_use(db)
     refused = await refresh(anonymous, stolen)
     assert (refused.status_code, refused.json()["code"]) == (401, "app.sign_in_again")
     assert await status_of(anonymous, tokens) == 401
@@ -185,6 +226,30 @@ async def test_the_session_lasts_from_the_last_contact(
     await db.commit()
     assert await status_of(anonymous, tokens) == 401
     assert (await refresh(anonymous, tokens)).status_code == 401
+
+
+async def test_a_device_signs_in_again_after_ninety_days(
+    world: World, anonymous: AsyncClient, db: AsyncSession
+) -> None:
+    tokens = await app_tokens(world.editor.client)
+    of_device = UserSession.id.in_(select(AppDevice.session_id))
+    end = datetime.now(UTC) + timedelta(days=2)
+    await db.execute(update(UserSession).where(of_device).values(created_at=end - DEVICE_LIFETIME))
+    await db.commit()
+    tokens = (await refresh(anonymous, tokens)).json()
+    assert abs(await db.scalar(select(UserSession.expires_at).where(of_device)) - end) < timedelta(
+        seconds=1
+    )
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    await db.execute(
+        update(UserSession)
+        .where(of_device)
+        .values(created_at=past - DEVICE_LIFETIME, expires_at=past)
+    )
+    await db.commit()
+    assert await status_of(anonymous, tokens) == 401
+    refused = await refresh(anonymous, tokens)
+    assert (refused.status_code, refused.json()["code"]) == (401, "app.sign_in_expired")
 
 
 # --- What takes it away -------------------------------------------------------
@@ -242,6 +307,50 @@ async def test_the_app_signs_itself_out(world: World, anonymous: AsyncClient) ->
     assert (await anonymous.post("/auth/app/sign-out", json=body)).status_code == 204
     assert await gone(anonymous, tokens)
     assert (await anonymous.post("/auth/app/sign-out", json=body)).status_code == 204
+
+
+async def test_the_app_signs_itself_out_while_it_is_refused(
+    world: World, anonymous: AsyncClient
+) -> None:
+    tokens = await app_tokens(world.editor.client)
+    body = {"refresh_token": tokens["refresh_token"]}
+    for on in (False, True):
+        await world.owner.client.patch("/instance/settings", json={"app_enabled": on})
+        assert (await anonymous.post("/auth/app/sign-out", json=body)).status_code == 204
+        rows = (await world.editor.client.get("/auth/sessions")).json()
+        assert [row for row in rows if row["app"]] == []
+    assert await gone(anonymous, tokens)
+
+
+@pytest.mark.parametrize("token", ["syna_app_expired", "syna_pat_unknown"])
+async def test_a_browser_signs_out_whatever_token_comes_along(
+    world: World, api: Api, token: str
+) -> None:
+    out = await world.editor.client.post("/auth/logout", headers=bearer(token))
+    assert out.status_code == 204
+    assert (await world.editor.client.get("/auth/me")).status_code == 401
+    # The cookie says which one: the device whose token comes along stays.
+    phone = await app_tokens(world.viewer.client)
+    both = await world.viewer.client.post("/auth/logout", headers=bearer(phone["access_token"]))
+    assert both.status_code == 204
+    assert await status_of(api.client(), phone) == 200
+    assert (await world.viewer.client.get("/auth/me")).status_code == 401
+
+
+async def test_a_browser_signed_in_to_only_for_the_app_is_signed_out(
+    world: World, anonymous: AsyncClient
+) -> None:
+    browser = world.editor.client
+    stays = await app_tokens(browser)
+    assert (await browser.get("/auth/me")).status_code == 200
+    code = await app_code(browser, only_for_app=True)
+    assert (await browser.get("/auth/me")).status_code == 200
+    exchanged = await anonymous.post("/auth/app/token", json=code)
+    assert exchanged.status_code == 200
+    assert (await browser.get("/auth/me")).status_code == 401
+    rows = await anonymous.get("/auth/sessions", headers=bearer(exchanged.json()["access_token"]))
+    assert [bool(row["app"]) for row in rows.json()] == [True, True]
+    assert await status_of(anonymous, stays) == 200
 
 
 async def test_the_instance_can_refuse_the_app(world: World, anonymous: AsyncClient) -> None:
@@ -302,10 +411,17 @@ async def test_letting_the_app_in_is_not_a_recent_sign_in(
     world: World, api: Api, db: AsyncSession
 ) -> None:
     await enrol(world.editor)
+    in_app = await api.app(world.editor)
     old = datetime.now(UTC) - timedelta(hours=2)
     await db.execute(update(UserSession).values(created_at=old, two_step_at=old))
     await db.commit()
-    in_app = await api.app(world.editor)
+    # Nor does an old one let it in.
+    body = {"challenge": "c" * 43, "name": "Another", "platform": "ios"}
+    refused = await world.editor.client.post("/auth/app/codes", json=body)
+    assert (refused.status_code, refused.json()["code"]) == (
+        403,
+        "auth.two_step_confirmation_required",
+    )
     token = {"name": "cli", "read_only": True}
     change = {"current_password": PASSWORD, "new_password": "another-long-one"}
     for client in (world.editor.client, in_app):
@@ -316,6 +432,26 @@ async def test_letting_the_app_in_is_not_a_recent_sign_in(
     for client in (world.editor.client, in_app):
         refused = await client.post("/auth/me/password", json={"new_password": "a-first-password"})
         assert refused.json()["code"] == "auth.recent_sign_in_required"
+
+
+async def test_the_device_keeps_when_its_browser_was_signed_in_to(
+    world: World, db: AsyncSession
+) -> None:
+    then = datetime.now(UTC) - timedelta(hours=2)
+    await db.execute(update(UserSession).values(created_at=then, two_step_at=then))
+    await db.commit()
+    await app_tokens(world.editor.client)
+    opened = await db.scalar(
+        select(UserSession).join(AppDevice, AppDevice.session_id == UserSession.id)
+    )
+    assert (opened.created_at, opened.two_step_at) == (then, then)
+    # A browser signed in to for longer than a device may be.
+    old = datetime.now(UTC) - DEVICE_LIFETIME
+    await db.execute(update(UserSession).values(created_at=old))
+    await db.commit()
+    body = {"challenge": "c" * 43, "name": "Another", "platform": "ios"}
+    refused = await world.editor.client.post("/auth/app/codes", json=body)
+    assert refused.json()["code"] == "auth.recent_sign_in_required"
 
 
 # --- Where it comes from ------------------------------------------------------
@@ -365,23 +501,35 @@ async def test_a_ticket_opens_one_stream(world: World, api: Api, streams: Stream
     async with connect(streams.url, subprotocols=protocols, origin=APP) as socket:
         assert socket.subprotocol == "syna"
         assert str(world.editor.id) in await asyncio.wait_for(socket.recv(), 10)
-    assert await closes(streams.url, protocols) == CLOSE_UNAUTHENTICATED
+    assert await closes(streams.url, protocols) == CLOSE_TRY_AGAIN
     # For another socket, and none at all.
     elsewhere = await ticket(in_app, f"/realtime/pages/{world.general}")
-    assert await closes(streams.url, elsewhere) == CLOSE_UNAUTHENTICATED
+    assert await closes(streams.url, elsewhere) == CLOSE_TRY_AGAIN
     with pytest.raises(InvalidStatus):
         await connect(streams.url, origin=APP)
     with pytest.raises(InvalidStatus):
         await connect(streams.url, subprotocols=await ticket(in_app), origin="https://evil.example")
 
 
+@pytest.mark.parametrize("kind", ["stream", "pages", "whiteboards"])
 async def test_a_ticket_lasts_a_moment(
-    world: World, api: Api, streams: Streams, db: AsyncSession
+    world: World, api: Api, streams: Streams, server: Server, db: AsyncSession, kind: str
 ) -> None:
-    protocols = await ticket(await api.app(world.editor))
+    """The device is told to ask for another one, not that it is signed out."""
+    path, url = "/realtime", streams.url
+    if kind != "stream":
+        created = await world.editor.client.post(
+            f"/projects/{world.general}/{kind}", json={"title": "Plan"}
+        )
+        path = f"/realtime/{kind}/{created.json()['id']}"
+        url = server.url.removesuffix("/realtime/pages") + path
+    in_app = await api.app(world.editor)
+    protocols = await ticket(in_app, path)
     await db.execute(update(SocketTicket).values(expires_at=datetime.now(UTC)))
     await db.commit()
-    assert await closes(streams.url, protocols) == CLOSE_UNAUTHENTICATED
+    assert await closes(url, protocols) == CLOSE_TRY_AGAIN
+    async with connect(url, subprotocols=await ticket(in_app, path), origin=APP) as socket:
+        await asyncio.wait_for(socket.recv(), 10)
 
 
 async def test_the_stream_ends_with_the_device(world: World, api: Api, streams: Streams) -> None:
