@@ -448,7 +448,7 @@ async def test_invite_link_is_regenerated_with_the_permissions_of_creating_it(
     above = await world.admin.client.post(url.format(pending["high@example.com"]))
     assert (above.status_code, above.json()["code"]) == (403, "permission.clearance_above_own")
     as_editor = await world.editor.client.post(url.format(pending["low@example.com"]))
-    assert (as_editor.status_code, as_editor.json()["code"]) == (403, "permission.role_required")
+    assert (as_editor.status_code, as_editor.json()["code"]) == (403, "permission.duty_required")
     foreign = await world.outsider.client.post(url.format(pending["low@example.com"]))
     assert foreign.status_code == 404
     elsewhere = await world.owner.client.post(
@@ -474,9 +474,11 @@ async def test_only_owners_and_admins_invite(anonymous: AsyncClient, world: Worl
 
 async def test_admin_invites_within_their_own_limits(world: World) -> None:
     url = f"/workspaces/{world.acme}/invites"
-    invite = {"email": "new@example.com", "role": "admin", "clearance_rank": 20}
+    invite = {"email": "new@example.com", "role": "editor", "clearance_rank": 20}
 
     assert (await world.admin.client.post(url, json=invite)).status_code == 201
+    as_admin = await world.admin.client.post(url, json={**invite, "role": "admin"})
+    assert (as_admin.status_code, as_admin.json()["code"]) == (403, "permission.owner_only")
     above = await world.admin.client.post(url, json={**invite, "clearance_rank": 30})
     assert above.status_code == 403
     as_owner = await world.admin.client.post(url, json={**invite, "role": "owner"})
