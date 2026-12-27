@@ -128,7 +128,8 @@ test('typing is undone and redone in runs, not letter by letter nor all at once'
     await expect(line(page, 'Gamma')).toHaveText('Gamma line. First thought. Second thought.')
   }
 
-  // Undo does not cross a reload.
+  // Undo does not cross a reload. What is not stored yet would be lost with the page.
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
   await expect(line(page, 'Gamma')).toHaveText('Gamma line. First thought. Second thought.')
   await caretAtEnd(page, 'Alpha line.')
