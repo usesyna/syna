@@ -61,14 +61,16 @@ export function HomeFeed({
 }) {
   const { t } = useTranslation('home')
   const query = useQuery(homeFeedQuery(userId, workspaceId))
-  // The briefing is personal: the workspace filter narrows only the queue, pages and favourites.
-  // It waits for them, which the person looks at first.
-  const everywhere = useQuery({
-    ...homeFeedQuery(userId),
-    enabled: !workspaceId || query.isFetched,
-  })
   // What the person chose about the briefing: until it is read, the briefing lists nothing.
   const settings = useNotificationSettings()
+  const shown = settings.isError || (settings.data?.briefing_enabled ?? true)
+  // The briefing hides until tomorrow through the same per-person store as snoozed items.
+  const { hidden: snoozed, hide, today } = useInboxVisibility(userId)
+  const hidden = BRIEFING in snoozed
+  // The briefing is personal: the workspace filter narrows only the queue, pages and favourites.
+  // It waits for them, which the person looks at first, and is read only where it is listed.
+  const briefed = !workspaceId || (query.isFetched && !settings.isPending && shown && !hidden)
+  const everywhere = useQuery({ ...homeFeedQuery(userId), enabled: briefed })
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
   const personal = selected.some((w) => w.kind === 'personal')
@@ -92,8 +94,6 @@ export function HomeFeed({
   })
   const [expanded, setExpanded] = useState(false)
   const [briefExpanded, setBriefExpanded] = useState(false)
-  // The briefing hides until tomorrow through the same per-person store as snoozed items.
-  const { hidden: snoozed, hide, today } = useInboxVisibility(userId)
   // A Home left open overnight asks for the new day's feed when the local date changes.
   const client = useQueryClient()
   const day = useRef(today)
@@ -110,7 +110,7 @@ export function HomeFeed({
   const queries = [query, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)
   const refresh = () =>
-    [...queries, live, settings, ...(workspaceId ? [everywhere] : [])].forEach(
+    [...queries, live, settings, ...(workspaceId && briefed ? [everywhere] : [])].forEach(
       (q) => void q.refetch(),
     )
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
@@ -132,7 +132,6 @@ export function HomeFeed({
     : everywhere.data && settings.data
       ? 'ready'
       : 'loading'
-  const shown = settings.isError || (settings.data?.briefing_enabled ?? true)
   const brief =
     everywhere.data && shown && status === 'ready'
       ? briefing(
@@ -148,7 +147,6 @@ export function HomeFeed({
     hiddenProjects.length > 0 &&
     projects.length > 0 &&
     projects.every((project) => hiddenProjects.includes(project.id))
-  const hidden = BRIEFING in snoozed
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
   return (

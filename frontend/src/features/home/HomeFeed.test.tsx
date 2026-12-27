@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -987,4 +987,34 @@ it('asks for what is in view first, then for every workspace', async () => {
   expect(asked).toEqual(['studio'])
   answer(Response.json(empty))
   await waitFor(() => expect(asked).toEqual(['studio', null]))
+})
+
+it('asks for one home when the briefing of every workspace is not shown', async () => {
+  await i18n.changeLanguage('en')
+  const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const asked: (string | null)[] = []
+  const home = (url: URL) => {
+    asked.push(url.searchParams.get('workspace_id'))
+    return Response.json(empty)
+  }
+  const settled = (enabled: boolean) => (url: URL) =>
+    url.pathname.endsWith('/notifications/settings')
+      ? Response.json({ briefing_enabled: enabled, briefing_hidden_projects: [] })
+      : undefined
+  // Turned off in the settings.
+  const off = renderHome([studio], home, studio.id, settled(false))
+  await screen.findByRole('heading', { name: 'Recently updated' })
+  await waitFor(() => expect(off.isFetching()).toBe(0))
+  expect(screen.queryByRole('region', { name: 'Morning briefing' })).toBeNull()
+  expect(asked).toEqual([studio.id])
+  cleanup()
+  // Hidden until tomorrow: it is read once it is brought back.
+  asked.length = 0
+  localStorage.setItem('syna.home.snooze.ada', JSON.stringify({ briefing: '9999-12-31' }))
+  const hidden = renderHome([studio], home, studio.id, settled(true))
+  const show = await screen.findByRole('button', { name: 'Restore' })
+  await waitFor(() => expect(hidden.isFetching()).toBe(0))
+  expect(asked).toEqual([studio.id])
+  fireEvent.click(show)
+  await waitFor(() => expect(asked).toEqual([studio.id, null]))
 })
