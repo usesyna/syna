@@ -28,13 +28,29 @@ import { SampleBanner } from './SampleBanner'
 import { SetupChecklist } from './SetupChecklist'
 import { useHomeWide } from './width'
 
-function WorkspaceSetup({ workspace, userId }: { workspace: Workspace; userId: string }) {
+/** The ways to begin, while a workspace without sources has no page either. */
+function Fresh({ workspace, guided }: { workspace: Workspace; guided: boolean }) {
   const { t } = useTranslation('home')
   const project = useDefaultProject(workspace.id)
-  const hasPages = useHasPages(workspace.id)
+  if (useHasPages(workspace.id) !== false) return null
+  return (
+    <>
+      <p className="max-w-(--measure) text-fg-muted">
+        {t(workspace.kind === 'personal' ? 'firstRun.introPersonal' : 'firstRun.introCompany')}{' '}
+        {t('firstRun.ask')}
+      </p>
+      <FirstRun
+        workspace={workspace}
+        project={project}
+        canWrite={isAdminRole(workspace.role) || workspace.role === 'editor'}
+        sampleOnly={guided}
+      />
+    </>
+  )
+}
+
+function WorkspaceSetup({ workspace, userId }: { workspace: Workspace; userId: string }) {
   const connections = useConnections(workspace.id)
-  const fresh = hasPages === false && connections.isSuccess && connections.data.length === 0
-  const isAdmin = isAdminRole(workspace.role)
   const [dismissed] = useChecklistDismissed(userId, workspace.id)
   // The first steps lead the way: the ways to begin then only add the sample company.
   // Hidden, they leave the ways to begin whole again.
@@ -42,19 +58,8 @@ function WorkspaceSetup({ workspace, userId }: { workspace: Workspace; userId: s
   return (
     <>
       {workspace.is_sample && <SampleBanner workspace={workspace} />}
-      {fresh && (
-        <>
-          <p className="max-w-(--measure) text-fg-muted">
-            {t(workspace.kind === 'personal' ? 'firstRun.introPersonal' : 'firstRun.introCompany')}{' '}
-            {t('firstRun.ask')}
-          </p>
-          <FirstRun
-            workspace={workspace}
-            project={project}
-            canWrite={isAdmin || workspace.role === 'editor'}
-            sampleOnly={guided}
-          />
-        </>
+      {connections.isSuccess && connections.data.length === 0 && (
+        <Fresh workspace={workspace} guided={guided} />
       )}
       {audienceOf(workspace.role) && !workspace.is_sample && (
         <SetupChecklist workspace={workspace} />
