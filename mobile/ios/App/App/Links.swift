@@ -22,8 +22,13 @@ final class Links: ObservableObject {
 
     func receive(_ link: URL) {
         guard let url = Self.address(in: link) else { return }
+        let server = Self.widget(link)
+        // The account of a widget, or nothing: another one is not what was touched.
+        if let server, !Self.has(server, url) { return }
         waiting = url
-        (of, start) = Self.widget(link)
+        of = server
+        // Only what the widget has is begun, and only there.
+        start = server != nil && url.path == "/capture" ? Self.value("start", in: link).flatMap(Glance.Start.init) : nil
         bringServer()
         onChange?()
     }
@@ -47,8 +52,13 @@ final class Links: ObservableObject {
             forget()
             return .path(Self.path(of: waiting), start: start)
         }
-        let known = Servers.shared.all.contains { leads(waiting, to: $0) }
-        return known ? .none : .unknown(Self.origin(waiting))
+        if Servers.shared.all.contains(where: { leads(waiting, to: $0) }) { return .none }
+        guard of == nil else {
+            // Its account went away in the meantime.
+            forget()
+            return .none
+        }
+        return .unknown(Self.origin(waiting))
     }
 
     func forget() {
@@ -61,13 +71,19 @@ final class Links: ObservableObject {
         Self.origin(server.url) == Self.origin(link) && (of == nil || of == server.id)
     }
 
-    /// Without the key of the widgets, or for an account that is gone, it is a link like any other.
-    private static func widget(_ link: URL) -> (UUID?, Glance.Start?) {
-        let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let value = { (name: String) in items.first { $0.name == name }?.value }
-        guard let key = value("key"), key == Widgets.shared.store.known?.key else { return (nil, nil) }
-        let server = value("server").flatMap(UUID.init)
-        return (Servers.shared.all.first { $0.id == server }?.id, value("start").flatMap(Glance.Start.init))
+    /// The account a widget is of. Nil without its key: a link like any other.
+    private static func widget(_ link: URL) -> UUID? {
+        guard let key = value("key", in: link), key == Widgets.shared.store.known?.key else { return nil }
+        // One that says none is of none that is here.
+        return value("server", in: link).flatMap(UUID.init) ?? UUID()
+    }
+
+    private static func has(_ server: UUID, _ url: URL) -> Bool {
+        Servers.shared.all.contains { $0.id == server && origin($0.url) == origin(url) }
+    }
+
+    private static func value(_ name: String, in link: URL) -> String? {
+        URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
     }
 
     /// The address of a page inside a link, or nil when it is not one the app opens.

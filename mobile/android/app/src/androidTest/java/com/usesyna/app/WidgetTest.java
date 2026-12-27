@@ -10,6 +10,7 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
+import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -265,6 +266,35 @@ public class WidgetTest {
                 words(Widgets.today(null, 300, 180)));
             new TodayWidget().onDeleted(context, new int[] { 7 });
             assertNotNull(Widgets.server(context, 7));
+        }
+    }
+
+    /**
+     * The account of the widget went away, or its server is another: nothing opens, and nothing
+     * begins, in the account that is left.
+     */
+    @Test
+    public void aWidgetOfAnAccountThatIsGoneOpensNothing() throws Exception {
+        try (Stub stub = new Stub(WidgetTest::feed)) {
+            Server first = signIn(stub, "anna");
+            Server second = signIn(stub, "bruno");
+            Uri link = Glance.link(first, "/capture", "photo", Glance.key());
+            Uri other = Uri.parse(link.toString().replace(Uri.encode(first.url), Uri.encode("https://other.example.com")));
+            assertFalse(Links.receive(other));
+            // Only a capture is begun.
+            assertTrue(Links.receive(Glance.link(first, "/tasks", "photo", Glance.key())));
+            Links.Taken taken = Links.take(first);
+            assertEquals("/tasks", taken.path);
+            assertNull(taken.start);
+
+            // Gone while the link waits, then before it is touched.
+            assertTrue(Links.receive(link));
+            Servers.remove(first.id);
+            assertNull(Links.another(second));
+            assertNull(Links.take(second));
+            assertNull(Links.unknown());
+            assertFalse(Links.receive(link));
+            assertNull(Links.take(second));
         }
     }
 

@@ -7,6 +7,7 @@ final class WidgetTests: XCTestCase {
     private let widgets = Widgets.shared
     private let tokens = Tokens(access_token: "a", refresh_token: "r", expires_in: 900)
 
+
     override func setUp() async throws { widgets.setQuiet(false) }
 
     override func tearDown() async throws {
@@ -152,6 +153,31 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(links.take(for: second), .none)
         XCTAssertEqual(links.take(for: first), .path("/capture", start: .voice))
         XCTAssertEqual(links.take(for: first), .none)
+    }
+    /// The account of the widget went away, or its server is another: nothing opens, and nothing
+    /// begins, in the account that is left.
+    func testAWidgetOfAnAccountThatIsGoneOpensNothing() async throws {
+        let stub = await Stub { _ in .json(["tasks": []]) }
+        let first = try await signIn(stub), second = try await signIn(stub, "b")
+        let known = try XCTUnwrap(widgets.store.known)
+        let place = try XCTUnwrap(known.places.first { $0.id == first.id })
+        let links = Links.shared
+        let link = try XCTUnwrap(Glance.link("/capture", to: place, key: known.key, start: .photo))
+
+        let elsewhere = Glance.Place(id: first.id, url: URL(string: "https://other.example.com")!, person: "a")
+        links.receive(try XCTUnwrap(Glance.link("/capture", to: elsewhere, key: known.key, start: .photo)))
+        XCTAssertNil(links.waiting)
+        // Only a capture is begun.
+        links.receive(try XCTUnwrap(Glance.link("/tasks", to: place, key: known.key, start: .photo)))
+        XCTAssertEqual(links.take(for: first), .path("/tasks"))
+
+        // Gone while the link waits, then before it is touched.
+        links.receive(link)
+        await Servers.shared.remove(first.id)
+        XCTAssertEqual(links.take(for: second), .none)
+        links.receive(link)
+        XCTAssertNil(links.waiting)
+        XCTAssertEqual(links.take(for: second), .none)
     }
 }
 

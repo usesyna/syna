@@ -33,20 +33,19 @@ final class Links {
     static synchronized boolean receive(Uri link) {
         Uri url = address(link);
         if (url == null) return false;
+        // Without the key of the widgets it is a link like any other.
+        boolean widget = Glance.key().equals(link.getQueryParameter("key"));
+        Server server = widget ? Servers.find(link.getQueryParameter("server")) : null;
+        // The account of a widget, or nothing: another one is not what was touched.
+        if (widget && (server == null || !server.url.equals(origin(url)))) return false;
+        forget();
         waiting = url;
-        widget(link);
-        return true;
-    }
-
-    /** Without the key of the widgets, or for an account that is gone, it is a link like any other. */
-    private static void widget(Uri link) {
-        of = start = null;
-        String key = link.getQueryParameter("key");
-        if (key == null || !key.equals(Glance.key())) return;
-        Server server = Servers.find(link.getQueryParameter("server"));
-        if (server != null) of = server.id;
+        if (server == null) return true;
+        of = server.id;
+        // Only what the widget has is begun, and only there.
         String begin = link.getQueryParameter("start");
-        if (begin != null && Glance.STARTS.contains(begin)) start = begin;
+        if (begin != null && Glance.STARTS.contains(begin) && "/capture".equals(url.getPath())) start = begin;
+        return true;
     }
 
     static synchronized void forget() {
@@ -86,7 +85,11 @@ final class Links {
 
     /** The address of the server of the link, when the app does not have it. */
     static synchronized String unknown() {
-        return waiting == null || Lock.locked() || known() != null ? null : origin(waiting);
+        if (waiting == null || Lock.locked() || known() != null) return null;
+        if (of == null) return origin(waiting);
+        // Its account went away in the meantime.
+        forget();
+        return null;
     }
 
     /** The address of a page inside a link, or null when it is not one the app opens. */
