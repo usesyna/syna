@@ -678,7 +678,7 @@ async def test_the_migrations_do_not_hold_the_members_while_they_go_on(world: Wo
     keep working on the version before."""
     config = Config(BACKEND_DIR / "alembic.ini")
     url = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
-    patient, holding = [], []
+    patient, holding, reading = [], [], []
 
     def watch(connection, cursor, statement: str, *_) -> None:
         words = statement.split()
@@ -707,6 +707,11 @@ async def test_the_migrations_do_not_hold_the_members_while_they_go_on(world: Wo
                 patient.append(statement)
         if words[:2] == ["DROP", "INDEX"] and words[2] != "CONCURRENTLY":
             holding.append(statement)
+        # A rule is added without reading the rows there, which is done after it on its own.
+        rule = "FOREIGN KEY" in statement or "CHECK" in statement
+        people = words[0] == "ALTER" and ("_members" in words[2] or words[2] == "invites")
+        if people and rule and "NOT VALID" not in statement:
+            reading.append(statement)
 
     try:
         event.listen(Engine, "before_cursor_execute", watch)
@@ -714,12 +719,16 @@ async def test_the_migrations_do_not_hold_the_members_while_they_go_on(world: Wo
         # The way back is one transaction, so that a step that refuses undoes it whole.
         assert all("DROP INDEX" not in statement for statement in holding)
         holding.clear()
+        reading.clear()
         # As after a run stopped halfway: what it did is found there.
         await run_migration("a1d7e4c85f30")
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
         event.remove(Engine, "before_cursor_execute", watch)
-    assert (patient, holding) == ([], [])
+    assert (patient, holding, reading) == ([], [], [])
+    async with SessionLocal() as session:
+        unread = text("SELECT conname FROM pg_constraint WHERE NOT convalidated")
+        assert (await session.scalars(unread)).all() == []
 
 
 async def test_on_the_way_back_nobody_gains(world: World) -> None:
