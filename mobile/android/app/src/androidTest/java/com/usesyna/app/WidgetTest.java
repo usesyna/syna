@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -41,10 +42,12 @@ public class WidgetTest {
 
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final Lock.Asker system = Lock.asker;
+    private final Supplier<int[]> placed = Widgets.onScreen;
 
     @Before
     public void start() {
         Servers.start(context);
+        Widgets.onScreen = () -> new int[] { 7 };
     }
 
     @After
@@ -54,6 +57,8 @@ public class WidgetTest {
         Lock.restart();
         Lock.asker = system;
         Links.forget();
+        Widgets.onScreen = placed;
+        Widgets.choices(context).edit().clear().commit();
     }
 
     private static JSONObject row(String title, Object due) throws Exception {
@@ -315,6 +320,34 @@ public class WidgetTest {
                 new String[] { context.getString(R.string.widget_in_use), "Server 1", "Server 2" },
                 WidgetSettings.names(context, Servers.all())
             );
+        }
+    }
+
+    @Test
+    public void onlyTheServersOfTheWidgetsAreAskedAndNotOverAndOver() throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        try (Stub stub = new Stub((request) -> {
+            if (request.path.contains("/me/tasks/feed")) asked.incrementAndGet();
+            return feed(request);
+        })) {
+            Widgets.onScreen = () -> new int[0];
+            Server first = signIn(stub, "anna");
+            Server second = signIn(stub, "bruno");
+            Widgets.refreshAndWait();
+            assertEquals(0, asked.get());
+
+            Widgets.onScreen = () -> new int[] { 7 };
+            Widgets.choices(context).edit().putString("7", first.id).commit();
+            Widgets.refreshAndWait();
+            assertEquals(1, asked.get());
+            assertEquals(2, kept(first));
+            assertEquals(-1, kept(second));
+            Widgets.refresh(Widgets.PAUSE);
+            Thread.sleep(500);
+            assertEquals(1, asked.get());
+            // Leaving the app is always worth it.
+            Widgets.refreshAndWait();
+            assertEquals(2, asked.get());
         }
     }
 

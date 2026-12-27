@@ -149,7 +149,7 @@ public class MainActivity extends BridgeActivity {
         super.onStart();
         Push.renew(getApplicationContext(), false);
         // Behind the lock nothing is read.
-        if (!Lock.locked()) Widgets.refresh();
+        if (!Lock.locked()) Widgets.refresh(Widgets.PAUSE);
     }
 
     @Override
@@ -181,7 +181,7 @@ public class MainActivity extends BridgeActivity {
             }
             cover();
             follow();
-            Widgets.refresh();
+            Widgets.refresh(Widgets.PAUSE);
         });
     }
 

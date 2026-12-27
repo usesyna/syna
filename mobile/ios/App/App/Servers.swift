@@ -51,6 +51,8 @@ final class Servers: ObservableObject {
     func activate(_ id: UUID?) {
         active = all.first { $0.id == id }
         save()
+        // A widget may be of the one in use.
+        Task { await Widgets.shared.refresh() }
     }
 
     /// Where files wait to be shown, those of each server apart. None outlives the view it is for.
@@ -84,7 +86,6 @@ final class Servers: ObservableObject {
         activate(server.id)
         // Signed in again, it is a new device for the server.
         Task { await Push.shared.renew(now: true) }
-        Task { await Widgets.shared.refresh() }
     }
 
     /// Signs out and forgets everything this device kept of the server.

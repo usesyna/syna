@@ -9,11 +9,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.format.DateFormat;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,10 +25,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 /**
- * Keeps what the widgets show up to date, for all the servers: when the app opens, when it leaves
- * and when a notification comes. A widget only draws what is kept: it asks no server.
+ * Keeps what the widgets show up to date, for the servers they are of: when the app opens, when it
+ * leaves and when a notification comes. With no widget of the things to do nothing is asked. A
+ * widget only draws what is kept: it asks no server.
  */
 final class Widgets {
 
@@ -38,6 +42,11 @@ final class Widgets {
     private static final Set<String> asked = new HashSet<>();
     /** Asked again in the meantime: what is under way may have read too early. */
     private static final Set<String> again = new HashSet<>();
+    /** The app opens many times in a row: once in this long is enough. */
+    static final long PAUSE = 30_000;
+    private static final Map<String, Long> answered = new HashMap<>();
+    /** The "My things today" widgets on the screen. Replaced in the tests. */
+    static Supplier<int[]> onScreen = Widgets::placed;
     private static Context context;
 
     private Widgets() {}
@@ -50,13 +59,49 @@ final class Widgets {
 
     // --- Kept
 
-    static void refresh() {
-        for (Server server : Servers.all()) refresh(server);
+    /** The servers that a widget shows. */
+    static Collection<Server> wanted() {
+        Map<String, Server> servers = new HashMap<>();
+        for (int widget : onScreen.get()) {
+            Server server = server(context, widget);
+            if (server != null) servers.put(server.id, server);
+        }
+        return servers.values();
     }
 
-    private static synchronized void refresh(Server server) {
+    private static int[] placed() {
+        AppWidgetManager manager = context == null ? null : AppWidgetManager.getInstance(context);
+        // A device with no home screen has none.
+        return manager == null ? new int[0] : manager.getAppWidgetIds(new ComponentName(context, TodayWidget.class));
+    }
+
+    static void refresh() {
+        refresh(0);
+    }
+
+    /** Not again for a server that answered less than {@code pause} ago. */
+    static void refresh(long pause) {
+        for (Server server : wanted()) refresh(server, pause);
+    }
+
+    /** For who has to know when it is over. */
+    static void refreshAndWait() {
+        Collection<Server> servers = wanted();
+        for (Server server : servers) refresh(server, 0);
+        synchronized (Widgets.class) {
+            try {
+                while (servers.stream().anyMatch((server) -> asked.contains(server.id))) Widgets.class.wait();
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static synchronized void refresh(Server server, long pause) {
+        Long last = answered.get(server.id);
+        if (pause > 0 && last != null && SystemClock.elapsedRealtime() - last < pause) return;
         if (!asked.add(server.id)) {
-            again.add(server.id);
+            if (pause == 0) again.add(server.id);
             return;
         }
         ASKING.execute(() -> {
@@ -68,6 +113,7 @@ final class Widgets {
     private static synchronized boolean more(String server) {
         if (again.remove(server)) return true;
         asked.remove(server);
+        Widgets.class.notifyAll();
         return false;
     }
 
@@ -99,6 +145,7 @@ final class Widgets {
 
     private static synchronized void keep(Server server, Glance rows, int turn) {
         if (turn(server.id) != turn || Servers.find(server.id) == null) return;
+        answered.put(server.id, SystemClock.elapsedRealtime());
         rows.keep(server.id, quiet());
         show();
     }
@@ -106,6 +153,7 @@ final class Widgets {
     /** Signed out, removed, or a session that ended. */
     static synchronized void clear(String server) {
         turns.merge(server, 1, Integer::sum);
+        answered.remove(server);
         Glance.forget(server);
         show();
     }
@@ -159,7 +207,7 @@ final class Widgets {
                 for (int id : manager.getAppWidgetIds(new ComponentName(context, CaptureWidget.class))) {
                     manager.updateAppWidget(id, both(manager, id, Widgets::capture));
                 }
-                int[] today = manager.getAppWidgetIds(new ComponentName(context, TodayWidget.class));
+                int[] today = placed();
                 for (int id : today) manager.updateAppWidget(id, both(manager, id, Widgets::today));
                 if (today.length > 0) wake(today);
             } finally {

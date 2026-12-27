@@ -10,7 +10,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { _ in
             Task { await Push.shared.renew() }
-            Task { await Widgets.shared.refresh() }
+            Task { await Widgets.shared.refresh(after: Widgets.pause) }
         }
         NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
@@ -31,10 +31,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
         fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        Task {
-            await Widgets.shared.refresh()
-            done(.newData)
-        }
+        Task { done(await Widgets.shared.refresh(after: Widgets.pause)) }
     }
 
     func application(

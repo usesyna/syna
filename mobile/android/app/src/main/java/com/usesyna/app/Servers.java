@@ -66,10 +66,14 @@ final class Servers {
         return sessions.computeIfAbsent(server.id, (id) -> new DeviceSession(server.url, id));
     }
 
-    static synchronized void activate(String id) {
-        active = find(id);
-        save();
+    static void activate(String id) {
+        synchronized (Servers.class) {
+            active = find(id);
+            save();
+        }
         Widgets.show();
+        // A widget may be of the one in use.
+        Widgets.refresh();
     }
 
     /** The server just signed in to, in the place it had if the person was already there. */
@@ -90,7 +94,6 @@ final class Servers {
         }
         activate(server.id);
         if (known != null) Push.renew(context, true);
-        Widgets.refresh();
     }
 
     /** Signs out and forgets everything this device kept of the server. */

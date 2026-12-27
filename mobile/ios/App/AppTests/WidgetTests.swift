@@ -8,13 +8,18 @@ final class WidgetTests: XCTestCase {
     private let widgets = Widgets.shared
     private let tokens = Tokens(access_token: "a", refresh_token: "r", expires_in: 900)
 
+    private let onScreen = Widgets.shared.wanted
 
-    override func setUp() async throws { widgets.setQuiet(false) }
+    override func setUp() async throws {
+        widgets.setQuiet(false)
+        widgets.wanted = { Set(Servers.shared.all.map(\.id)) }
+    }
 
     override func tearDown() async throws {
         Links.shared.forget()
         for server in Servers.shared.all { await Servers.shared.remove(server.id) }
         widgets.setQuiet(false)
+        widgets.wanted = onScreen
     }
 
     private nonisolated static func feed(_ title: String = "Secret offer", due: String? = nil) -> Stub.Answer {
@@ -191,6 +196,33 @@ final class WidgetTests: XCTestCase {
         widgets.setQuiet(true)
         XCTAssertEqual(widgets.store.known?.names, [nil, nil])
         XCTAssertEqual(ServerChoice.all.map(\.name), ["The one in use", "Server 1", "Server 2"])
+    }
+
+    func testOnlyTheServersOfTheWidgetsAreAskedAndNotOverAndOver() async throws {
+        let asked = Box<[String]>([])
+        let stub = await Stub { request in
+            guard request.path.contains("/me/tasks/feed") else { return .json([:]) }
+            asked.value.append(request.headers["authorization"] ?? "")
+            return Self.feed()
+        }
+        widgets.wanted = { [] }
+        let first = try await signIn(stub)
+        _ = try await signIn(stub, "b")
+        let none = await widgets.refresh()
+        XCTAssertEqual(none, .noData)
+        XCTAssertEqual(asked.value.count, 0)
+
+        widgets.wanted = { [first.id] }
+        let one = await widgets.refresh(after: Widgets.pause)
+        XCTAssertEqual(one, .newData)
+        XCTAssertEqual(asked.value.count, 1)
+        XCTAssertNil(widgets.store.rows(of: try XCTUnwrap(Servers.shared.active).id))
+        let soon = await widgets.refresh(after: Widgets.pause)
+        XCTAssertEqual(soon, .noData)
+        XCTAssertEqual(asked.value.count, 1)
+        // Leaving the app is always worth it.
+        await widgets.refresh()
+        XCTAssertEqual(asked.value.count, 2)
     }
 
     /// Only the camera of the capture, and only while it can take a photo: whatever has the focus.
