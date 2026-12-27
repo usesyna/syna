@@ -161,6 +161,20 @@ Open the account menu at the bottom of the sidebar (your name):
 
 Your status, away and a running pause are shown next to your name to the people who already see you: the members of your workspaces, and the guests who share a conversation with you. A status is something you typed for your colleagues: it never goes to a model, into memory or search, into an e-mail or out through the agent server.
 
+## Report a message or block a person
+
+**Report**, in the **...** menu of a message, tells the owners and admins of the workspace. See [What people report](../admin/people.md#what-people-report).
+
+**Block** stops a person from reaching you. Open their profile, from their name on a message or from **Profile** in your direct conversation, and choose **Block**. In a direct conversation it is also in the **...** menu at the top. From then on, in all your workspaces:
+
+- they can no longer write to you directly or call you;
+- what they write in channels, group conversations and comments is folded, as "Message from a person you blocked". **Show** opens it;
+- their mentions, replies and reactions do not notify you, on any device or by email.
+
+They are not told. If they write to you, their message stays marked as not sent, because it cannot be delivered. You cannot write to them either until you unblock them.
+
+Blocking does not change what either of you can open, and a task they assign to you still reaches you. To unblock someone use the same places, or **Settings, Security**, **Blocked people**.
+
 ## Manage a channel
 
 The people who manage a channel (its creator, whoever a manager makes manager, and the admins of its project among those who can read it) use **Details**:
