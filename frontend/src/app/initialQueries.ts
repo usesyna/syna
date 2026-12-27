@@ -10,6 +10,7 @@ import { querySpec } from '@/features/databases/model/viewState'
 import { homeFeedQuery } from '@/features/home/api'
 import { localDay } from '@/features/home/feed'
 import { pageQueryOptions } from '@/features/pages/api'
+import { landingWorkspace } from '@/features/shell/landing'
 import { readSoloSidebar } from '@/features/shell/sidebarPreference'
 import { sidebarSectionQuery } from '@/features/sidebar/navigation'
 import { taskCountsQuery, taskFeed } from '@/features/tasks/api'
@@ -36,9 +37,11 @@ export function preloadInitialQueries(client: QueryClient, pathname: string, sig
         return
       }
       const slug = matchPath('/w/:workspace/*', pathname)?.params.workspace
-      const workspace = me?.workspaces.find((item) => item.slug === slug)
+      // The root address leads to the home of a workspace.
+      const landing = pathname === '/' && me ? landingWorkspace(me.workspaces) : undefined
+      const workspace = landing ?? me?.workspaces.find((item) => item.slug === slug)
       if (!me || !workspace) return
-      const home = matchPath('/w/:workspace', pathname)
+      const home = landing ?? matchPath('/w/:workspace', pathname)
       const tasks = matchPath('/w/:workspace/tasks', pathname)
       const page = matchPath('/w/:workspace/p/:project/pages/:pageId', pathname)?.params
       const board = matchPath(
@@ -49,9 +52,8 @@ export function preloadInitialQueries(client: QueryClient, pathname: string, sig
         const userId = me.user.id
         const scope = readSoloSidebar(userId) ? workspace.id : undefined
         if (home) {
+          // The briefing of every workspace waits for the one in view: Home asks for it then.
           void client.prefetchQuery(homeFeedQuery(userId, scope))
-          // The briefing reads every workspace even when Home is filtered to one.
-          if (scope) void client.prefetchQuery(homeFeedQuery(userId))
           void client.prefetchQuery(sidebarSectionQuery('navigation', userId, scope))
         } else {
           const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
