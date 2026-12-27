@@ -603,7 +603,7 @@ async def _send(
     )
     language = mail.language_of(user.language)
     sent = 0
-    to_app: list[tuple[PushSubscription, dict[str, Any]]] = []
+    to_app: list[tuple[PushSubscription, Notification, registry.Rendered, dict[str, Any]]] = []
     for verified, devices in contexts.items():
         principal = Principal(user_id=user_id, two_step_verified=verified)
         shown = await service.render(session, principal, rows)
@@ -623,12 +623,18 @@ async def _send(
                 ):
                     continue
                 if _to_app(device.endpoint):
-                    to_app.append((device, data))
+                    to_app.append((device, row, shown[row.id], data))
                 else:
                     sent += await _push(session, device, data, keys, data["tag"])
     # The locks go before the relay is asked: one for all, it must not hold up what others do.
     await session.commit()
-    for device, data in to_app:
+    for device, row, shown_before, data in to_app:
+        # The devices before this one may have taken seconds, with nothing held.
+        principal = await principal_of_session(session, device.session_id)
+        if principal is None or principal.user_id != user_id:
+            continue
+        if (await service.render(session, principal, [row])).get(row.id) != shown_before:
+            continue
         delivered, again = await _push_app(session, device, data, keys, data["tag"])
         sent += delivered
         if again is not None and attempt < len(RETRIES):

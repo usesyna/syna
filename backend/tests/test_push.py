@@ -19,12 +19,22 @@ from syna import cli
 from syna.auth.models import SessionMethod, UserSession
 from syna.auth.service import create_session
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.notifications import push, webpush
 from syna.notifications.models import Notification, PushSubscription
 from syna.realtime.models import RealtimeConnection
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Workspace, WorkspaceMember
 
-from .conftest import PASSWORD, SESSION_COOKIE, Actor, Api, World, wait_until_blocked
+from .conftest import (
+    PASSWORD,
+    SESSION_COOKIE,
+    Actor,
+    Api,
+    World,
+    app_tokens,
+    bearer,
+    wait_until_blocked,
+)
 from .messaging import add_member, create_channel, join, mention, open_direct, post
 
 # RFC 8291, Appendix A.
@@ -376,6 +386,88 @@ async def test_no_push_to_people_in_the_app_or_who_lost_access(
     await world.editor.client.delete(f"/conversations/{channel['id']}/members/{world.admin.id}")
     assert await run_push(db, world.admin) == 0
     assert service.requests == []
+
+
+async def _member(db: AsyncSession, world: World, actor: Actor, **values) -> None:
+    member = (WorkspaceMember.workspace_id == uuid.UUID(world.acme)) & (
+        WorkspaceMember.user_id == actor.id
+    )
+    await db.execute(update(WorkspaceMember).where(member).values(**values))
+    await db.commit()
+
+
+@pytest.mark.parametrize("app", [False, True])
+@pytest.mark.parametrize("how", ["removed", "suspended", "over", "level", "project", "signed out"])
+async def test_who_reads_a_page_no_more_is_not_told_of_it_on_any_device(
+    api: Api, db: AsyncSession, world: World, service: PushService, how: str, app: bool
+) -> None:
+    """Told before, delivered after: whatever took the page away, nothing leaves."""
+    from .test_comments import text as words
+    from .test_pages import create
+
+    reader = world.viewer
+    if app:
+        await turn_push(world.owner, True)
+        tokens = await app_tokens(reader.client)
+        client = api.client(headers=bearer(tokens["access_token"]))
+        reader = Actor(client, reader.id, reader.email)
+    subscription, private = phone() if app else device()
+    await subscribe(reader, subscription)
+    await reader.client.patch("/notifications/settings", json={"message_text": "full"})
+    page = await create(world.owner, world.general, "Release plan", level_rank=0)
+    thread = {"target_type": "page", "target_id": page["id"]}
+    body = [{"type": "userMention", "attrs": {"userId": str(reader.id)}}, *words("in May")]
+    made = await world.owner.client.post("/comment-threads", json={**thread, "body": body})
+    assert made.status_code == 201, made.text
+    assert await run_push(db, reader) == 1
+    told = decrypt(service.requests.pop().content, private, subscription["keys"]["auth"]).decode()
+    assert "Release plan" in told
+    assert "in May" in told
+
+    owner, member = world.owner.client, f"/workspaces/{world.acme}/members/{reader.id}"
+    match how:
+        case "removed":
+            done = await owner.delete(member)
+        case "suspended":
+            done = await owner.patch(member, json={"status": "suspended"})
+        case "over":
+            # The last day went by, and no job noticed.
+            await _member(db, world, reader, valid_until=datetime.now(UTC) - timedelta(minutes=1))
+            done = None
+        case "level":
+            done = await owner.put(
+                f"/pages/{page['id']}/level", json={"level_rank": 10, "confirm_lowering": True}
+            )
+        case "project":
+            done = await owner.patch(member, json={"all_projects": False, "projects": []})
+        case "signed out":
+            if app:
+                refresh = {"refresh_token": tokens["refresh_token"]}
+                done = await api.client().post("/auth/app/sign-out", json=refresh)
+            else:
+                done = await reader.client.post("/auth/logout")
+    assert done is None or done.is_success, done.text
+    assert await run_push(db, reader) == 0
+    assert service.requests == []
+
+
+async def test_what_is_closed_between_two_devices_does_not_reach_the_second(
+    api: Api, db: AsyncSession, world: World, service: PushService, phoned: tuple[Actor, dict]
+) -> None:
+    """The relay is asked with nothing held, and may take seconds for each device."""
+    second = Actor(await api.app(world.admin, "Tablet"), world.admin.id, world.admin.email)
+    await subscribe(second, phone()[0])
+
+    async def closes() -> httpx.Response:
+        async with SessionLocal() as other:
+            await _member(other, world, world.admin, status="suspended")
+        return httpx.Response(201)
+
+    service.relay = closes
+    assert await run_push(db, world.admin) == 1
+    assert len(service.requests) == 1
+    # As they were, for what is checked at the end of every test.
+    await _member(db, world, world.admin, status="active")
 
 
 async def test_paused_notifications_are_recorded_but_not_pushed(
