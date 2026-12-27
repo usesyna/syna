@@ -21,6 +21,8 @@ const context: DescribeContext = {
 
 /** What the server records with no sentence of its own in the code: verbs by area. */
 const PLAIN: Record<string, string> = {
+  access_request: 'create approve decline close',
+  access_review: 'schedule start finish',
   invite: 'regenerate',
   member: 'convert_guest change_access correct_access',
   two_step: 'enable disable start_setup regenerate_recovery_codes',

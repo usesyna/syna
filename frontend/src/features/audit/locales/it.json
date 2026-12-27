@@ -135,6 +135,13 @@
     "memberInternal": "{{actor}} ha tolto a {{email}} il segno di persona esterna"
   },
   "plain": {
+    "access_request_create": "{{actor}} ha chiesto di aprire qualcosa",
+    "access_request_approve": "{{actor}} ha aperto a una persona quello che chiedeva",
+    "access_request_decline": "{{actor}} ha detto di no a una richiesta di accesso",
+    "access_request_close": "Una richiesta di accesso si è chiusa da sola",
+    "access_review_schedule": "{{actor}} ha cambiato ogni quanto si controllano gli accessi",
+    "access_review_start": "{{actor}} ha avviato una revisione degli accessi",
+    "access_review_finish": "Una revisione degli accessi è finita",
     "invite_regenerate": "{{actor}} ha creato un nuovo link d'invito per {{email}}",
     "member_convert_guest": "{{actor}} ha fatto entrare a pieno titolo {{email}}, che era ospite",
     "member_change_access": "È cambiato ciò che alcune persone aprono, per un gruppo o per una data",

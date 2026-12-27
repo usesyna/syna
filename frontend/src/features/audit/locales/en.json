@@ -135,6 +135,13 @@
     "memberInternal": "{{actor}} no longer marks {{email}} as an external person"
   },
   "plain": {
+    "access_request_create": "{{actor}} asked to open something",
+    "access_request_approve": "{{actor}} let a person open what they asked for",
+    "access_request_decline": "{{actor}} said no to a request for access",
+    "access_request_close": "A request for access closed by itself",
+    "access_review_schedule": "{{actor}} changed how often who has access is reviewed",
+    "access_review_start": "{{actor}} started a review of who has access",
+    "access_review_finish": "A review of who has access ended",
     "invite_regenerate": "{{actor}} made a new invite link for {{email}}",
     "member_convert_guest": "{{actor}} made {{email}} a member: they were a guest",
     "member_change_access": "What some people open changed, through a group or a date",
