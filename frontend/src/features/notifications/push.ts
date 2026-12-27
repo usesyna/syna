@@ -1,11 +1,15 @@
-import { registerDevice } from './api'
+import { appErrorCode, inApp, nativePush } from '@/lib/server'
+import { listDevices, registerDevice } from './api'
 import type { Device } from './api'
 
 /*
- * Browser push, in three layers: what the browser can do, what the server is
+ * Push on this device, in three layers: what the browser can do, what the server is
  * set up for, and whether THIS device is subscribed on both sides. A stored
  * flag is never trusted: the server drops a device when its session ends, so
  * every visit compares the browser's own subscription with the server's list.
+ *
+ * In the app the native side takes the place of the browser (PushPlugin in mobile/), with the
+ * relay of the server as push service.
  */
 
 export type PushState =
@@ -74,8 +78,7 @@ function remember(userId: string, deviceId: string | null) {
   }
 }
 
-export function deviceKnown(devices: Device[] | undefined, userId: string): boolean {
-  const id = rememberedDevice(userId)
+export function deviceKnown(devices: Device[] | undefined, id: string | null): boolean {
   return Boolean(id && devices?.some((device) => device.id === id))
 }
 
@@ -87,6 +90,67 @@ export async function registerWorker(): Promise<ServiceWorkerRegistration | null
   } catch {
     return null
   }
+}
+
+/** This device as the browser, or the app, knows it. */
+export interface Here {
+  browserCanPush: boolean
+  permission: PushFacts['permission']
+  browserSubscribed: boolean
+  /** What the server calls this device. */
+  deviceId: string | null
+}
+
+export async function lookHere(userId: string): Promise<Here> {
+  if (!inApp)
+    return {
+      browserCanPush: browserCanPush(),
+      permission: permission(),
+      browserSubscribed: Boolean(await browserSubscription()),
+      deviceId: rememberedDevice(userId),
+    }
+  const state = await nativePush().state()
+  return {
+    browserCanPush: state.supported,
+    permission: state.permission === 'prompt' ? 'default' : state.permission,
+    browserSubscribed: state.on,
+    deviceId: state.id,
+  }
+}
+
+/** What this device subscribes with: null while the server sends it nothing. */
+export function pushSource(
+  instance: { push_public_key?: string | null; push_relay_url?: string | null } | undefined,
+): PushSource | null {
+  const key = instance?.push_public_key
+  const relay = instance?.push_relay_url ?? ''
+  return key && (relay || !inApp) ? { key, relay } : null
+}
+
+export interface PushSource {
+  key: string
+  relay: string
+}
+
+async function subscribeApp(source: PushSource) {
+  const { id, ...device } = await nativePush().turnOn(source)
+  if (id) return id
+  const { id: registered } = await registerDevice(device)
+  await nativePush().registered({ id: registered })
+  return registered
+}
+
+/**
+ * On every start of the app: Apple and Google change the name of a device now and then, and a
+ * new sign-in is a new device for the server. Who took this one off the list finds it off here.
+ */
+export async function keepAppSubscribed(source: PushSource): Promise<void> {
+  const before = await nativePush().state()
+  if (!before.on || before.permission !== 'granted') return
+  const id = await subscribeApp(source)
+  if (id !== before.id) return
+  const devices = await listDevices()
+  if (!devices.some((device) => device.id === id)) await nativePush().turnOff()
 }
 
 export async function browserSubscription(): Promise<PushSubscription | null> {
@@ -147,10 +211,20 @@ export class PushError extends Error {
 }
 
 /**
- * Asks the browser for permission (the caller does this only after the person
+ * Asks the browser, or the phone, for permission (the caller does this only after the person
  * turned push on), subscribes, and registers the device with the server.
  */
-export async function turnOnPush(publicKey: string, userId: string): Promise<Device> {
+export async function turnOnPush(source: PushSource, userId: string): Promise<void> {
+  if (inApp) {
+    try {
+      await subscribeApp(source)
+    } catch (error) {
+      const code = appErrorCode(error)
+      if (!code) throw error
+      throw new PushError(code === 'blocked' ? 'blocked' : 'failed')
+    }
+    return
+  }
   if (!browserCanPush()) throw new PushError('unsupported')
   const result = await Notification.requestPermission()
   if (result === 'denied') throw new PushError('blocked')
@@ -162,7 +236,7 @@ export async function turnOnPush(publicKey: string, userId: string): Promise<Dev
     try {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: keyBytes(publicKey),
+        applicationServerKey: keyBytes(source.key),
       })
     } catch {
       throw new PushError('failed')
@@ -176,11 +250,11 @@ export async function turnOnPush(publicKey: string, userId: string): Promise<Dev
     label: deviceLabel(),
   })
   remember(userId, device.id)
-  return device
 }
 
 /** Unsubscribes this browser; the caller removes the device from the server. */
 export async function turnOffPush(userId: string): Promise<void> {
+  if (inApp) return nativePush().turnOff()
   const subscription = await browserSubscription()
   await subscription?.unsubscribe().catch(() => false)
   remember(userId, null)

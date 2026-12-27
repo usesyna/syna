@@ -88,5 +88,12 @@
     "label": "Syna app",
     "question": "Do you have the Syna app?",
     "action": "Open there"
+  },
+  "push": {
+    "title": "Know at once when something is for you?",
+    "body": "Mentions, replies and messages also reach you when Syna is closed. You choose what and when in Settings.",
+    "on": "Turn on notifications",
+    "later": "Not now",
+    "failed": "Notifications are still off"
   }
 }

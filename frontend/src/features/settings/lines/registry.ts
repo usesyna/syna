@@ -632,6 +632,11 @@ export const LINES = [
     keywords: 'app iphone ipad android mac telefono dispositivi phone devices mobile',
   },
   {
+    id: 'server.push',
+    page: 'users',
+    keywords: 'notifiche push avvisi telefono browser vapid relay ponte notifications phone',
+  },
+  {
     id: 'server.ssoDetails',
     page: 'users',
     advanced: true,

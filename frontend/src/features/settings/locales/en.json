@@ -536,7 +536,8 @@
       "serverGuide": "What assistants read",
       "pushPhone": "On this phone",
       "addServer": "Add a server",
-      "servers": "Your other servers"
+      "servers": "Your other servers",
+      "pushDevice": "On this device"
     },
     "ws": {
       "name": "Name",
@@ -601,6 +602,7 @@
     "server": {
       "accounts": "Accounts",
       "app": "The Syna app",
+      "push": "Notifications on devices",
       "sso": "With the company account",
       "ssoWho": "Who can get in this way",
       "ssoDetails": "Technical details",
@@ -1936,7 +1938,16 @@
       "others": "Your other devices",
       "remove": "Remove",
       "removeNamed": "Remove {{device}}",
-      "removed": "Nothing reaches {{device}} any more. To get them back, turn them on from there."
+      "removed": "Nothing reaches {{device}} any more. To get them back, turn them on from there.",
+      "app": {
+        "blocked": "No, the phone blocks them",
+        "unsupported": "This version of the app can't receive them",
+        "onHelp": "It arrives even when Syna is closed. It travels encrypted and only this device can read it.",
+        "offHelp": "The first time, the phone asks for permission.",
+        "blockedHelp": "Notifications of Syna are off in the settings of the phone. Allow them there, then come back.",
+        "openSettings": "Open settings",
+        "failed": "This device couldn't be subscribed. Check your connection and try again."
+      }
     },
     "email": {
       "never": "Never",
@@ -2230,6 +2241,14 @@
       "title": "Stop allowing the app?",
       "body": "Phones, tablets and Macs with the app stop working with this server at once. Allowing it again, they go on without signing in.",
       "confirm": "Stop allowing"
+    },
+    "push": {
+      "on": "On",
+      "off": "Off",
+      "title": "Turn off notifications on devices?",
+      "body": "Nobody gets them any more in the browser or in the app. The bell and email stay. Turned on again, the devices of before start receiving them again.",
+      "confirm": "Turn off",
+      "help": "Each person then chooses on their own devices. Notifications go out encrypted through the services of browsers and, for the app, through the relay of Syna: none of them can read the text."
     },
     "accounts": {
       "value_one": "{{total}}, {{count}} blocked",

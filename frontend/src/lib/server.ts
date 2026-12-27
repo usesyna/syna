@@ -71,10 +71,35 @@ const SIGNED_OUT = 4401
 /** The contracts with a server this app speaks: `app_contract` of `/instance`. */
 export const CONTRACTS = { oldest: 1, newest: 1 }
 
+/** The notifications of this device from the server in use: PushPlugin in mobile/. */
+interface PushPlugin {
+  /** `on`: this device has an address for the server, which calls it `id` once it knows it. */
+  state: () => Promise<{
+    supported: boolean
+    permission: 'prompt' | 'granted' | 'denied'
+    on: boolean
+    id: string | null
+  }>
+  /** Asks the person the first time. Fails with `blocked` when they said no. */
+  turnOn: (options: { relay: string; key: string }) => Promise<{
+    endpoint: string
+    keys: { p256dh: string; auth: string }
+    label: string
+    id: string | null
+  }>
+  registered: (options: { id: string }) => Promise<void>
+  turnOff: () => Promise<void>
+  /** What is unread on this server, for the number on the icon. */
+  unread: (options: { count: number }) => Promise<void>
+  openSettings: () => Promise<void>
+  /** `open`: the person tapped a notification of this server, which leads to `path`. */
+  addListener: (event: 'open', then: (event: { path: string }) => void) => { remove: () => void }
+}
+
 interface AppWindow {
   /** Set by the native side before the page runs. */
   synaApp?: { server: AppServer | null }
-  Capacitor?: { Plugins: { Servers: ServersPlugin; Phone: PhonePlugin } }
+  Capacitor?: { Plugins: { Servers: ServersPlugin; Phone: PhonePlugin; Push: PushPlugin } }
 }
 
 // The half beside has no bridge of its own: it uses the one of the page it is in.
@@ -95,6 +120,7 @@ export function pageAddress(): URL {
 
 export const servers = (): ServersPlugin => host.Capacitor!.Plugins.Servers
 export const phone = (): PhonePlugin => host.Capacitor!.Plugins.Phone
+export const nativePush = (): PushPlugin => host.Capacitor!.Plugins.Push
 
 /** The code a call to the native side failed with, such as `unreachable`. */
 export function appErrorCode(error: unknown): string | null {

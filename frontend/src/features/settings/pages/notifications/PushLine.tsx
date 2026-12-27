@@ -14,17 +14,16 @@ import {
 } from '@/features/notifications/api'
 import type { Device, Settings } from '@/features/notifications/api'
 import {
-  browserCanPush,
-  browserSubscription,
   deviceKnown,
-  permission,
+  lookHere,
   PushError,
+  pushSource,
   pushState,
-  rememberedDevice,
   turnOffPush,
   turnOnPush,
 } from '@/features/notifications/push'
 import { formatRelative } from '@/lib/format'
+import { inApp, nativePush } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { usePhone } from '@/lib/layout'
 import { useSaveLine } from '../../lines/context'
@@ -53,30 +52,36 @@ export function PushLine({ settings }: { settings: Settings }) {
   const queryClient = useQueryClient()
   const notify = useToast()
   const userId = useMe().data!.user.id
-  const publicKey = useInstance().data?.push_public_key ?? null
+  const source = pushSource(useInstance().data)
   const devices = useDevices(settings.push_available)
   const removeDevice = useRemoveDevice()
   const update = useUpdateSettings()
   const { save, saving } = useSaveLine('you.push')
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const [allowed, setAllowed] = useState(permission())
   const browser = useQuery({
     queryKey: browserKey,
-    queryFn: async () => Boolean(await browserSubscription()),
+    queryFn: () => lookHere(userId),
     staleTime: 0,
+    // Back from the settings of the phone.
+    refetchOnWindowFocus: inApp,
   })
 
-  const mine = rememberedDevice(userId)
+  const mine = browser.data?.deviceId ?? null
   const others = (devices.data ?? []).filter((device) => device.id !== mine)
-  const name = phone ? t('lines.you.pushPhone') : nameOfLine('you.push')
+  const name = inApp
+    ? t('lines.you.pushDevice')
+    : phone
+      ? t('lines.you.pushPhone')
+      : nameOfLine('you.push')
+  const words = inApp ? 'youNotifications.push.app' : 'youNotifications.push'
   const labelOf = (device: Device) => device.label || tOld('settings.push.unnamed')
   const state = pushState({
-    browserCanPush: browserCanPush(),
-    serverCanPush: settings.push_available && Boolean(publicKey),
-    permission: allowed,
-    browserSubscribed: browser.data ?? false,
-    serverKnows: deviceKnown(devices.data, userId) && settings.push_enabled,
+    browserCanPush: browser.data?.browserCanPush ?? false,
+    serverCanPush: settings.push_available && Boolean(source),
+    permission: browser.data?.permission ?? 'default',
+    browserSubscribed: browser.data?.browserSubscribed ?? false,
+    serverKnows: deviceKnown(devices.data, mine) && settings.push_enabled,
   })
   const look = () =>
     Promise.all([
@@ -85,22 +90,23 @@ export function PushLine({ settings }: { settings: Settings }) {
     ])
 
   async function turnOn() {
-    if (!publicKey) return
+    if (!source) return
     setAsking(true)
     setFailure(null)
     // Asking the browser comes first: a permission not given is an answer, not a failed save.
     try {
-      await turnOnPush(publicKey, userId)
+      await turnOnPush(source, userId)
     } catch (error) {
       setFailure(
         error instanceof PushError
-          ? tOld(`settings.push.failure.${error.reason}`)
+          ? inApp && error.reason === 'failed'
+            ? t('youNotifications.push.app.failed')
+            : tOld(`settings.push.failure.${error.reason}`)
           : errorMessage(error),
       )
       void look()
       return
     } finally {
-      setAllowed(permission())
       setAsking(false)
     }
     void save(
@@ -200,15 +206,32 @@ export function PushLine({ settings }: { settings: Settings }) {
   ) : null
 
   if (state !== 'on' && state !== 'off') {
-    const home = state === 'unsupported' && needsHomeScreen()
+    const home = !inApp && state === 'unsupported' && needsHomeScreen()
     return (
       <Line
         id="you.push"
         name={name}
-        value={t(`youNotifications.push.${home ? 'homeScreen' : state}`)}
+        value={
+          home
+            ? t('youNotifications.push.homeScreen')
+            : state === 'unavailable'
+              ? t('youNotifications.push.unavailable')
+              : t(`${words}.${state}`)
+        }
         why={
           state === 'blocked' ? (
-            <span role={failure ? 'alert' : undefined}>{tOld('settings.push.body.blocked')}</span>
+            <span role={failure ? 'alert' : undefined}>
+              {inApp
+                ? t('youNotifications.push.app.blockedHelp')
+                : tOld('settings.push.body.blocked')}
+            </span>
+          ) : undefined
+        }
+        end={
+          inApp && state === 'blocked' ? (
+            <Button size="sm" className={touch} onClick={() => void nativePush().openSettings()}>
+              {t('youNotifications.push.app.openSettings')}
+            </Button>
           ) : undefined
         }
       >
@@ -245,7 +268,7 @@ export function PushLine({ settings }: { settings: Settings }) {
       <div className="grid gap-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {on && mine ? <TestButton id={mine} /> : null}
-          <Help>{t(on ? 'youNotifications.push.onHelp' : 'youNotifications.push.offHelp')}</Help>
+          <Help>{t(`${words}.${on ? 'onHelp' : 'offHelp'}`)}</Help>
         </div>
         {list}
       </div>

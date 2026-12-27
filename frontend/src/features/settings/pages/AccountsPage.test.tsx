@@ -98,3 +98,26 @@ it('asks before turning the app off for everyone', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Stop allowing' }))
   await waitFor(() => expect(sent[0]?.body).toEqual({ app_enabled: false }))
 })
+
+it('turns notifications on devices on at once, and asks before turning them off', async () => {
+  let key: string | null = null
+  const { sent } = showPage(AccountsPage, {
+    'GET instance': () => ({ capabilities: [], push_public_key: key }),
+    'GET instance/users': people,
+    'GET instance/identity-providers': [],
+    'GET instance/settings': { app_enabled: true, push_enabled: null },
+    'PATCH instance/settings': (body: unknown) => {
+      key = (body as { push_enabled: boolean }).push_enabled ? 'key' : null
+      return { app_enabled: true, ...(body as object) }
+    },
+  })
+  const push = await screen.findByRole('switch', { name: 'Notifications on devices' })
+  await waitFor(() => expect(push).toBeEnabled())
+  await userEvent.click(push)
+  await waitFor(() => expect(push).toBeChecked())
+  await userEvent.click(push)
+  const dialog = await screen.findByRole('dialog', { name: 'Turn off notifications on devices?' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Turn off' }))
+  await waitFor(() => expect(push).not.toBeChecked())
+  expect(sent.map(({ body }) => body)).toEqual([{ push_enabled: true }, { push_enabled: false }])
+})

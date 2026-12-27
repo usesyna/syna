@@ -7,10 +7,11 @@ import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { AuthLayout } from '@/features/auth/AuthLayout'
 import { framed } from '@/lib/frame'
-import { appServer, openInBrowser, servers, signInExpired } from '@/lib/server'
+import { appServer, nativePush, openInBrowser, servers, signInExpired } from '@/lib/server'
 import type { AppServer } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { AppPhone } from './AppPhone'
+import { AppPush } from './AppPush'
 import { refusalOf, serverName } from './model'
 import type { Refusal } from './model'
 import { ServersScreen } from './ServersScreen'
@@ -53,11 +54,17 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
     if (me.data === undefined && isApiError(me.error, 0)) return 'unreachable'
     return null
   })()
+  const out = me.data === null
+  useEffect(() => {
+    // Nobody is there to have something unread.
+    if (out && !framed) void nativePush().unread({ count: 0 })
+  }, [out])
   // The half beside follows the first one, which shows the reason.
   if (framed) return children
   if (!reason)
     return (
       <>
+        {me.data ? <AppPush /> : null}
         {children}
         {me.data ? <AppPhone /> : null}
       </>

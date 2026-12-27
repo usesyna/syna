@@ -88,5 +88,12 @@
     "label": "App di Syna",
     "question": "Hai l'app di Syna?",
     "action": "Apri lì"
+  },
+  "push": {
+    "title": "Vuoi saperlo subito, quando qualcosa è per te?",
+    "body": "Menzioni, risposte e messaggi ti arrivano anche con Syna chiusa. Che cosa e quando lo scegli in Impostazioni.",
+    "on": "Attiva le notifiche",
+    "later": "Non ora",
+    "failed": "Le notifiche sono ancora spente"
   }
 }
