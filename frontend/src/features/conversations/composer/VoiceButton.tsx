@@ -54,7 +54,10 @@ export function VoiceButton({
     )
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft pl-2.5 text-xs text-danger-text">
+    <span
+      data-recording
+      className="peer inline-flex items-center gap-1 rounded-full bg-danger-soft pl-2.5 text-xs text-danger-text"
+    >
       <span aria-hidden className="size-2 rounded-full bg-danger motion-safe:animate-pulse" />
       <span role="timer" aria-label={t('voice.recording')} className="tabular-nums">
         {clock(recorder.seconds)}

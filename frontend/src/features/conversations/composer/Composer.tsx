@@ -729,16 +729,19 @@ function ComposerEditor({
             <VoiceButton onRecorded={(file) => addFiles([file])} />
           </>
         )}
+        {/* On a phone a recording takes the place of some of these. */}
         <IconButton
           label={formatting ? t('format.hide') : t('format.show')}
           icon={<CaseSensitive aria-hidden className="size-4.5" />}
           aria-pressed={formatting}
           onClick={toggleFormatting}
+          className="max-md:peer-data-recording:hidden"
         />
         <IconButton
           label={t('composer.mentionSomeone')}
           icon={<AtSign aria-hidden />}
           onClick={openMention}
+          className="max-md:peer-data-recording:hidden"
         />
         <EmojiPicker
           open={emojiOpen}
@@ -758,6 +761,7 @@ function ComposerEditor({
             label={t('poll.new')}
             icon={<ChartBar aria-hidden />}
             onClick={() => setAsking(true)}
+            className="max-md:peer-data-recording:hidden"
           />
         )}
         {editing ? null : (
