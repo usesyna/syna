@@ -82,7 +82,13 @@ function setup(
     locked?: boolean
   } = {},
 ) {
-  const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
+  const workspace = {
+    id: 'workspace',
+    slug: 'workspace',
+    kind: 'personal',
+    role: 'owner',
+    role_needed: { export: 'guest' },
+  } as Partial<Workspace> as Workspace
   const database: Database = {
     id: 'db',
     project_id: project.id,

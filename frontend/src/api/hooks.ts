@@ -159,13 +159,31 @@ export function hasDuty(
 
 const ROLES: Role[] = ['guest', 'viewer', 'editor', 'admin', 'owner']
 
+/** What each action took before a workspace chose who may: a server of then says no more. */
+const NEEDED_BEFORE: Record<Exclude<Action, 'guests'>, Role> = {
+  create_projects: 'admin',
+  public_links: 'editor',
+  export: 'guest',
+  personal_sources: 'editor',
+  connect_apps: 'guest',
+  create_agents: 'admin',
+}
+
+function neededBefore(action: Action, guests: Workspace['guests'] | undefined): Role | null {
+  if (action !== 'guests') return NEEDED_BEFORE[action]
+  if (guests === 'managers') return 'viewer'
+  return guests === 'admins' ? 'admin' : null
+}
+
 /** Whether the workspace lets this person do something, with `role` where they would do it. */
 export function mayDo(
-  workspace: Pick<Workspace, 'role' | 'role_needed'>,
+  workspace: Pick<Workspace, 'role'> & Partial<Pick<Workspace, 'role_needed' | 'guests'>>,
   action: Action,
   role: Role = workspace.role,
 ): boolean {
-  const needed = workspace.role_needed[action]
+  const needed = workspace.role_needed
+    ? workspace.role_needed[action]
+    : neededBefore(action, workspace.guests)
   // Who manages the workspace manages every project too.
   const most = Math.max(ROLES.indexOf(role), ROLES.indexOf(workspace.role))
   return Boolean(needed) && most >= ROLES.indexOf(needed!)

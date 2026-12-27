@@ -43,8 +43,9 @@ const workspace = {
   name: 'Studio',
   kind: 'company',
   role: 'owner',
+  role_needed: { create_projects: 'admin', export: 'guest' },
   clearance_rank: 1,
-} as Workspace
+} as Partial<Workspace> as Workspace
 
 const project = {
   id: 'general',
