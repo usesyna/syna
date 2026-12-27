@@ -152,14 +152,22 @@ class _Open:
         return hashlib.sha256(repr(gives).encode()).hexdigest()
 
 
-async def _load(
-    session: AsyncSession, principal: Principal, request_id: uuid.UUID, *, lock: bool = False
-) -> _Open:
+async def _hold(session: AsyncSession, request_id: uuid.UUID) -> AccessRequest:
+    """Lock the request, if it is still open: after the memberships that an answer changes, as
+    who removes a person from the workspace does."""
+    request = await session.scalar(
+        select(AccessRequest)
+        .where(AccessRequest.id == request_id, AccessRequest.status == RequestStatus.OPEN)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if request is None:
+        raise _not_found()
+    return request
+
+
+async def _load(session: AsyncSession, principal: Principal, request_id: uuid.UUID) -> _Open:
     permissions.ensure_browser_session(principal)
-    if lock:
-        await session.execute(
-            select(AccessRequest.id).where(AccessRequest.id == request_id).with_for_update()
-        )
     row = (
         await session.execute(
             notices.readable_requests(principal)
@@ -313,9 +321,9 @@ async def decide(
     first = await _load(session, principal, request_id)
 
     async def change(_: WorkspaceAccess) -> None:
-        found = await _load(session, principal, request_id, lock=True)
-        request = found.request
+        found = await _load(session, principal, request_id)
         if isinstance(answer, Decline):
+            request = await _hold(session, request_id)
             await asking.end(session, request, RequestStatus.DECLINED, principal.user_id)
             await asking.record(session, request, "decline")
             return
@@ -330,6 +338,8 @@ async def decide(
         else:
             await _let_read(session, principal, found, answer.ends_on)
         await session.flush()
+        # Answered meanwhile, or gone with the person: nothing of this is given.
+        request = await _hold(session, request_id)
         if not await things.reads(session, request.user_id, request.kind, request.target_id):
             raise ApiError(
                 409,

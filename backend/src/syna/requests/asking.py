@@ -72,12 +72,8 @@ async def ask(session: AsyncSession, user_id: uuid.UUID, path: str, note: str | 
         AccessRequest.target_id == target_id,
     ]
     is_open = AccessRequest.status == RequestStatus.OPEN
-    joined = select(AccessRequest.id).where(*mine, is_open)
-    # Before the membership is locked: an answer locks the request first, then the membership.
-    if note and (request_id := await session.scalar(joined)) is not None:
-        await session.execute(
-            update(AccessRequest).where(AccessRequest.id == request_id, is_open).values(note=note)
-        )
+    # The membership is locked before the request, here as by who answers and by who removes the
+    # person. Of two who ask at once, the second finds the request of the first.
     member = await session.scalar(
         select(WorkspaceMember)
         .where(
@@ -100,7 +96,14 @@ async def ask(session: AsyncSession, user_id: uuid.UUID, path: str, note: str | 
     )
     if refused is not None:
         return
-    if await session.scalar(joined) is not None:
+    joined = await session.scalar(select(AccessRequest.id).where(*mine, is_open))
+    if joined is not None:
+        if note:
+            await session.execute(
+                update(AccessRequest)
+                .where(AccessRequest.id == joined, is_open)
+                .values(note=note)
+            )
         return
     waiting = await session.scalar(
         select(func.count()).where(

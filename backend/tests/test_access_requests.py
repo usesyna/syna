@@ -440,29 +440,64 @@ def test_an_agent_has_no_way_to_ask() -> None:
 # --- At the same time, and after a while ------------------------------------------
 
 
-async def test_a_second_note_waits_for_an_answer_holding_nothing(world: World) -> None:
+def membership(world: World):
+    return select(WorkspaceMember).where(
+        WorkspaceMember.user_id == world.viewer.id,
+        WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+    )
+
+
+@pytest.mark.parametrize("what", ["ask", "answer"])
+async def test_who_leaves_and_their_request_do_not_wait_for_each_other(
+    world: World, what: str
+) -> None:
     await ask(world.viewer, "/w/acme/p/secret", "First")
-    async with SessionLocal() as answering, SessionLocal() as asking_again:
-        # As an answer does: the request, then the membership of who asked.
-        await answering.scalar(select(AccessRequest).with_for_update())
-        note = asyncio.create_task(
-            asking.ask(asking_again, world.viewer.id, "/w/acme/p/secret", "Second")
-        )
-        await asyncio.sleep(0.5)
-        assert not note.done()
-        await answering.execute(text("SET LOCAL lock_timeout = '2s'"))
-        await answering.scalar(
-            select(WorkspaceMember)
-            .where(
-                WorkspaceMember.user_id == world.viewer.id,
-                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
-            )
-            .with_for_update()
-        )
-        await answering.commit()
-        await asyncio.wait_for(note, 10)
+    request = await only(world.owner)
+    async with SessionLocal() as leaving, SessionLocal() as asking_again:
+        # The membership first, and with it what they asked for.
+        member = await leaving.scalar(membership(world).with_for_update())
+        if what == "ask":
+            other = asking.ask(asking_again, world.viewer.id, "/w/acme/p/secret", "Second")
+        else:
+            other = reply(world.owner, request, "read", 404)
+        other = asyncio.create_task(other)
+        await asyncio.sleep(1)
+        assert not other.done()
+        await leaving.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await leaving.delete(member)
+        await leaving.commit()
+        await asyncio.wait_for(other, 10)
         await asking_again.commit()
+    assert await rows() == []
+
+
+async def test_of_two_asks_at_once_the_second_note_is_kept(world: World) -> None:
+    path = "/w/acme/p/secret"
+    async with SessionLocal() as one, SessionLocal() as two:
+        await asking.ask(one, world.viewer.id, path, "First")
+        second = asyncio.create_task(asking.ask(two, world.viewer.id, path, "Second"))
+        await asyncio.sleep(0.5)
+        assert not second.done()
+        await one.commit()
+        await asyncio.wait_for(second, 10)
+        await two.commit()
     assert (await only(world.owner))["note"] == "Second"
+
+
+async def test_a_no_given_while_another_lets_them_in_gives_nothing(world: World) -> None:
+    await ask(world.viewer, "/w/acme/p/secret")
+    request = await only(world.owner)
+    async with SessionLocal() as holding, SessionLocal() as saying_no:
+        await holding.scalar(membership(world).with_for_update())
+        letting = asyncio.create_task(reply(world.owner, request, "read", 404))
+        await asyncio.sleep(1)
+        assert not letting.done()
+        await saying_no.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await saying_no.execute(update(AccessRequest).values(status=RequestStatus.DECLINED))
+        await saying_no.commit()
+        await holding.commit()
+        await asyncio.wait_for(letting, 10)
+    assert world.secret not in await reach(world, world.viewer)
 
 
 async def test_a_request_nobody_answers_ends_after_sixty_days(world: World) -> None:
