@@ -36,9 +36,15 @@ A passkey lets you sign in with your fingerprint, your face or the PIN of your d
 
 Accounts that sign in only with single sign-on are not offered passkeys: set a password first in **Password**. If your device is lost, remove its passkey from another signed-in browser, or ask whoever runs Syna.
 
+### The app on your phone
+
+The Syna app for iPhone, iPad and Android can hold more than one server: **Add another Syna** asks for the address you open it with in the browser, and **Change Syna** moves between them. **Sign out and remove** takes a server off the device and deletes what the app kept of it.
+
+The app signs you in through the browser of the device, and asks you to sign in again 90 days later. It can ask for your face, your finger or the code of the phone before it opens: choose when in **Settings, Security**, **This phone**, on the line **App lock**. The lock is off until you turn it on.
+
 ### Where you're signed in
 
-**Where you are signed in** lists the browsers signed in to your account, with when each session started and when it ends. A session opened with a passkey says "with the fingerprint". **Sign out** ends one, and **Sign out of all the others** ends every session but this one.
+**Where you are signed in** lists the browsers and apps signed in to your account, with when each session started and when it ends. A session opened with a passkey says "with the fingerprint". **Sign out** ends one, and **Sign out of all the others** ends every session but this one.
 
 ## Without a connection, in the app
 
