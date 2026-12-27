@@ -99,7 +99,7 @@ interface PushPlugin {
 interface AppWindow {
   /** Set by the native side before the page runs. */
   synaApp?: { server: AppServer | null }
-  Capacitor?: { Plugins: { Servers: ServersPlugin; Phone: PhonePlugin; Push: PushPlugin } }
+  Capacitor?: { Plugins: { Servers: ServersPlugin; Phone: PhonePlugin; Push?: PushPlugin } }
 }
 
 // The half beside has no bridge of its own: it uses the one of the page it is in.
@@ -120,7 +120,18 @@ export function pageAddress(): URL {
 
 export const servers = (): ServersPlugin => host.Capacitor!.Plugins.Servers
 export const phone = (): PhonePlugin => host.Capacitor!.Plugins.Phone
-export const nativePush = (): PushPlugin => host.Capacitor!.Plugins.Push
+
+/** An app without notifications: built without them, or older than this page. */
+const noPush: PushPlugin = {
+  state: () => Promise.resolve({ supported: false, permission: 'denied', on: false, id: null }),
+  turnOn: () => Promise.reject(Object.assign(new Error('No notifications'), { code: 'failed' })),
+  registered: () => Promise.resolve(),
+  turnOff: () => Promise.resolve(),
+  unread: () => Promise.resolve(),
+  openSettings: () => Promise.resolve(),
+  addListener: () => ({ remove: () => {} }),
+}
+export const nativePush = (): PushPlugin => host.Capacitor?.Plugins.Push ?? noPush
 
 /** The code a call to the native side failed with, such as `unreachable`. */
 export function appErrorCode(error: unknown): string | null {

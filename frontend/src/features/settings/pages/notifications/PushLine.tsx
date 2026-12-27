@@ -77,7 +77,8 @@ export function PushLine({ settings }: { settings: Settings }) {
   const words = inApp ? 'youNotifications.push.app' : 'youNotifications.push'
   const labelOf = (device: Device) => device.label || tOld('settings.push.unnamed')
   const state = pushState({
-    browserCanPush: browser.data?.browserCanPush ?? false,
+    // While the server sends the app none, what this app can do does not matter.
+    browserCanPush: (inApp && !source) || (browser.data?.browserCanPush ?? false),
     serverCanPush: settings.push_available && Boolean(source),
     permission: browser.data?.permission ?? 'default',
     browserSubscribed: browser.data?.browserSubscribed ?? false,
