@@ -334,6 +334,19 @@ async def test_a_group_is_changed_only_from_what_was_shown(world: World) -> None
     assert (response.status_code, response.json()["code"]) == (409, "group.changed")
 
 
+async def test_a_project_back_from_the_trash_is_not_taken_from_the_group(world: World) -> None:
+    group = await new_group(world, "Board", world.viewer)
+    await change(world, group, projects=[opens(world.secret)])
+    gone = await world.owner.client.post(f"/trash/project/{world.secret}", json={"name": "Secret"})
+    assert gone.status_code < 300, gone.text
+    [shown] = await groups_of(world, world.owner)
+    assert shown["projects"] == []
+    back = await world.owner.client.post(f"/trash/project/{world.secret}/restore")
+    assert back.status_code < 300, back.text
+    await refused(world, shown, world.owner, 409, "group.changed", name="Directors")
+    assert world.secret in await reach(world, world.viewer)
+
+
 async def test_a_change_takes_everybody_in_the_group_at_once(
     world: World, db: AsyncSession
 ) -> None:

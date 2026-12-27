@@ -242,7 +242,11 @@ class _Contents:
                 group.clearance_rank,
                 group.people_duty_adds,
                 [(row.user_id, row.is_responsible, row.ends_at) for row in self.people[group.id]],
-                sorted((str(row.project_id), row.role) for row in self.opens[group.id]),
+                sorted(
+                    # One that comes back from the trash was not there to choose about.
+                    (str(row.project_id), row.role, row.trashed_at is not None)
+                    for row in self.opens[group.id]
+                ),
             ]
         )
 
