@@ -13,7 +13,8 @@ struct Refused: Error {
     let code: String?
 }
 
-/// Calls to the API made by the native side. No cookies and nothing kept on disk.
+/// Calls to the API made by the native side. No cookies, nothing kept on disk and no redirect:
+/// what they carry is for the address the person chose.
 enum Http {
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -26,6 +27,13 @@ enum Http {
 
     private struct Failure: Decodable { let code: String? }
 
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest
+        ) async -> URLRequest? { nil }
+    }
+
     static func call(_ url: URL, body: [String: String]? = nil, token: String? = nil) async throws -> Data {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -35,7 +43,7 @@ enum Http {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw Refused(status: status, code: (try? JSONDecoder().decode(Failure.self, from: data))?.code)
