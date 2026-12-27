@@ -104,6 +104,9 @@ POST /bots/{bot_id}/events/resume
 POST /bots/{bot_id}/events/test
 GET /bots/{bot_id}/deliveries
 GET,PUT /workspaces/{workspace_id}/retention
+GET,POST /workspaces/{workspace_id}/access-reviews
+PUT /workspaces/{workspace_id}/access-reviews/schedule
+GET /workspaces/{workspace_id}/access-reviews/{review_id}/file
 POST /workspaces/{workspace_id}/retention/preview
 DELETE /workspaces/{workspace_id}/sample
 GET /workspaces/{workspace_id}/search/status
@@ -175,6 +178,8 @@ GET /mcp/activity
 POST /access-requests
 GET /access-requests/{request_id}
 POST /access-requests/{request_id}/answer
+GET /workspaces/{workspace_id}/access-reviews/mine
+POST /workspaces/{workspace_id}/access-reviews/entries/{entry_id}
 GET /auth/status
 POST /auth/setup
 POST /auth/login
@@ -807,6 +812,7 @@ requests/tasks.py:ask
 requests/tasks.py:close
 requests/tasks.py:look_again
 retention/tasks.py:delete
+reviews/tasks.py:go_on
 sample/tasks.py:fill
 search/tasks.py:embed_pending
 search/tasks.py:index_stale

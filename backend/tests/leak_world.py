@@ -314,6 +314,15 @@ async def ask_for_access(world: LeakWorld) -> None:
             world.at[name] = world.hidden.id(name, str(await session.scalar(made)), told)
 
 
+async def review_accesses(world: LeakWorld) -> None:
+    """The names of the groups, of the private projects and of their people are in its lists."""
+    path = f"/workspaces/{world.acme}/access-reviews"
+    made = await send(world.owner, "POST", path)
+    world.at["access_review"] = world.hidden.id(
+        "access_review", made["reviews"][0]["id"], {"owner"}
+    )
+
+
 async def upload(actor: Actor, project_id: str, name: str, content: bytes, **data) -> dict:
     return await send(
         actor,
@@ -1362,6 +1371,7 @@ async def build(
     await lose_a_group(world)
     await run_jobs()
     await ask_for_access(world)
+    await review_accesses(world)
     await set_member(base, world.people["leaver"], status="suspended")
     bot = await install_bot(base.admin, base.acme)
     world.at["bot"] = bot["id"]

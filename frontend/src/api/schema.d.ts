@@ -11980,6 +11980,111 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/access-reviews': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Access Reviews
+     * @description How often the accesses are checked, and how the last reviews went.
+     */
+    get: operations['list_access_reviews']
+    put?: never
+    /**
+     * Start Access Review
+     * @description Start a review now. Who has to answer is told.
+     */
+    post: operations['start_access_review']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/access-reviews/entries/{entry_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Answer Access Review
+     * @description Keep a person, or remove them: from the group, from the project, or from the
+     *     administration of the workspace, where they stay as an editor.
+     */
+    post: operations['answer_access_review']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/access-reviews/mine': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Access Review To Answer
+     * @description The lists of the open review the caller answers for. An owner reads all of them.
+     */
+    get: operations['get_access_review_to_answer']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/access-reviews/schedule': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Schedule Access Reviews
+     * @description Check the accesses every so many months, or no longer. An open review goes on.
+     */
+    put: operations['schedule_access_reviews']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/access-reviews/{review_id}/file': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Download Access Review
+     * @description Who had what, what was answered, by whom and when, as CSV.
+     */
+    get: operations['download_access_review']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/agent-templates': {
     parameters: {
       query?: never
@@ -15203,6 +15308,11 @@ export interface components {
       /** Name */
       name: string
     }
+    /**
+     * Answer
+     * @enum {string}
+     */
+    Answer: 'keep' | 'remove' | 'gone'
     /**
      * AskAnswerAction
      * @description Turn a saved answer into a proposal, in one step and without a model.
@@ -26173,6 +26283,11 @@ export interface components {
       projects: components['schemas']['LinkedProject'][]
     }
     /**
+     * ListKind
+     * @enum {string}
+     */
+    ListKind: 'group' | 'project' | 'admins'
+    /**
      * LivingBlockChanges
      * @description What to change in the action of a living block; the rest stays as it is stored now,
      *     also what someone else changed meanwhile.
@@ -31456,6 +31571,14 @@ export interface components {
        */
       keep_used?: boolean
     }
+    /** ReviewAnswer */
+    ReviewAnswer: {
+      /**
+       * Answer
+       * @enum {string}
+       */
+      answer: 'keep' | 'remove'
+    }
     /** ReviewBatch */
     ReviewBatch: {
       /** Decisions */
@@ -31543,12 +31666,73 @@ export interface components {
        */
       reports: components['schemas']['ReportOut'][]
     }
+    /** ReviewList */
+    ReviewList: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Is Yours
+       * @description The caller is among those who have to answer now.
+       */
+      is_yours: boolean
+      kind: components['schemas']['ListKind']
+      /** Name */
+      name: string
+      /** People */
+      people: components['schemas']['ReviewPerson'][]
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+      /**
+       * Waiting For
+       * @description Who has to answer. Empty when nobody has to, or the owners do.
+       */
+      waiting_for: string[]
+    }
     /** ReviewPage */
     ReviewPage: {
       /** Items */
       items: components['schemas']['ReviewEntry'][]
       /** Next Cursor */
       next_cursor: string | null
+    }
+    /** ReviewPerson */
+    ReviewPerson: {
+      answer: components['schemas']['Answer'] | null
+      /** Answered By */
+      answered_by: string | null
+      /** Can Answer */
+      can_answer: boolean
+      /** Can Remove */
+      can_remove: boolean
+      /** Ends On */
+      ends_on: string | null
+      /**
+       * Holds
+       * @description As the review started. Of a project the role, of the workspace the role or the duties, of a group `responsible` or nothing.
+       */
+      holds: string[]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Is External */
+      is_external: boolean
+      /**
+       * Is There
+       * @description False: they lost it since the review started.
+       */
+      is_there: boolean
+      /** Name */
+      name: string
+      /** User Id */
+      user_id: string | null
     }
     /** ReviewRequest */
     ReviewRequest: {
@@ -31569,11 +31753,67 @@ export interface components {
        */
       title?: string | null
     }
+    /** ReviewSchedule */
+    ReviewSchedule: {
+      /**
+       * Months
+       * @description Null: only when an owner starts one.
+       */
+      months: (3 | 6 | 12) | null
+    }
     /**
      * ReviewStatus
      * @enum {string}
      */
     ReviewStatus: 'approved' | 'pending' | 'rejected'
+    /** ReviewSummary */
+    ReviewSummary: {
+      /** Answered */
+      answered: number
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** People */
+      people: number
+      /** Removed */
+      removed: number
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string
+      /**
+       * With Owners
+       * @description It passed to the owners after two reminders.
+       */
+      with_owners: boolean
+    }
+    /** ReviewToAnswer */
+    ReviewToAnswer: {
+      /** Lists */
+      lists: components['schemas']['ReviewList'][]
+      /**
+       * Started At
+       * @description Null: no review is open.
+       */
+      started_at: string | null
+    }
+    /** ReviewsOut */
+    ReviewsOut: {
+      /** Months */
+      months: number | null
+      /** Next On */
+      next_on: string | null
+      /**
+       * Reviews
+       * @description The last first: at most one is open.
+       */
+      reviews: components['schemas']['ReviewSummary'][]
+    }
     /** RevisionBlockChange */
     RevisionBlockChange: {
       after: components['schemas']['RevisionBlockPreview'] | null
@@ -78771,6 +79011,380 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AccessOverview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_access_reviews: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  start_access_review: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  answer_access_review: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        entry_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewAnswer']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_access_review_to_answer: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewToAnswer']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  schedule_access_reviews: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewSchedule']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  download_access_review: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        review_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/csv': unknown
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

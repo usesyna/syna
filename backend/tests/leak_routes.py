@@ -95,6 +95,7 @@ IDS = {
     "token": "share",
     "grant_id": "grant_given grant_tasks",
     "request_id": "secret_request private_request",
+    "review_id": "access_review",
     "slug": "site",
 }
 PATHS: dict[str, dict[str, str]] = {
@@ -748,6 +749,8 @@ WRITES = """
 /whiteboards/{whiteboard_id}/purge
 /whiteboards/{whiteboard_id}/restore
 /workspaces
+/workspaces/{workspace_id}/access-reviews
+/workspaces/{workspace_id}/access-reviews/entries/{entry_id}
 /workspaces/{workspace_id}/agents
 /workspaces/{workspace_id}/automation-rules
 /workspaces/{workspace_id}/automation-webhooks

@@ -136,6 +136,11 @@ def access_request(workspace_slug: str, request_id: uuid.UUID) -> str:
     return f"/w/{workspace_slug}/requests/{request_id}"
 
 
+def access_review(workspace_slug: str) -> str:
+    """The lists of people somebody has to check."""
+    return f"/w/{workspace_slug}/access-review"
+
+
 def notifications(workspace_slug: str) -> str:
     return f"/w/{workspace_slug}/notifications"
 

@@ -72,6 +72,7 @@ PHRASES = {
         "access_end": "ends in a few days",
         "group_full": "joined, but there was no place left",
         "access_requested": "asks to open something you look after",
+        "access_review": "waits for you to say who keeps their access",
         "access_given": "is open to you now",
     },
     "it": {
@@ -98,6 +99,7 @@ PHRASES = {
         "access_end": "finisce tra pochi giorni",
         "group_full": "ha accettato l'invito, ma non c'era più posto",
         "access_requested": "chiede di aprire una cosa di cui ti occupi",
+        "access_review": "aspetta che tu dica chi mantiene l'accesso",
         "access_given": "ora si apre anche a te",
     },
 }
@@ -118,6 +120,8 @@ _TEXT = {
         "access_given": "You can now open what you asked for",
         "access_given_named": "You can now open “{place}”",
         "asked_for": "What you asked for",
+        "access_review": "Check who should keep their access",
+        "the_review": "Review of who has access",
         "access_requested_named": "{who} asks to open “{place}”",
         "the_meeting": "Your meeting",
         "assigned_row_due": "Task due",
@@ -170,6 +174,8 @@ _TEXT = {
         "access_given": "Ora puoi aprire quello che hai chiesto",
         "access_given_named": "Ora puoi aprire “{place}”",
         "asked_for": "Quello che hai chiesto",
+        "access_review": "Controlla chi deve mantenere l'accesso",
+        "the_review": "Revisione degli accessi",
         "access_requested_named": "{who} chiede di aprire “{place}”",
         "the_meeting": "La tua riunione",
         "assigned_row_due": "Attività in scadenza",
@@ -217,6 +223,7 @@ _THINGS = {
     "automation_paused": ("the_automation", "!"),
     "meeting_prep": ("the_meeting", "◷"),
     "access_given": ("asked_for", "✓"),
+    "access_review": ("the_review", "✓"),
 }
 
 # The link of an item: to reply where it was said, or to open the thread. Other kinds have none.
@@ -462,7 +469,7 @@ def headline(
         return text["automation_paused"] + where
     if kind in ("meeting_prep", "access_given"):
         return text[f"{kind}_named"].format(place=place) if place else text[kind]
-    if kind in ("database_form_submission", "page_date", "access_end"):
+    if kind in ("database_form_submission", "page_date", "access_end", "access_review"):
         return text[kind] + where
     if kind == "access_requested" and place:
         return text["access_requested_named"].format(who=who or text["someone"], place=place)
