@@ -24,6 +24,7 @@ import { useLiveRow } from '../live'
 import { useDatabaseActions } from '../useDatabaseActions'
 import { databaseUndoScope } from '../context'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
+import { useKept } from '@/lib/useKept'
 import { AddProperty, usePlaceInView } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
 import { PropertyDialog } from '../properties/PropertyDialog'
@@ -129,8 +130,13 @@ export function RowProperties({
     </section>
   )
 
+  // In the column or above the text, what is being written in a property goes on.
+  const { kept, place } = useKept(list, layout === 'panel' && (panelOpen || panelMode !== 'docked'))
+  const slot = <div ref={place} className="contents" />
+
   return (
     <>
+      {layout === 'panel' ? kept : null}
       {highlighted.length ? (
         <section
           aria-label={t('row.highlights')}
@@ -196,9 +202,11 @@ export function RowProperties({
                 onClick={() => setPanelOpen(false)}
               />
             </div>
-            {list}
+            {slot}
           </DockedPanel>
         </>
+      ) : layout === 'panel' ? (
+        slot
       ) : (
         list
       )}

@@ -420,6 +420,22 @@ test('a comment half written stays when the margin has no more room for it', asy
   await expect(reply).toHaveText('Only in winter')
 })
 
+test('a property being written stays when its panel goes above the text', async () => {
+  await page.setViewportSize(DESKTOP)
+  const id = places.database.split('/').at(-1)
+  const beside = await page.request.patch(`/api/v1/databases/${id}`, {
+    data: { page_layout: 'panel' },
+  })
+  expect(beside.ok(), await beside.text()).toBe(true)
+  await page.goto(places.row)
+  const panel = page.getByRole('complementary', { name: 'Properties' })
+  await panel.getByRole('button', { name: 'City', exact: true }).click()
+  await page.getByRole('textbox', { name: 'City' }).fill('Genoa')
+  await page.setViewportSize(OPEN_SIDE)
+  await expect(panel).toBeHidden()
+  await expect(page.getByRole('button', { name: 'City', exact: true })).toHaveText('Genoa')
+})
+
 test('the frame keeps clear of the notch and of the home bar', async ({ browser }) => {
   const context = await browser.newContext({
     storageState: await page.context().storageState(),
