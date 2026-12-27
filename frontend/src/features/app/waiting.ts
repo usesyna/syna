@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { isApiError } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { createCapture } from '@/features/capture/api'
 import type { Capture } from '@/features/capture/api'
@@ -10,7 +10,7 @@ import type { Message } from '@/features/conversations/api'
 import { postGlobalMessage } from '@/features/conversations/global/api'
 import { framed } from '@/lib/frame'
 import { newAttempt } from '@/lib/attempt'
-import { mayKeep } from '@/lib/offline'
+import { isAway, mayKeep } from '@/lib/offline'
 import { discard, handOver, phone } from '@/lib/server'
 import type { KeptItem, WaitingItem } from '@/lib/server'
 
@@ -33,7 +33,16 @@ export type Written =
       broadcast: boolean
       attachment_ids: string[]
     }
-  | { kind: 'page'; page_id: string }
+  | {
+      kind: 'page'
+      page_id: string
+      /**
+       * What the page had around it too, which may be of others: closed until the server says that
+       * the page may still be read, and deleted when it says no. The item's own text is only what
+       * this person typed.
+       */
+      whole?: string
+    }
 
 export function writtenOf(item: WaitingItem): Written | null {
   return item.more ? (JSON.parse(item.more) as Written) : null
@@ -45,6 +54,8 @@ const PIECE = 1 << 20
 // After this it is no longer sent: the server remembers what it took for twice as long
 // (RECEIPT_TTL of syna.capture.service), so nothing arrives twice.
 const DAYS = 30
+// What may be of others is kept no longer than what was read: Offline in mobile/.
+const WHOLE_DAYS = 7
 
 interface State {
   /** Null until the phone was asked. */
@@ -53,6 +64,8 @@ interface State {
   refused: Record<string, string>
   /** The one on its way to the server: it can no longer be taken back. */
   sending: string | null
+  /** The pages the server let be read since it was last away. */
+  readable: string[]
 }
 
 interface Shared {
@@ -72,7 +85,7 @@ interface Shared {
 // Both halves of the window look at the same queue.
 const host = (framed ? window.parent : window) as unknown as { synaWaiting?: Shared }
 const shared = (host.synaWaiting ??= {
-  state: { items: null, refused: {}, sending: null },
+  state: { items: null, refused: {}, sending: null, readable: [] },
   listeners: new Set(),
   unwanted: new Set(),
   direct: new Set(),
@@ -165,7 +178,10 @@ async function send(maxBytes: number, arrived?: Arrived): Promise<number> {
   for (const item of items) {
     if (shared.state.refused[item.id] || unwanted.has(item.id)) continue
     const written = writtenOf(item)
-    if (written?.kind === 'page') continue
+    if (written?.kind === 'page') {
+      await confirmWhole(item, written)
+      continue
+    }
     if (daysOf(item) > DAYS) {
       refuse(item, i18n.t('youPhone.waiting.expired', { ns: 'settings', count: DAYS }))
       continue
@@ -209,6 +225,32 @@ async function send(maxBytes: number, arrived?: Arrived): Promise<number> {
   }
   return sent
 }
+
+/** Asks whether the page may still be read: without it only what is the person's own stays. */
+async function confirmWhole(item: WaitingItem, written: Written & { kind: 'page' }) {
+  const { page_id, whole } = written
+  if (whole === undefined || shared.live.has(item.id)) return
+  if (daysOf(item) <= WHOLE_DAYS) {
+    if (shared.state.readable.includes(page_id)) return
+    try {
+      await unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id } } }))
+      // What was kept answers too, and says nothing of today.
+      if (!isAway()) set({ readable: [...shared.state.readable, page_id] })
+      return
+    } catch (error) {
+      if (![403, 404, 410].some((status) => isApiError(error, status))) return
+    }
+  }
+  if (item.text) {
+    const own = { id: newAttempt(), text: item.text, at: new Date(item.at).getTime() }
+    await store(own, { kind: 'page', page_id })
+  }
+  await letGo(item.id)
+  await look()
+}
+
+/** The server is away, or what may be read changed: what was confirmed no longer is. */
+export const doubtReadable = () => set({ readable: [] })
 
 async function letGo(id: string): Promise<void> {
   await phone().forget({ id })
@@ -356,21 +398,29 @@ export function onWritten(begin: () => void): () => void {
 
 /**
  * Keeps on the phone what was written in a page and may not be stored, to be read there and
- * copied. Its name, or null when there is nothing to keep or it may not be.
+ * copied. `typed`: what is surely of this person; `whole`: with what was around it. Its name, or
+ * null when there is nothing to keep or it may not be.
  */
-export async function keepText(pageId: string, text: string, live = true): Promise<string | null> {
-  if (!mayKeep() || !text.trim()) return null
+export async function keepText(
+  pageId: string,
+  { typed = '', whole }: { typed?: string; whole: string },
+  live = true,
+): Promise<string | null> {
+  if (!mayKeep() || !whole.trim()) return null
   const id = newAttempt()
   if (live) shared.live.add(id)
-  await keepWaiting({ id, text }, { kind: 'page', page_id: pageId })
+  const more = whole === typed ? {} : { whole }
+  await keepWaiting({ id, text: typed }, { kind: 'page', page_id: pageId, ...more })
   return id
 }
 
 /** The page has it: the copy goes. Or, not `stored`, the page is closed and the copy stays. */
 export async function dropText(id: string, stored = true): Promise<void> {
   shared.live.delete(id)
-  if (stored) await letGo(id)
-  else set({})
+  if (stored) return letGo(id)
+  set({})
+  // Its page can say at once whether all of it may be read.
+  shared.begin?.()
 }
 
 /** Whether a page that is open still has it. */

@@ -3,7 +3,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import type { WaitingItem } from '@/lib/server'
 import {
+  doubtReadable,
   forgetWaiting,
+  keepText,
   keepWaiting,
   onWritten,
   retryWaiting,
@@ -14,8 +16,9 @@ import {
 } from './waiting'
 import type { Written } from './waiting'
 
-const { phone, files, createCapture, postMessage } = vi.hoisted(() => ({
+const { phone, files, get, createCapture, postMessage } = vi.hoisted(() => ({
   files: { write: vi.fn(), discard: vi.fn() },
+  get: vi.fn(),
   phone: { waiting: vi.fn(), read: vi.fn(), forget: vi.fn(), keep: vi.fn() },
   createCapture: vi.fn(),
   postMessage: vi.fn(),
@@ -26,6 +29,14 @@ vi.mock('@/lib/server', async (original) => ({
   handOver: (file: File) => files.write(file) as Promise<string>,
   discard: (names: string[]) => files.discard(names) as Promise<void>,
 }))
+vi.mock('@/lib/offline', async (original) => ({
+  ...(await original<typeof import('@/lib/offline')>()),
+  mayKeep: () => true,
+}))
+vi.mock('@/api/client', async (original) => {
+  const client = await original<typeof import('@/api/client')>()
+  return { ...client, api: { ...client.api, GET: get }, unwrap: (asked: unknown) => asked }
+})
 vi.mock('@/features/capture/api', () => ({ createCapture }))
 vi.mock('@/features/conversations/api', async (original) => ({
   ...(await original<typeof import('@/features/conversations/api')>()),
@@ -247,6 +258,8 @@ it('never sends what was being written in a page', async () => {
   expect(postMessage).not.toHaveBeenCalled()
 })
 
+const pageItem = () => phone.keep.mock.lastCall![0] as { id: string; text: string; more: string }
+
 it('has a capture on the phone before it leaves, also when its form is closed meanwhile', async () => {
   const waiting = remembers()
   createCapture.mockImplementationOnce(() => {
@@ -280,4 +293,33 @@ it('leaves no file behind when the next one cannot be handed over', async () => 
   await expect(keepWaiting({ id: 'k2' }, { kind: 'capture' }, two)).rejects.toThrow('full')
   expect(phone.keep).not.toHaveBeenCalled()
   expect(files.discard).toHaveBeenCalledWith(['first'])
+})
+
+it('shows the paragraph around what was typed only while its page may be read', async () => {
+  remembers()
+  const { result } = renderHook(() => useWaiting())
+  const text = { typed: 'mine', whole: 'Secret of others, mine' }
+  await act(async () => void (await keepText('p1', text, false)))
+  expect(pageItem().text).toBe('mine')
+  expect(result.current.readable).toEqual([])
+  // Not reached, nothing is known; reached, it may be shown.
+  get.mockRejectedValueOnce(new ApiError(0)).mockResolvedValueOnce({})
+  await act(async () => void (await sendWaiting(1)))
+  expect(result.current.readable).toEqual([])
+  await act(async () => void (await sendWaiting(1)))
+  expect(result.current.readable).toEqual(['p1'])
+  // Away and back, the page is no longer of this person: only their own words stay.
+  act(doubtReadable)
+  get.mockRejectedValue(new ApiError(403))
+  const at = new Date(result.current.items![0]!.at).getTime()
+  await act(async () => void (await sendWaiting(1)))
+  expect(result.current.items?.map(({ text, more }) => [text, more])).toEqual([
+    ['mine', '{"kind":"page","page_id":"p1"}'],
+  ])
+  // Their days count from when they were written.
+  expect(phone.keep.mock.lastCall![0]).toMatchObject({ text: 'mine', at })
+  // Where nothing is surely theirs, nothing stays.
+  await act(async () => void (await keepText('p1', { whole: 'Secret' }, false)))
+  await act(async () => void (await sendWaiting(1)))
+  expect(result.current.items).toHaveLength(1)
 })

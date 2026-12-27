@@ -3,7 +3,8 @@ import type { RefObject } from 'react'
 import type * as Y from 'yjs'
 import { dropText, keepText } from '@/features/app/waiting'
 import { inApp } from '@/lib/server'
-import { typedText } from './typedText'
+import { typedText, watchTyping } from './typedText'
+import type { Typed } from './typedText'
 
 // Between one copy and the next while one types.
 const PAUSE_MS = 2000
@@ -21,6 +22,8 @@ export function useKeptTyping(
 ) {
   useEffect(() => {
     if (!inApp || !updates) return
+    const typed: Typed = []
+    const unwatch = watchTyping(doc, typed)
     let kept: { id: string; of: Uint8Array[] } | null = null
     let last: Promise<unknown> = Promise.resolve()
     const look = (leaving: boolean) => {
@@ -34,7 +37,7 @@ export function useKeptTyping(
             kept = null
           } else if (!same && (leaving || !connected())) {
             const before = kept
-            const id = await keepText(pageId, typedText(doc, of))
+            const id = await keepText(pageId, typedText(doc, of, typed))
             if (id) kept = { id, of }
             if (id && before) await dropText(before.id)
           }
@@ -48,6 +51,7 @@ export function useKeptTyping(
     window.addEventListener('offline', fallen)
     return () => {
       clearInterval(timer)
+      unwatch()
       document.removeEventListener('visibilitychange', leave)
       window.removeEventListener('offline', fallen)
       // The page is left with something unsent: it stays readable from the page itself.

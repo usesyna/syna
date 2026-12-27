@@ -36,7 +36,12 @@ export function WaitingLine() {
   const drop = useMutation({ mutationFn: forgetWaiting, onSettled: () => setLetting(null) })
   useEffect(() => void sendWaiting(maxBytes, arrived).catch(() => {}), [maxBytes, arrived])
   const name = (item: WaitingItem) =>
-    item.title || item.url || item.text || item.files[0]?.name || item.note || ''
+    item.title ||
+    item.url ||
+    item.text ||
+    item.files[0]?.name ||
+    item.note ||
+    (writtenOf(item)?.kind === 'page' ? t('youPhone.waiting.pageName') : '')
   if (!items?.length) return <Line id="you.waiting" value={t('youPhone.waiting.none')} fixed />
   return (
     <>

@@ -29,7 +29,7 @@ it('keeps what is written after the copy, also when as much waits as before', as
   unmount()
   await vi.advanceTimersByTimeAsync(0)
   expect(keepText).toHaveBeenCalledTimes(2)
-  expect(keepText.mock.lastCall![1]).toBe('one two')
+  expect(keepText.mock.lastCall![1]).toMatchObject({ whole: 'one two' })
   expect(dropText.mock.calls).toEqual([['copy 1'], ['copy 2', false]])
   vi.useRealTimers()
 })

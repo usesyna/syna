@@ -2455,6 +2455,7 @@
       "count_other": "{{count}} things",
       "help": "What you shared from other apps or wrote without a connection. It is encrypted on this phone and is sent when Syna is open and connected.",
       "next": "Sent as soon as there is a connection",
+      "pageName": "Text written in a page",
       "page": "Written in a page and maybe not saved there. Open the page to copy it.",
       "sending": "Being sent now",
       "expired": "Not sent for {{count}} days, so Syna stopped trying. If you still need it, share or write it again, then delete it here.",

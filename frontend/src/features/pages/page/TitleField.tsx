@@ -199,7 +199,7 @@ export function TitleField({
       { pageId: page.id, title },
       {
         onError: (error) => {
-          if (unreached(error)) void keepText(page.id, title, false).catch(() => {})
+          if (unreached(error)) void keepText(page.id, { whole: title }, false).catch(() => {})
           notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) })
         },
         // A failed save can be tried again.

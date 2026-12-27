@@ -726,7 +726,7 @@ export function useDatabaseActions(database: Database) {
         if (unreached(error) && !body.undo_tokens)
           for (const { row_id, value } of body.cells)
             if (row_id && typeof value === 'string')
-              void keepText(row_id, value, false).catch(() => {})
+              void keepText(row_id, { whole: value }, false).catch(() => {})
         if (
           isCurrent() &&
           (isApiError(error, 404) || isApiError(error, 409)) &&

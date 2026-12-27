@@ -78,7 +78,7 @@ function Editor({
       ),
     onMutate: () => queryClient.cancelQueries({ queryKey: sourceKey }),
     onError: (error, { html }) => {
-      if (unreached(error)) void keepText(pageId, html, false).catch(() => {})
+      if (unreached(error)) void keepText(pageId, { whole: html }, false).catch(() => {})
     },
     onSuccess: (saved, sent) => {
       queryClient.setQueryData(sourceKey, saved)

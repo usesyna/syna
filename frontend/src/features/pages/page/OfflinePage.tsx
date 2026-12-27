@@ -78,27 +78,37 @@ export function SavedDocument({
 /** What was being written here when the connection fell and the app was closed. */
 export function KeptTyping({ pageId }: { pageId: string }) {
   const { t } = useTranslation('app')
-  const { items } = useWaiting()
+  const { items, readable } = useWaiting()
   const here = items?.filter((item) => {
     const written = writtenOf(item)
     // While the page that wrote it is open, it is still in the editor.
     return written?.kind === 'page' && written.page_id === pageId && !isLive(item.id)
   })
-  return here?.map((item) => (
-    <section
-      key={item.id}
-      aria-label={t('typed.title')}
-      className="mt-4 rounded-md border border-dashed border-border-control bg-subtle px-3 py-2.5 text-sm"
-    >
-      <p className="font-medium">{t('typed.title')}</p>
-      <p className="mt-0.5 text-fg-muted">{t('typed.body')}</p>
-      <p className="mt-2 max-h-60 overflow-y-auto break-words whitespace-pre-line">{item.text}</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <CopyText text={item.text ?? ''} />
-        <Button size="sm" onClick={() => void forgetWaiting(item.id)}>
-          {t('unsent.delete')}
-        </Button>
-      </div>
-    </section>
-  ))
+  return here?.map((item) => {
+    const written = writtenOf(item)
+    const whole = written?.kind === 'page' ? written.whole : undefined
+    // Around it there may be words of others, which only the server can say may still be read.
+    const closed = whole !== undefined && !readable.includes(pageId)
+    const text = (closed ? undefined : whole) ?? item.text ?? ''
+    return (
+      <section
+        key={item.id}
+        aria-label={t('typed.title')}
+        className="mt-4 rounded-md border border-dashed border-border-control bg-subtle px-3 py-2.5 text-sm"
+      >
+        <p className="font-medium">{t('typed.title')}</p>
+        <p className="mt-0.5 text-fg-muted">{t('typed.body')}</p>
+        {text ? (
+          <p className="mt-2 max-h-60 overflow-y-auto break-words whitespace-pre-line">{text}</p>
+        ) : null}
+        {closed ? <p className="mt-2 text-fg-muted">{t('typed.closed')}</p> : null}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {text ? <CopyText text={text} /> : null}
+          <Button size="sm" onClick={() => void forgetWaiting(item.id)}>
+            {t('unsent.delete')}
+          </Button>
+        </div>
+      </section>
+    )
+  })
 }

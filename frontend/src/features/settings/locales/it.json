@@ -2455,6 +2455,7 @@
       "count_other": "{{count}} cose",
       "help": "Quello che hai condiviso da altre app o scritto senza connessione. È cifrato su questo telefono e parte quando Syna è aperta e c'è connessione.",
       "next": "Parte appena c'è connessione",
+      "pageName": "Testo scritto in una pagina",
       "page": "Scritta in una pagina e forse non salvata. Apri la pagina per copiarla.",
       "sending": "Invio in corso",
       "expired": "Non inviata per {{count}} giorni, quindi Syna non ci prova più. Se ti serve ancora, condividila o scrivila di nuovo, poi eliminala qui.",

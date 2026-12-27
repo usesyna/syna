@@ -122,6 +122,7 @@
     "refusedBody": "È ancora su questo dispositivo, con il motivo."
   },
   "typed": {
+    "closed": "Il testo intero si apre quando il server risponde.",
     "body": "Potrebbe non essere nella pagina. Controlla, copia quello che manca, poi eliminalo da qui.",
     "title": "Stavi scrivendo questo quando è caduta la connessione"
   }
