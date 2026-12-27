@@ -133,15 +133,15 @@ Type `@` and a name to write the name of a person in the text. Whoever manages t
 
 A reference stores only the id of its target, never its title or an excerpt. What each reader sees is decided when they open the page:
 
-| State | What the reader sees |
+| Target | What the reader sees |
 | --- | --- |
-| `available` | The title and a link to the target. |
-| `restricted` | A placeholder with no title. The reader cannot read the target, or it does not exist. |
-| `removed` | A placeholder. The target is in the trash, and the reader could read it. |
+| The reader can read it | The title and a link to it. |
+| In the trash, and the reader could read it | A placeholder that says it was deleted. |
+| The reader cannot read it | Nothing: the reference is left out of the text they receive. |
 
-A reader cannot tell a restricted target from one that does not exist. This is deliberate: see [Trust rules](../concepts/trust-rules.md).
+A page with a reference left out for you opens read only, also if you can edit its project. A target you cannot read looks exactly like one that does not exist. This is deliberate: see [Trust rules](../concepts/trust-rules.md).
 
-When you edit a page, Syna also tells you how many of the page's readers can read each cited item. If that number is lower than the number of people who can read the page, some readers will see a placeholder instead of your source. Consider citing something they can read, or raising the level of the page.
+When you edit a page, Syna also tells you how many of the page's readers can read each cited item. If that number is lower than the number of people who can read the page, some readers will not see your source. Consider citing something they can read, or raising the level of the page.
 
 ### Backlinks
 
@@ -188,7 +188,7 @@ Deleting a page moves it to the trash of its project with everything under it. I
 - Editors can see the trash and restore a page with the pages that were deleted with it. A page whose parent is still in the trash comes back at the root of the project.
 - Admins can delete a trashed page for good before the 30 days are over.
 
-While a page is in the trash it is hidden from search and Ask Syna. Pages that cite or mention it show the `removed` placeholder to readers who could read it, and the `restricted` placeholder to everyone else.
+While a page is in the trash it is hidden from search and Ask Syna. Pages that cite or mention it show a placeholder to readers who could read it; for everyone else the reference is left out.
 
 ## For integrations
 

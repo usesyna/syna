@@ -36,8 +36,8 @@ Only approved facts are used by search, Ask Syna and the agent server. A fact ta
 
 ## Citations and links
 
-Pages cite memory items and link to other pages by id. Syna keeps track of every reference, which gives each item and page its backlinks: the pages that cite or link to it. A reader who cannot open the target sees a placeholder with no title, and backlinks never count what is hidden.
+Pages cite memory items and link to other pages by id. Syna keeps track of every reference, which gives each item and page its backlinks: the pages that cite or link to it. A reader who cannot open the target gets the page without that reference, and backlinks never count what is hidden.
 
 ## Lifecycle
 
-Deleting a page or an item moves it to the trash for 30 days (`SYNA_TRASH_RETENTION_DAYS`), then it is purged. A purge removes its search data and the facts extracted from it automatically. Pages that cited a purged item show the same placeholder as content the reader cannot access. Deletions in a source reach Syna on the next sync, or at once through the source's webhook where the connector supports it. Removing a connection asks whether to keep or purge what it imported.
+Deleting a page or an item moves it to the trash for 30 days (`SYNA_TRASH_RETENTION_DAYS`), then it is purged. A purge removes its search data and the facts extracted from it automatically. A page that cited a purged item shows that it was deleted to those who could have read it, and nothing to others. Deletions in a source reach Syna on the next sync, or at once through the source's webhook where the connector supports it. Removing a connection asks whether to keep or purge what it imported.

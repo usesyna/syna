@@ -7,7 +7,7 @@ Syna puts a company's knowledge in one searchable place and lets a model write a
 
 ## Titles are content
 
-Anything you cannot access appears as a restricted placeholder, with no title, snippet or count. This holds in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals.
+Anything you cannot access is left out or appears as a restricted placeholder, never with a title, snippet or count. This holds in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals.
 
 Existence is content too. A reference to something that does not exist, or that belongs to another workspace, looks exactly like a reference to something you cannot access. The agent server answers a request for something out of reach exactly as it answers a request for something that does not exist.
 

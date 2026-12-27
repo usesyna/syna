@@ -32,7 +32,7 @@ A comment holds up to 10,000 characters of text with bold, italic, underline, st
 - mention a page;
 - cite a memory item.
 
-Page mentions and citations follow the same rules as in pages: a reader who cannot open the target sees a placeholder with no title. See [Pages](pages.md#cite-a-source-and-link-a-page).
+Page mentions and citations keep the same secrets as in pages: a reader who cannot open the target sees a placeholder with no title. See [Pages](pages.md#cite-a-source-and-link-a-page).
 
 A person you mention is notified when they can read the page or item. When you mention someone who cannot, Syna tells you after posting, so that you can share the content with them another way.
 
