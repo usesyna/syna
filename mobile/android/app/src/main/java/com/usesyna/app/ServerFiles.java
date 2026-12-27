@@ -141,7 +141,7 @@ final class ServerFiles extends BridgeWebViewClient {
             try {
                 HttpURLConnection connection = ask(url, "GET", Collections.emptyMap());
                 if (connection.getResponseCode() != 200) throw new IOException("No file");
-                File file = place(bridge.getContext(), name(address, connection));
+                File file = place(bridge.getContext(), server, name(address, connection));
                 try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(file)) {
                     byte[] block = new byte[1 << 16];
                     for (int n; (n = in.read(block)) > 0; ) out.write(block, 0, n);
@@ -162,10 +162,14 @@ final class ServerFiles extends BridgeWebViewClient {
     }
 
     /** In a folder of its own, so that it keeps its name. */
-    static File place(Context context, String name) throws IOException {
-        File folder = new File(new File(context.getCacheDir(), FOLDER), UUID.randomUUID().toString());
+    static File place(Context context, Server server, String name) throws IOException {
+        File folder = new File(folder(context, server), UUID.randomUUID().toString());
         if (!folder.mkdirs()) throw new IOException("No room");
         return new File(folder, name.replace('/', '-'));
+    }
+
+    static File folder(Context context, Server server) {
+        return new File(new File(context.getCacheDir(), FOLDER), server == null ? "none" : server.id);
     }
 
     static void show(Context context, File file) {
@@ -185,14 +189,21 @@ final class ServerFiles extends BridgeWebViewClient {
 
     /** What was opened before does not stay on the device. */
     static void clean(Context context) {
-        File[] folders = new File(context.getCacheDir(), FOLDER).listFiles();
-        if (folders == null) return;
+        File[] servers = new File(context.getCacheDir(), FOLDER).listFiles();
         long yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000;
+        if (servers != null) for (File server : servers) clean(server, yesterday);
+    }
+
+    /** What was opened of a server until then. */
+    static void clean(File server, long until) {
+        File[] folders = server.listFiles();
+        if (folders == null) return;
         for (File folder : folders) {
             File[] files = folder.listFiles();
-            if (folder.lastModified() > yesterday || files == null) continue;
+            if (folder.lastModified() > until || files == null) continue;
             for (File file : files) file.delete();
             folder.delete();
         }
+        server.delete();
     }
 }

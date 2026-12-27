@@ -141,9 +141,17 @@ public class ServersPlugin extends Plugin {
     @PluginMethod
     public void remove(PluginCall call) {
         answer(call, () -> {
+            Server gone = Servers.find(call.getString("id"));
+            own(server != null && gone != null && gone.id.equals(server.id));
+            if (gone == null) return new JSObject();
             Server active = Servers.active();
-            Servers.remove(call.getString("id"));
-            if (active != null && Servers.active() == null) getActivity().runOnUiThread(getActivity()::recreate);
+            Servers.remove(gone.id);
+            ServerFiles.clean(ServerFiles.folder(getContext(), gone), Long.MAX_VALUE);
+            boolean here = active != null && Servers.active() == null;
+            getActivity().runOnUiThread(() -> {
+                if (here) getActivity().recreate();
+                else Servers.clearOldStorage(getBridge().getWebView());
+            });
             return new JSObject();
         });
     }

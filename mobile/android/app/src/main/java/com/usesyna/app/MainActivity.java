@@ -41,6 +41,7 @@ public class MainActivity extends BridgeActivity {
             ProfileStore.getInstance().getOrCreateProfile(server.id);
             WebViewCompat.setProfile(view, server.id);
         }
+        Servers.clearOldStorage(view);
         // What the page must know before it runs: that it is the app, and which server it is for.
         WebViewCompat.addDocumentStartJavaScript(
             view,
@@ -54,7 +55,6 @@ public class MainActivity extends BridgeActivity {
         getBridge().setWebViewClient(files);
         view.setDownloadListener((url, agent, disposition, type, length) -> files.open(url));
         ServerFiles.clean(this);
-        Servers.deleteOldStorage();
     }
 
     private static String describe(Server server) {

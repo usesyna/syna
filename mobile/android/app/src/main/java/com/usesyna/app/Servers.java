@@ -2,7 +2,9 @@ package com.usesyna.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.webkit.CookieManager;
 import android.webkit.WebStorage;
+import android.webkit.WebView;
 import androidx.webkit.Profile;
 import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewFeature;
@@ -22,12 +24,15 @@ final class Servers {
     private static final Map<String, DeviceSession> sessions = new HashMap<>();
     /** None: the web side shows the list, where a server is chosen or added. */
     private static Server active;
+    /** An older WebView has one storage for all: no server may find what another left. */
+    static boolean oneStorage;
 
     private Servers() {}
 
     static synchronized void start(Context context) {
         if (saved != null) return;
         saved = context.getSharedPreferences("servers", Context.MODE_PRIVATE);
+        oneStorage = !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         Vault.start(context);
         try {
             JSONArray list = new JSONArray(saved.getString("all", "[]"));
@@ -56,13 +61,7 @@ final class Servers {
     }
 
     static synchronized void activate(String id) {
-        Server next = find(id);
-        // An older WebView has one storage for all: no server may find what another left.
-        boolean shared = !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
-        if (shared && next != null && !next.id.equals(saved.getString("last", next.id))) {
-            WebStorage.getInstance().deleteAllData();
-        }
-        active = next;
+        active = find(id);
         save();
     }
 
@@ -96,9 +95,23 @@ final class Servers {
         }
     }
 
-    /** The storage of servers that were removed. One still in memory goes the next time. */
-    static void deleteOldStorage() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return;
+    /**
+     * The storage of servers that were removed, before a view opens and after one is removed. One
+     * still in memory goes the next time.
+     */
+    static synchronized void clearOldStorage(WebView view) {
+        if (oneStorage) {
+            String owner = saved.getString("owner", null);
+            boolean another = active != null && !active.id.equals(owner);
+            if (another || (owner != null && find(owner) == null)) {
+                WebStorage.getInstance().deleteAllData();
+                CookieManager.getInstance().removeAllCookies(null);
+                view.clearCache(true);
+                owner = active == null ? null : active.id;
+                saved.edit().putString("owner", owner).commit();
+            }
+            return;
+        }
         ProfileStore store = ProfileStore.getInstance();
         for (String name : store.getAllProfileNames()) {
             if (name.equals(Profile.DEFAULT_PROFILE_NAME) || find(name) != null) continue;
@@ -119,7 +132,6 @@ final class Servers {
         }
         SharedPreferences.Editor edit = saved.edit().putString("all", list.toString());
         edit.putString("active", active == null ? null : active.id);
-        if (active != null) edit.putString("last", active.id);
         edit.commit();
     }
 }
