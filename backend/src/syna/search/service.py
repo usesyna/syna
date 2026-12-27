@@ -105,6 +105,8 @@ from syna.search.text import (
     QuestionTerms,
     SnippetPart,
     Term,
+    chunk_text,
+    document_vector,
     fold,
     prefix_query,
     query_terms,
@@ -322,6 +324,11 @@ class _Candidate:
     kind: MemoryKind
     source_type: str
     title: str | None
+    external_id: str | None
+
+    @property
+    def id(self) -> uuid.UUID:
+        return self.item_id
 
 
 _CANDIDATE_COLUMNS = (
@@ -332,6 +339,7 @@ _CANDIDATE_COLUMNS = (
     MemoryItem.kind,
     MemoryItem.source_type,
     MemoryItem.title,
+    MemoryItem.external_id,
 )
 
 
@@ -344,6 +352,7 @@ def _candidate(row) -> _Candidate:
         row.kind,
         row.source_type,
         row.title,
+        row.external_id,
     )
 
 
@@ -932,6 +941,61 @@ async def _still_readable(
 class _Scored:
     candidate: _Candidate
     score: float
+    # The passage as the readers read it, when it is not the one stored.
+    text: str | None = None
+
+
+async def _as_read(
+    session: AsyncSession,
+    principals: Sequence[Principal],
+    scored: list[_Scored],
+    query: str,
+    question: QuestionTerms | None,
+) -> list[_Scored]:
+    """``scored`` with the text its readers read (``memory.access.texts_for``). An item whose
+    text is not the one stored is found by the words of its own, and once: neither a word
+    left out nor the vector of the whole text brings it."""
+    texts = await access.texts_for(session, principals, [entry.candidate for entry in scored])
+    if not texts:
+        return scored
+    pieces = values(
+        column("item_id", Uuid),
+        column("ordinal", Integer),
+        column("title", String),
+        column("body", String),
+        name="read_pieces",
+    ).data(
+        [
+            (item_id, ordinal, title or "", piece)
+            for item_id, title in {
+                entry.candidate.item_id: entry.candidate.title for entry in scored
+            }.items()
+            if item_id in texts
+            for ordinal, piece in enumerate(chunk_text(texts[item_id]))
+        ]
+    )
+    if question is not None and question.terms:
+        wanted = [q for q in await _term_queries(session, question.terms) if q]
+        queries = [_tsquery(q) for q in wanted]
+    else:
+        queries = [select(text_query(literal(query))).scalar_subquery()]
+    vector = document_vector(pieces.c.title, pieces.c.body)
+    found: dict[uuid.UUID, str] = {}
+    if queries:
+        matching = or_(*(vector.op("@@", return_type=Boolean)(q) for q in queries))
+        rows = await session.execute(
+            select(pieces.c.item_id, pieces.c.body).where(matching).order_by(pieces.c.ordinal)
+        )
+        for item_id, body in rows:
+            found.setdefault(item_id, body)
+    kept = []
+    for entry in scored:
+        item_id = entry.candidate.item_id
+        if item_id not in texts:
+            kept.append(entry)
+        elif item_id in found:
+            kept.append(dataclasses.replace(entry, text=found.pop(item_id)))
+    return kept
 
 
 async def _ranked_chunks(
@@ -993,6 +1057,7 @@ async def _ranked_chunks(
             score += TITLE_BOOST
         scored.append(_Scored(candidate, score))
     scored.sort(key=lambda entry: (-entry.score, str(entry.candidate.chunk_id)))
+    scored = await _as_read(session, visibility.principals, scored, query, question)
     return scored, "hybrid" if query_vectors else "text", notice
 
 
@@ -1152,7 +1217,7 @@ async def search(
             _hit(
                 row,
                 author,
-                ranked[row.position].score,
+                ranked[row.position],
                 terms,
                 project_names,
                 workspace_names,
@@ -1380,7 +1445,7 @@ async def _surviving(
 def _hit(
     row,
     author_name: str | None,
-    score: float,
+    entry: _Scored,
     terms: list[str],
     project_names: dict[uuid.UUID, str],
     workspace_names: dict[uuid.UUID, str],
@@ -1407,8 +1472,8 @@ def _hit(
         occurred_at=row.occurred_at,
         origin=row.origin,
         verified=row.verified,
-        snippet=snippet(row.body, terms),
-        score=score,
+        snippet=snippet(row.body if entry.text is None else entry.text, terms),
+        score=entry.score,
         icon=icons.get((target, row.project_id)),
         audience_id=row.audience_id,
         page_verification=row.page_verification,
@@ -1655,7 +1720,7 @@ async def _passages(
                 project_id=item.project_id,
                 kind=item.kind,
                 title=item.title,
-                text=body,
+                text=body if entry.text is None else entry.text,
                 url=item.url,
                 page_id=mirrored(item).page_id,
                 whiteboard_id=mirrored(item).whiteboard_id,
