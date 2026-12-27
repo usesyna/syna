@@ -14,6 +14,7 @@ from syna import agent_guides, domains, events, permissions
 from syna.agent_guides import AgentGuideOut, AgentGuideProject, AgentGuideText, AgentGuideUpdate
 from syna.auth import service as auth_service
 from syna.auth import sso, two_step
+from syna.auth.app_access import APP_CONTRACT
 from syna.auth.principal import OptionalPrincipalDep, PrincipalDep
 from syna.auth.providers import available_providers
 from syna.auth.router import reconfirm
@@ -106,6 +107,11 @@ class InstanceInfo(BaseModel):
     upload_max_mb: int | None = Field(
         default=None, description="How large one uploaded file may be. Only when authenticated."
     )
+    app_contract: int | None = Field(
+        default=None,
+        description="What the Syna app must agree on with this server; null while the server "
+        "does not accept the app. A server that does not say is older than the app.",
+    )
     # Null for who is signed out, and on an instance without maps.
     maps: MapsInfo | None = None
 
@@ -181,6 +187,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
             await _can_create_workspace(session, principal) if principal is not None else None
         ),
         ask_agent_mode=settings.ask_agent_mode,
+        app_contract=APP_CONTRACT if settings.app_enabled else None,
         maps=MapsInfo.configured() if authenticated else None,
     )
 
