@@ -116,7 +116,8 @@ for (const file of [...files(join(SITE, 'docs'), '.md'), ...files(COPY, '.ts')])
 // Agent tools named in the pages, in code spans: a name shaped like a tool must be one.
 // Connector pages are left out (their write-back actions have names of the same shape),
 // and so are the fields below, which are arguments, not tools.
-const tools = new Set([...agentToolNames(REPO), 'read_only']);
+// `create_projects` and `create_agents` are permissions.
+const tools = new Set([...agentToolNames(REPO), 'read_only', 'create_projects', 'create_agents']);
 const TOOL = /`((?:list|get|read|search|create|update|delete|add|trash|restore|duplicate|query|calculate|import|post|edit|react|pin|save|mark|schedule|cancel|archive|join|leave|open|rename|move|find|recent)_[a-z_]+)`/g;
 for (const file of [...files(join(SITE, 'docs'), '.md'), ...files(COPY, '.ts')]) {
   if (file.includes('/docs/connectors/')) continue;
