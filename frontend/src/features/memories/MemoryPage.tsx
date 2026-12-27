@@ -1,6 +1,8 @@
 import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
+import { isApiError } from '@/api/client'
+import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -14,10 +16,12 @@ export function MemoryPage() {
   const { itemId = '' } = useParams()
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
-  const item = useMemoryItem(itemId).data
+  const query = useMemoryItem(itemId)
+  const item = query.data
   const notify = useToast()
   usePageTitle(t('title'), item ? itemLabel(item) || t('list.untitled') : '')
 
+  if (!item && isApiError(query.error, 404)) return <NotFoundPage />
   return (
     <div className="mx-auto w-full max-w-(--measure) px-5 pt-6 pb-16 sm:px-0 sm:pt-10">
       <Link

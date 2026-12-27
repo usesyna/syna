@@ -419,7 +419,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
-    return <NotFoundPage standalone workspace />
+    return <NotFoundPage standalone />
   }
 
   const ws = workspace.slug

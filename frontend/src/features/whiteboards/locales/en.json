@@ -81,11 +81,6 @@
     "trashed": "It can't be changed there. It will be deleted for good on {{date}} unless someone restores it.",
     "restore": "Restore"
   },
-  "gone": {
-    "title": "This whiteboard isn't available",
-    "body": "It was deleted, or you don't have access to it. Ask the person who shared the link if you think you should.",
-    "back": "Back to the project"
-  },
   "trash": {
     "moved": "“{{title}}” moved to the trash",
     "movedHelp": "It stays there for 30 days.",

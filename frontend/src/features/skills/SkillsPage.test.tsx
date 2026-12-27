@@ -110,7 +110,9 @@ describe('the skills of a project', () => {
     await screen.findByRole('list', { name: 'Skills' })
     refused = true
     await act(() => client.refetchQueries())
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: /In review/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Use them in your agents/ })).not.toBeInTheDocument()
     expect(screen.queryByText('Release notes')).not.toBeInTheDocument()

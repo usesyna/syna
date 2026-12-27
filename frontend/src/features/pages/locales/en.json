@@ -226,8 +226,6 @@
     "rateLimited": "The connection sent more than the server accepts in a moment. Your work is still in this tab: reconnect to send it."
   },
   "gone": {
-    "title": "This page isn't available",
-    "body": "It was deleted, or you don't have access to it. Ask the person who shared the link if you think you should.",
     "back": "Back to the project"
   },
   "level": {

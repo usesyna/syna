@@ -100,11 +100,6 @@
       "pinned": "Pinned"
     }
   },
-  "unavailable": {
-    "title": "This conversation isn't available",
-    "body": "It may be private, it may have been removed, or the link is wrong. Ask someone in it to add you.",
-    "back": "Back to conversations"
-  },
   "list": {
     "label": "Messages in {{name}}",
     "new": "New messages",

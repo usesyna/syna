@@ -81,11 +81,6 @@
     "trashed": "Nel cestino non si può modificare. Verrà eliminata definitivamente il {{date}}, a meno che qualcuno non la ripristini.",
     "restore": "Ripristina"
   },
-  "gone": {
-    "title": "Questa lavagna non è disponibile",
-    "body": "È stata eliminata, oppure non hai accesso. Chiedi a chi ti ha mandato il link se pensi di doverla vedere.",
-    "back": "Torna al progetto"
-  },
   "trash": {
     "moved": "«{{title}}» spostata nel cestino",
     "movedHelp": "Ci resta per 30 giorni.",

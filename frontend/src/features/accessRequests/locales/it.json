@@ -1,0 +1,45 @@
+{
+  "title": "Richiesta di accesso",
+  "closed": "Questa richiesta non è più aperta: qualcuno ha già risposto, oppure non serve più.",
+  "ask": {
+    "open": "Chiedi l'accesso",
+    "note": "Una nota per chi decide",
+    "noteHelp": "Puoi lasciarla vuota. Se aiuta, scrivi perché ti serve.",
+    "send": "Invia la richiesta",
+    "cancel": "Annulla",
+    "sent": "Richiesta inviata.",
+    "after": "Se a questo indirizzo c'è qualcosa che puoi chiedere, chi se ne occupa vedrà la tua richiesta. Se ti fa entrare, ricevi una notifica."
+  },
+  "untitled": "Senza titolo",
+  "personGuest": "Ospite",
+  "personExternal": "Esterno all'azienda",
+  "what": {
+    "project": "Chiede di aprire il progetto “{{title}}”",
+    "page": "Chiede di aprire la pagina “{{title}}” in {{project}}",
+    "whiteboard": "Chiede di aprire la lavagna “{{title}}” in {{project}}",
+    "memory_item": "Chiede di aprire “{{title}}” dalle memorie di {{project}}",
+    "conversation": "Chiede di entrare nel canale “{{title}}” in {{project}}"
+  },
+  "answer": "La tua risposta",
+  "read": "Permetti di leggere",
+  "wholeProject": "Potrà leggere tutto {{project}}, fino al suo limite di riservatezza.",
+  "raises": "Alza anche il limite di riservatezza di {{name}}, in tutti i suoi progetti.",
+  "group": "Aggiungi al gruppo {{group}}",
+  "groupHint": "Riceve tutto quello che dà il gruppo.",
+  "until": "Con un ultimo giorno, se vuoi:",
+  "effects": "Ecco cosa cambia",
+  "give": "Dai l'accesso",
+  "add": "Aggiungi al gruppo",
+  "confirm": "Sì, aggiungi",
+  "no": "No",
+  "noHint": "Se rispondi no, {{name}} non riceve nessun avviso.",
+  "given": "Ora {{name}} può aprirlo",
+  "declined": "Richiesta rifiutata",
+  "blocked": {
+    "guest": "{{name}} è ospite: gli ospiti aprono solo i canali a cui vengono aggiunti e le pagine che si possono condividere con loro. Se deve vedere questo contenuto, prima fanne un membro.",
+    "row": "Questa riga si apre solo alle persone indicate nella riga. Per dare l'accesso, aggiungi {{name}} alla riga.",
+    "project": "Solo chi gestisce il progetto può far entrare qualcuno, e tu non lo gestisci.",
+    "limit": "Questo contenuto supera il limite di riservatezza di {{name}}. Può alzarlo solo un amministratore con un limite abbastanza alto.",
+    "page": "Così com'è, la pagina non si può condividere con {{name}}. Apri le impostazioni di condivisione per capire perché."
+  }
+}

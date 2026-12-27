@@ -14,6 +14,7 @@ import { SearchField, Select } from '@/components/ui/Input'
 import { Kbd } from '@/components/ui/Kbd'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { useDebouncedValue } from '@/features/search/api'
+import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -96,13 +97,7 @@ export function MessagesPage() {
             <LoadError error={thread.error} onRetry={() => void thread.refetch()} />
           </div>
         ) : thread.isError || !home ? (
-          <div className="grid flex-1 place-items-center p-6">
-            <EmptyState
-              icon={Lock}
-              title={t('unavailable.title')}
-              description={t('unavailable.body')}
-            />
-          </div>
+          <NotFoundPage />
         ) : (
           <WorkspaceScope workspace={home} keepTitle>
             <ConversationView

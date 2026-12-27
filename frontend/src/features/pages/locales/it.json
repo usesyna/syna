@@ -226,8 +226,6 @@
     "rateLimited": "La connessione ha inviato più di quanto il server accetti in un momento. Il tuo lavoro è ancora in questa scheda: riconnettiti per inviarlo."
   },
   "gone": {
-    "title": "Questa pagina non è disponibile",
-    "body": "È stata eliminata, oppure non hai accesso. Se pensi di doverla vedere, chiedi a chi ti ha mandato il link.",
     "back": "Torna al progetto"
   },
   "level": {

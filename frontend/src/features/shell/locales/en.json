@@ -18,9 +18,8 @@
     "created": "Workspace “{{name}}” created"
   },
   "notFound": {
-    "title": "Nothing here",
-    "description": "This page doesn't exist, or you don't have access to it. Check the link, or start again from your home.",
-    "workspace": "This workspace doesn't exist, or you're not a member of it. Ask whoever shared the link to invite you.",
+    "title": "It does not exist, or you cannot open it",
+    "description": "Check the link. If you think you should see what is here, ask for access.",
     "home": "Go to home"
   },
   "bottomBar": {

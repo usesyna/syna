@@ -414,7 +414,7 @@ test('the command palette asks the typed question', async () => {
 test('conversations are private: another member cannot open one', async () => {
   await maryPage.goto(`/w/${WORKSPACE}/ask/${adaConversation}`)
   await expect(
-    maryPage.getByRole('heading', { name: "This conversation isn't available" }),
+    maryPage.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
   ).toBeVisible()
   await expect(maryPage.getByText('When do releases ship?')).toHaveCount(0)
 })

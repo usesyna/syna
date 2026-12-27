@@ -18,9 +18,8 @@
     "created": "Spazio di lavoro «{{name}}» creato"
   },
   "notFound": {
-    "title": "Qui non c'è niente",
-    "description": "Questa pagina non esiste, oppure non hai accesso. Controlla il link o riparti dalla tua home.",
-    "workspace": "Questo spazio di lavoro non esiste, oppure non ne fai parte. Chiedi a chi ti ha mandato il link di invitarti.",
+    "title": "Non esiste, oppure non puoi aprirlo",
+    "description": "Controlla il link. Se pensi di dover vedere quello che c'è qui, chiedi l'accesso.",
     "home": "Vai alla home"
   },
   "bottomBar": {

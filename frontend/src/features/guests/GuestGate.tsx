@@ -6,6 +6,7 @@ import { useWorkspaces } from '@/api/hooks'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { AskForAccess } from '@/features/accessRequests/AskForAccess'
 import { useSharedWithMe } from '@/features/grants/api'
 import { sharedPath } from '@/features/grants/paths'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
@@ -46,9 +47,11 @@ function NotForGuests({ slug }: { slug: string }) {
         title={t('unavailable.heading')}
         description={t('unavailable.body')}
         actions={
-          <Button asChild variant="primary">
-            <Link to={paths.conversations(slug)}>{t('unavailable.back')}</Link>
-          </Button>
+          <AskForAccess>
+            <Button asChild variant="ghost">
+              <Link to={paths.conversations(slug)}>{t('unavailable.back')}</Link>
+            </Button>
+          </AskForAccess>
         }
       />
     </Page>

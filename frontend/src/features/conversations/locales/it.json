@@ -100,11 +100,6 @@
       "pinned": "Fissati"
     }
   },
-  "unavailable": {
-    "title": "Questa conversazione non è disponibile",
-    "body": "Può essere privata, può essere stata rimossa, oppure il link è sbagliato. Chiedi a qualcuno che ne fa parte di aggiungerti.",
-    "back": "Torna alle conversazioni"
-  },
   "list": {
     "label": "Messaggi in {{name}}",
     "new": "Nuovi messaggi",

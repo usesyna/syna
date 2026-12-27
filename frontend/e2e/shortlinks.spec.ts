@@ -77,9 +77,13 @@ test('a link to something that does not exist, or that is not yours, says so', a
 }) => {
   const page = await admin.newPage()
   await page.goto('/pages/00000000-0000-4000-8000-000000000000')
-  await expect(page.getByRole('heading', { name: 'Nothing here' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+  ).toBeVisible()
   await page.goto('/memory/not-an-id')
-  await expect(page.getByRole('heading', { name: 'Nothing here' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+  ).toBeVisible()
   await page.close()
 
   // The same answer for a page Eli cannot read: nothing reveals that it exists.
@@ -87,8 +91,12 @@ test('a link to something that does not exist, or that is not yours, says so', a
   const eliPage = await outsider.newPage()
   await eliPage.goto(`/pages/${pageId}`)
   await expect(eliPage).toHaveURL(new RegExp(`/pages/${pageId}$`))
-  await expect(eliPage.getByRole('heading', { name: 'Nothing here' })).toBeVisible()
+  await expect(
+    eliPage.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+  ).toBeVisible()
   await eliPage.goto(`/memory/${memoryId}`)
-  await expect(eliPage.getByRole('heading', { name: 'Nothing here' })).toBeVisible()
+  await expect(
+    eliPage.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+  ).toBeVisible()
   await outsider.close()
 })

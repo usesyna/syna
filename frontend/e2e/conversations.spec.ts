@@ -266,7 +266,7 @@ test('a private channel is invisible to a non-member, also by its address', asyn
   await page.keyboard.press('Escape')
   await page.goto(`/w/${slug}/c/${secret.id}`)
   await expect(
-    page.getByRole('heading', { name: "This conversation isn't available" }),
+    page.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
   ).toBeVisible()
 
   // A viewer previews a public channel, joins it and posts.

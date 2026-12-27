@@ -119,6 +119,12 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'member.already_member': 'inviteeAlreadyMember',
   'member.last_owner': 'lastOwner',
   'member.projects_changed': 'memberProjectsChanged',
+  'access_request.not_found': 'accessRequestClosed',
+  'access_request.blocked': 'accessRequestBlocked',
+  'access_request.no_end': 'accessRequestNoEnd',
+  'access_request.not_enough': 'accessRequestNotEnough',
+  'access_request.group_changed': 'accessRequestGroup',
+  'access_request.too_many': 'accessRequestTooMany',
   'group.changed': 'groupChanged',
   'group.confirmation_required': 'groupConfirm',
   'group.people_only': 'groupPeopleOnly',
@@ -218,6 +224,12 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'accessRequestClosed'
+  | 'accessRequestBlocked'
+  | 'accessRequestNoEnd'
+  | 'accessRequestNotEnough'
+  | 'accessRequestGroup'
+  | 'accessRequestTooMany'
   | 'botNameTaken'
   | 'botIsAgent'
   | 'agentChannelsOnly'

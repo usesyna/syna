@@ -1,0 +1,45 @@
+{
+  "title": "Request for access",
+  "closed": "This request is not open any more: somebody answered it, or it is no longer needed.",
+  "ask": {
+    "open": "Ask for access",
+    "note": "A note for who decides",
+    "noteHelp": "You can leave it empty. Say why you need it, if it helps.",
+    "send": "Send the request",
+    "cancel": "Cancel",
+    "sent": "Request sent.",
+    "after": "If there is something at this address and you can ask for it, whoever looks after it will see your request. You will get a notification if they let you in."
+  },
+  "untitled": "Untitled",
+  "personGuest": "Guest",
+  "personExternal": "Outside the company",
+  "what": {
+    "project": "Asks to open the project “{{title}}”",
+    "page": "Asks to open the page “{{title}}” in {{project}}",
+    "whiteboard": "Asks to open the whiteboard “{{title}}” in {{project}}",
+    "memory_item": "Asks to open “{{title}}” from the memories of {{project}}",
+    "conversation": "Asks to join the channel “{{title}}” in {{project}}"
+  },
+  "answer": "Your answer",
+  "read": "Let them read it",
+  "wholeProject": "They will be able to read all of {{project}}, up to their confidentiality limit.",
+  "raises": "It also raises the confidentiality limit of {{name}}, in every project they are in.",
+  "group": "Add them to {{group}}",
+  "groupHint": "They get everything the group gives.",
+  "until": "With a last day, if you want:",
+  "effects": "This is what changes",
+  "give": "Let them in",
+  "add": "Add to the group",
+  "confirm": "Yes, add them",
+  "no": "No",
+  "noHint": "If you say no, {{name}} is not told.",
+  "given": "{{name}} can open it now",
+  "declined": "Request declined",
+  "blocked": {
+    "guest": "{{name}} is a guest: guests open only the channels they are added to and the pages that can be shared with them. Make them a member first, if they should see this.",
+    "row": "Only the people named in this row can open it. Add {{name}} to the row to let them in.",
+    "project": "Only who manages the project can let somebody in, and you do not.",
+    "limit": "This is above the confidentiality limit of {{name}}, and only an administrator with a high enough limit can raise it.",
+    "page": "The page cannot be shared with {{name}} as it is. Open its sharing settings to see why."
+  }
+}

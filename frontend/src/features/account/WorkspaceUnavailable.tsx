@@ -10,6 +10,6 @@ import { TwoStepRequired } from './TwoStepRequired'
 export function WorkspaceUnavailable({ slug }: { slug: string }) {
   const held = useMe().data?.workspaces_requiring_two_step ?? []
   const candidates = heldBehind(slug, held)
-  if (candidates.length === 0) return <NotFoundPage workspace />
+  if (candidates.length === 0) return <NotFoundPage />
   return <TwoStepRequired names={candidates.map((workspace) => workspace.name)} />
 }

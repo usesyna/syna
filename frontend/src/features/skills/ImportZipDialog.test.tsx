@@ -198,7 +198,9 @@ describe('importing a skill from a zip', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Import new version from zip' }))
     choose(zip())
     await user.click(screen.getByRole('button', { name: 'Import as draft' }))
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     expect(screen.queryByText('Release notes')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })

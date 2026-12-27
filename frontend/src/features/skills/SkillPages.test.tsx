@@ -60,7 +60,9 @@ describe('a skill out of reach', () => {
       ),
     })
     renderAt('/w/lume/p/ops/skills/s1/versions', routes)
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     expect(screen.queryByText('Release notes')).not.toBeInTheDocument()
   })
 
@@ -74,12 +76,14 @@ describe('a skill out of reach', () => {
       ),
     })
     renderAt('/w/lume/p/ops/skills/s1/usage', routes, undefined, (crumbs) => titles.push(crumbs))
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Release notes/ })).not.toBeInTheDocument()
     expect(screen.queryByText('Write release notes for a client.')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More for this skill' })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
-    expect(titles.at(-1)).toEqual(['Nothing here'])
+    expect(titles.at(-1)).toEqual(['It does not exist, or you cannot open it'])
   })
 
   it('shows the skill again once the person leaves a link that was refused', async () => {
@@ -92,7 +96,9 @@ describe('a skill out of reach', () => {
       ),
     })
     const { router } = renderAt('/w/lume/p/ops/skills/s1/versions?from=v3&to=gone', routes)
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
     await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
     expect(await screen.findByRole('list', { name: 'Version history' })).toBeInTheDocument()
@@ -117,10 +123,14 @@ describe('a skill out of reach', () => {
       ),
     })
     const { router } = renderAt('/w/lume/p/ops/skills/s1/usage', routes)
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     await waitFor(() => expect(reads).toBe(2))
     await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
-    expect(screen.getByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Release notes/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
     await act(async () => answer(Response.json(skill())))
@@ -132,9 +142,11 @@ describe('a skill out of reach', () => {
     const titles: unknown[][] = []
     stubApi({ 'GET /api/v1/skills/s1': skill({ project_id: 'elsewhere' }) })
     renderAt('/w/lume/p/ops/skills/s1/versions', routes, undefined, (crumbs) => titles.push(crumbs))
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
     expect(JSON.stringify(titles)).not.toContain('Release notes')
-    expect(titles.at(-1)).toEqual(['Nothing here'])
+    expect(titles.at(-1)).toEqual(['It does not exist, or you cannot open it'])
   })
 })
 
@@ -224,7 +236,9 @@ describe('the versions of a skill', () => {
       ),
     })
     renderAt('/w/lume/p/ops/skills/s1/versions', routes)
-    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'It does not exist, or you cannot open it' }),
+    ).toBeInTheDocument()
   })
 
   it('compares two versions file by file', async () => {

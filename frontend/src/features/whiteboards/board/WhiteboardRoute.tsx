@@ -12,14 +12,14 @@ import {
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { LazyLoadError, lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate, useLocation, useParams } from 'react-router'
+import { Navigate, useLocation, useParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Presence } from '@/components/ui/Avatar'
-import { Button, IconButton } from '@/components/ui/Button'
+import { IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,7 +27,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
-import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Spinner } from '@/components/ui/Spinner'
@@ -115,7 +114,7 @@ export function WhiteboardRoute() {
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
   const denied = board.isError && (isApiError(board.error, 404) || isApiError(board.error, 403))
   if (lostAccess || (denied && board.data)) {
-    if (!projectHref) return <BoardGone />
+    if (!projectHref) return <NotFoundPage />
     return (
       <ToolPage className="items-center px-5 py-10 sm:px-12">
         <NoAccessNotice
@@ -128,7 +127,7 @@ export function WhiteboardRoute() {
   }
   if (board.isPending) return <BoardSkeleton />
   if (board.isError) {
-    if (denied) return <BoardGone projectHref={projectHref} />
+    if (denied) return <NotFoundPage />
     return <LoadError error={board.error} onRetry={board.refetch} />
   }
   // Moved to another project: follow it there.
@@ -554,26 +553,5 @@ function BoardSkeleton() {
       </span>
       <Skeleton className="h-12 w-[min(32rem,calc(100%-2rem))] rounded-lg" />
     </ToolPage>
-  )
-}
-
-/** The board is gone, or out of reach: says so without telling whether it exists. */
-function BoardGone({ projectHref }: { projectHref?: string }) {
-  const { t } = useTranslation('whiteboards')
-  return (
-    <div className="px-5 py-10 sm:px-12">
-      <EmptyState
-        titleAs="h2"
-        title={t('gone.title')}
-        description={t('gone.body')}
-        actions={
-          projectHref ? (
-            <Button asChild variant="primary">
-              <Link to={projectHref}>{t('gone.back')}</Link>
-            </Button>
-          ) : undefined
-        }
-      />
-    </div>
   )
 }
