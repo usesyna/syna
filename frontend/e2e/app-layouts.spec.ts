@@ -232,7 +232,7 @@ test('a voice message goes on recording', async () => {
   await page.setViewportSize(DESKTOP)
   await expect(timer).toHaveText('0:03')
   await page.getByRole('button', { name: 'Finish the recording' }).click()
-  await expect(page.getByText(/^voice-.*\.webm$/)).toBeVisible()
+  await expect(page.getByText(/^Voice note, /)).toBeVisible()
 })
 
 test('a row open beside the table is the same one after folding', async () => {

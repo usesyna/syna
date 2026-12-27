@@ -29,7 +29,7 @@ test('a voice message is recorded, sent and played', async ({ page }) => {
   await expect(timer).toHaveText('0:02')
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-rec.png` })
   await page.getByRole('button', { name: 'Finish the recording' }).click()
-  await expect(page.getByText(/^voice-.*\.webm$/)).toBeVisible()
+  await expect(page.getByText(/^Voice note, /)).toBeVisible()
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await page.getByRole('button', { name: 'Listen' }).click()
   const audio = page.locator('audio')
