@@ -64,6 +64,18 @@ async def ask(session: AsyncSession, user_id: uuid.UUID, path: str, note: str | 
     if found is None:
         return
     kind, target_id, workspace_id, _ = found
+    mine = [
+        AccessRequest.user_id == user_id,
+        AccessRequest.kind == kind,
+        AccessRequest.target_id == target_id,
+    ]
+    is_open = AccessRequest.status == RequestStatus.OPEN
+    joined = select(AccessRequest.id).where(*mine, is_open)
+    # Before the membership is locked: an answer locks the request first, then the membership.
+    if note and (request_id := await session.scalar(joined)) is not None:
+        await session.execute(
+            update(AccessRequest).where(AccessRequest.id == request_id, is_open).values(note=note)
+        )
     member = await session.scalar(
         select(WorkspaceMember)
         .where(
@@ -75,11 +87,6 @@ async def ask(session: AsyncSession, user_id: uuid.UUID, path: str, note: str | 
     )
     if member is None or await things.reads(session, user_id, kind, target_id):
         return
-    mine = [
-        AccessRequest.user_id == user_id,
-        AccessRequest.kind == kind,
-        AccessRequest.target_id == target_id,
-    ]
     refused = await session.scalar(
         select(AccessRequest.id)
         .where(
@@ -91,13 +98,7 @@ async def ask(session: AsyncSession, user_id: uuid.UUID, path: str, note: str | 
     )
     if refused is not None:
         return
-    is_open = AccessRequest.status == RequestStatus.OPEN
-    joined = await session.scalar(select(AccessRequest.id).where(*mine, is_open))
-    if joined is not None:
-        if note:
-            await session.execute(
-                update(AccessRequest).where(AccessRequest.id == joined, is_open).values(note=note)
-            )
+    if await session.scalar(joined) is not None:
         return
     waiting = await session.scalar(
         select(func.count()).where(
