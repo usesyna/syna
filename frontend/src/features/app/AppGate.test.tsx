@@ -104,7 +104,8 @@ it('asks again every few minutes whether it may keep anything, and forgets when 
   const count = () => asked.filter((path) => path === '/api/v1/instance').length
   const before = count()
   answers['/api/v1/instance'] = { ...(answers['/api/v1/instance'] as object), app_offline: false }
-  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000))
+  // A little more: the count begins again once the instance has answered.
+  await act(() => vi.advanceTimersByTimeAsync(6 * 60_000))
   expect(count()).toBeGreaterThan(before)
   await waitFor(() => expect(client.getQueryData(['pages', 'closed'])).toBeUndefined())
   expect(screen.getByText('Secret words')).toBeInTheDocument()
