@@ -143,6 +143,7 @@ PATHS: dict[str, dict[str, str]] = {
 }
 WORD = "zq"
 QUERIES: dict[str, list[dict]] = {
+    "/ask/verified-answer": [{"workspace_id": "@acme"}],
     "/comment-threads": [
         {"target_type": "page", "target_id": f"@{n}"} for n in ("hub", "private", "row", "deal")
     ],

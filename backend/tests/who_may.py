@@ -160,6 +160,7 @@ POST /ask
 POST /ask/stream
 GET /workspaces/{workspace_id}/ask/availability
 GET /ask/conversations
+GET /ask/verified-answer
 DELETE,GET,PATCH /ask/conversations/{conversation_id}
 PUT /ask/conversations/{conversation_id}/turns/{turn_id}/feedback
 GET,PUT /ask/preferences
