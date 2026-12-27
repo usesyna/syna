@@ -12,14 +12,19 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.service.notification.StatusBarNotification;
 import android.util.Base64;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -43,6 +48,7 @@ public class PushTest {
 
     @After
     public void forget() {
+        Push.relay = BuildConfig.PUSH_RELAY;
         for (Server server : Servers.all()) Servers.remove(server.id);
         for (PushDevice device : PushDevice.all()) PushDevice.delete(device.server);
         manager.cancelAll();
@@ -131,22 +137,146 @@ public class PushTest {
         assertEquals(context.getString(R.string.push_unreadable), title(shown(1)[0]));
     }
 
+    /** A server that is its own relay, unless the test answers in its place. */
+    private static Stub.Answer answer(Stub.Request request) throws Exception {
+        if (request.path.equals("/v1/addresses")) {
+            return new Stub.Answer(201, "{\"endpoint\":\"https://p/v1/" + UUID.randomUUID() + "\"}");
+        }
+        if (request.path.endsWith("/instance")) {
+            return new Stub.Answer(200, new JSONObject().put("push_public_key", "k").put("push_relay_url", Push.relay).toString());
+        }
+        return new Stub.Answer(200, "{\"id\":\"d1\"}");
+    }
+
+    private static Server server(Stub stub, String person) throws Exception {
+        Servers.add(stub.url(), new Tokens(Stub.json("a")), person, person);
+        return Servers.active();
+    }
+
+    private static List<Stub.Request> asked(Stub stub, String end) {
+        return stub.requests.stream().filter((one) -> one.path.endsWith(end)).collect(Collectors.toList());
+    }
+
     @Test
     public void anAddressIsAskedOnceForWhatItWasMadeFor() throws Exception {
-        try (Stub stub = new Stub((request) -> new Stub.Answer(201, "{\"endpoint\":\"https://p/v1/" + UUID.randomUUID() + "\"}"))) {
-            Callable<PushDevice> ask = () -> Push.device("a", stub.url(), "k", "token");
-            PushDevice first = ask.call();
-            JSONObject asked = new JSONObject(stub.requests.get(0).body);
-            assertEquals("/v1/addresses", stub.requests.get(0).path);
+        try (Stub stub = new Stub(PushTest::answer)) {
+            Server server = server(stub, "anna");
+            Push.relay = stub.url();
+            PushDevice first = Push.register(context, server, "k", "token");
+            Stub.Request request = asked(stub, "/addresses").get(0);
+            JSONObject asked = new JSONObject(request.body);
             assertEquals("fcm token k", asked.getString("platform") + " " + asked.getString("token") + " " + asked.getString("server"));
-            Push.registered("a", "d1");
-            assertEquals("d1", ask.call().id());
-            assertEquals(1, stub.requests.size());
+            assertNull(request.headers.get("authorization"));
+            Push.register(context, server, "k", "token");
+            assertEquals(1, asked(stub, "/addresses").size());
             // Google gave the device another name.
-            PushDevice next = Push.device("a", stub.url(), "k", "token2");
-            assertNull(next.id());
+            PushDevice next = Push.register(context, server, "k", "token2");
             assertNotEquals(first.values.getString("private"), next.values.getString("private"));
-            assertThrows(IllegalArgumentException.class, () -> Push.device("b", "http://push.example.com", "k", "t"));
+            List<Stub.Request> told = asked(stub, "/subscriptions");
+            assertTrue(new JSONObject(told.get(0).body).isNull("replaces"));
+            assertEquals("d1", new JSONObject(told.get(2).body).getString("replaces"));
+            assertEquals("Bearer access-a", told.get(2).headers.get("authorization"));
+            // An old one is renewed before it ends.
+            next.values.put("made", System.currentTimeMillis() - 8 * 24 * 3600 * 1000L);
+            next.save();
+            Push.register(context, server, "k", "token2");
+            assertEquals(3, asked(stub, "/addresses").size());
+        }
+    }
+
+    @Test
+    public void aRelayTheServerChoosesGetsNothing() throws Exception {
+        assertEquals("https://push.usesyna.com", Push.relay);
+        try (
+            Stub stub = new Stub((request) ->
+                new Stub.Answer(200, "{\"push_public_key\":\"k\",\"push_relay_url\":\"https://other.example\"}")
+            )
+        ) {
+            Server server = server(stub, "anna");
+            assertThrows(Push.Unsupported.class, () -> Push.turnOn(context, server, stub.url(), "k"));
+            device(server.id);
+            assertTrue(Push.renew(context, "token2"));
+            assertEquals(0, asked(stub, "/addresses").size() + asked(stub, "/subscriptions").size());
+        }
+    }
+
+    @Test
+    public void anotherNameOfTheDeviceReachesEveryServer() throws Exception {
+        try (Stub one = new Stub(PushTest::answer); Stub two = new Stub(PushTest::answer)) {
+            Server first = server(one, "anna");
+            Server second = server(two, "bruno");
+            Push.relay = one.url();
+            Push.register(context, first, "k", "token");
+            Push.register(context, second, "k", "token");
+            assertTrue(Push.renew(context, "token2"));
+            for (PushDevice device : PushDevice.all()) assertEquals("token2", device.values.getString("token"));
+            assertEquals(2, asked(one, "/subscriptions").size());
+            assertEquals(2, asked(two, "/subscriptions").size());
+        }
+    }
+
+    @Test
+    public void aServerThatIsAwayKeepsWhatWorkedAndADeviceRemovedElsewhereStaysRemoved() throws Exception {
+        AtomicReference<Stub.Answer> instead = new AtomicReference<>();
+        try (
+            Stub stub = new Stub((request) ->
+                request.path.endsWith("/subscriptions") && instead.get() != null ? instead.get() : answer(request)
+            )
+        ) {
+            Server server = server(stub, "anna");
+            Push.relay = stub.url();
+            String key = Push.register(context, server, "k", "token").values.getString("private");
+            instead.set(new Stub.Answer(503, "{}"));
+            assertFalse(Push.renew(context, "token2"));
+            assertEquals(key, PushDevice.of(server.id).values.getString("private"));
+            instead.set(new Stub.Answer(404, "{\"code\":\"push.not_found\"}"));
+            assertTrue(Push.renew(context, "token2"));
+            assertNull(PushDevice.of(server.id));
+            int before = stub.requests.size();
+            assertTrue(Push.renew(context, "token3"));
+            assertEquals(before, stub.requests.size());
+        }
+    }
+
+    @Test
+    public void signingOutDoesNotWaitForTheRelayAndStaysOut() throws Exception {
+        try (
+            Stub stub = new Stub((request) ->
+                request.path.equals("/v1/addresses") ? answer(request).after(3000) : answer(request)
+            )
+        ) {
+            Server server = server(stub, "anna");
+            Push.relay = stub.url();
+            FutureTask<PushDevice> turning = new FutureTask<>(() -> Push.register(context, server, "k", "token"));
+            new Thread(turning).start();
+            while (asked(stub, "/addresses").isEmpty()) Thread.sleep(10);
+            long start = System.currentTimeMillis();
+            Servers.remove(server.id);
+            assertTrue(System.currentTimeMillis() - start < 2000);
+            assertThrows(ExecutionException.class, turning::get);
+            assertNull(PushDevice.of(server.id));
+        }
+    }
+
+    @Test
+    public void withTheAppLockedANotificationSaysOnlyThatThereIsAMessage() throws Exception {
+        PushDevice one = device("one");
+        JSONObject message = message("Anna mentioned you in #secret", "x").put("body", "Ciao").put("unread", -5);
+        Push.show(context, packet(one, message.toString()));
+        assertEquals(0, shown(1)[0].getNotification().number);
+        Lock.start(context);
+        SharedPreferences saved = context.getSharedPreferences("lock", Context.MODE_PRIVATE);
+        saved.edit().putInt("after", 0).commit();
+        try {
+            Push.show(context, packet(one, message.put("tag", "y").put("unread", 1000000).toString()));
+            for (StatusBarNotification shown : shown(2)) {
+                if (!shown.getTag().endsWith(" y")) continue;
+                assertEquals(context.getString(R.string.push_quiet), title(shown));
+                assertNull(shown.getNotification().extras.getCharSequence(Notification.EXTRA_TEXT));
+                assertEquals(9999, shown.getNotification().number);
+            }
+        } finally {
+            saved.edit().remove("after").commit();
         }
     }
 
@@ -167,7 +297,9 @@ public class PushTest {
             assertNull(Push.take(anna));
 
             device(anna.id);
-            Push.registered(anna.id, "d1");
+            PushDevice known = PushDevice.of(anna.id);
+            known.values.put("id", "d1");
+            known.save();
             // Signing in again there is a new device for the server, with the same keys here.
             Servers.add(stub.url(), new Tokens(Stub.json("c")), "anna", "anna");
             assertNull(PushDevice.of(anna.id).id());

@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.util.Base64;
 import androidx.core.app.NotificationCompat;
@@ -17,6 +19,10 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,6 +37,24 @@ final class Push {
     /** Where the notification the person tapped leads, until the page of that server is there. */
     private static String[] opening;
 
+    /** The server uses a relay this app does not know. */
+    static final class Unsupported extends Exception {}
+
+    /**
+     * The one relay this app gives its name to. A server cannot choose another: it would learn
+     * which phone this is, and what it does with it is not known. Replaced in the tests.
+     */
+    static String relay = BuildConfig.PUSH_RELAY;
+    /** An address is renewed after a week; nobody renews one of an app that is not opened. */
+    private static final long RENEWAL = TimeUnit.DAYS.toMillis(7);
+    private static final int MOST = 9999;
+
+    private static final Object REGISTERING = new Object();
+    private static final ExecutorService RENEWING = Executors.newSingleThreadExecutor();
+    /** How many times each server was turned off: what was asked before is not kept. */
+    private static final Map<String, Integer> turns = new HashMap<>();
+    private static volatile long renewed;
+
     private Push() {}
 
     /** Whether the app was built with the file of its Firebase project. */
@@ -38,41 +62,128 @@ final class Push {
         return !FirebaseApp.getApps(context).isEmpty();
     }
 
-    /** The device for this server, with a new address when what it was made for has changed. */
-    static PushDevice device(String server, String relay, String key) throws Exception {
-        String token = Tasks.await(FirebaseMessaging.getInstance().getToken(), 30, TimeUnit.SECONDS);
-        return device(server, relay, key, token);
-    }
-
-    static synchronized PushDevice device(String server, String relay, String key, String token) throws Exception {
-        PushDevice known = PushDevice.of(server);
-        if (known != null && known.isFor(relay, key, token)) return known;
-        Uri url = Uri.parse(relay);
-        boolean local = BuildConfig.DEBUG && "http".equals(url.getScheme()) && "localhost".equals(url.getHost());
-        if (!"https".equals(url.getScheme()) && !local) throw new IllegalArgumentException("Not https");
-        JSONObject asked = new JSONObject().put("platform", "fcm").put("token", token).put("server", key);
-        String endpoint = Http.call(relay + "/v1/addresses", asked, null).getString("endpoint");
-        PushDevice device = PushDevice.create(server, relay, key, token, endpoint);
-        device.save();
-        return device;
-    }
-
-    private static void put(PushDevice device, String name, Object value) {
-        try {
-            device.values.put(name, value);
-            device.save();
-        } catch (JSONException | GeneralSecurityException failed) {
-            // As before: the next start of the app tries again.
+    /** On, for a person who asked for it: also after they removed this device from another one. */
+    static void turnOn(Context context, Server server, String relay, String key) throws Exception {
+        if (!Push.relay.equals(relay)) throw new Unsupported();
+        String token = token();
+        synchronized (REGISTERING) {
+            signedInAgain(server.id);
+            register(context, server, key, token);
         }
     }
 
-    static synchronized void registered(String server, String id) {
+    private static String token() throws Exception {
+        return Tasks.await(FirebaseMessaging.getInstance().getToken(), 30, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Tells the server where this device is, with a new address when what the one it has was made
+     * for has changed. What was there before works until the server has the new one.
+     */
+    static PushDevice register(Context context, Server server, String key, String token) throws Exception {
+        // One at a time, and apart from the lock of {@link #forget}: signing out waits for nobody.
+        synchronized (REGISTERING) {
+            int turn = turn(server.id);
+            PushDevice known = PushDevice.of(server.id);
+            PushDevice device = known;
+            boolean old = known != null && System.currentTimeMillis() - known.values.optLong("made") > RENEWAL;
+            if (known == null || old || !known.isFor(relay, key, token)) {
+                JSONObject asked = new JSONObject().put("platform", "fcm").put("token", token).put("server", key);
+                String endpoint = Http.call(relay + "/v1/addresses", asked, null, 10_000).getString("endpoint");
+                device = PushDevice.create(server.id, relay, key, token, endpoint);
+            }
+            String name = Settings.Global.getString(context.getContentResolver(), Settings.Global.DEVICE_NAME);
+            JSONObject body = new JSONObject()
+                .put("endpoint", device.values.getString("endpoint"))
+                .put(
+                    "keys",
+                    new JSONObject()
+                        .put("p256dh", device.values.getString("public"))
+                        .put("auth", device.values.getString("secret"))
+                )
+                .put("label", name == null || name.isEmpty() ? Build.MODEL : name)
+                .put("replaces", known == null || known.id() == null ? JSONObject.NULL : known.id());
+            String url = server.url + "/api/v1/notifications/push/subscriptions";
+            JSONObject answer = Http.call(url, body, Servers.session(server).token(null));
+            device.values.put("id", answer.getString("id"));
+            synchronized (Push.class) {
+                // Turned off, or signed out, while the network answered.
+                if (turn(server.id) != turn || Servers.find(server.id) == null) {
+                    throw new IllegalStateException("No longer on");
+                }
+                device.save();
+            }
+            return device;
+        }
+    }
+
+    /**
+     * Whenever the app is opened, a few times a day at most, and when Google gives this device
+     * another name ({@code now}): every server with notifications on is told, not only the one on
+     * screen.
+     */
+    static void renew(Context context, boolean now) {
+        if (!supported(context)) return;
+        RENEWING.execute(() -> {
+            if (!now && renewed != 0 && SystemClock.elapsedRealtime() - renewed < TimeUnit.HOURS.toMillis(12)) return;
+            if (PushDevice.all().isEmpty() || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return;
+            try {
+                // Without a network, or a server that does not answer: again the next time.
+                if (renew(context, token())) renewed = SystemClock.elapsedRealtime();
+            } catch (Exception unreachable) {
+                // As above.
+            }
+        });
+    }
+
+    /** Whether every server was told. */
+    static boolean renew(Context context, String token) {
+        boolean all = true;
+        for (PushDevice device : PushDevice.all()) {
+            Server server = Servers.find(device.server);
+            if (server == null) {
+                PushDevice.delete(device.server);
+                continue;
+            }
+            int turn = turn(server.id);
+            try {
+                JSONObject instance = Http.call(server.url + "/api/v1/instance", null, null);
+                // Turned off there for now, or not for this app.
+                if (instance.isNull("push_public_key") || !relay.equals(instance.optString("push_relay_url"))) continue;
+                // Turned off here since the list was read.
+                if (turn(server.id) != turn || PushDevice.of(server.id) == null) continue;
+                register(context, server, instance.getString("push_public_key"), token);
+            } catch (Http.Refused refused) {
+                // The person removed this device from another one.
+                if ("push.not_found".equals(refused.code)) forget(context, server.id);
+                else all = false;
+            } catch (Exception failed) {
+                all = false;
+            }
+        }
+        return all;
+    }
+
+    private static synchronized int turn(String server) {
+        return turns.getOrDefault(server, 0);
+    }
+
+    /** The person signed in to this server again: for it this is another device. */
+    static synchronized void signedInAgain(String server) {
+        turns.merge(server, 1, Integer::sum);
         PushDevice device = PushDevice.of(server);
-        if (device != null) put(device, "id", id);
+        if (device == null) return;
+        device.values.remove("id");
+        try {
+            device.save();
+        } catch (GeneralSecurityException failed) {
+            // As before: the server then says that it does not know the device.
+        }
     }
 
     /** What arrives from now on cannot be opened, whether or not the server knows. */
     static synchronized void forget(Context context, String server) {
+        turns.merge(server, 1, Integer::sum);
         if (PushDevice.of(server) == null) return;
         PushDevice.delete(server);
         clear(context, server);
@@ -122,10 +233,13 @@ final class Push {
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(SERVER, server)
             .putExtra(PATH, message.getString("path"));
-        String body = message.optString("body");
+        // Who locks the app does not want to read on the lock screen what is inside.
+        Lock.start(context);
+        boolean quiet = Lock.after() != Lock.NEVER;
+        String body = quiet ? "" : message.optString("body");
         NotificationCompat.Builder builder = builder(context)
-            .setContentTitle(message.getString("title"))
-            .setNumber(message.optInt("unread"))
+            .setContentTitle(quiet ? context.getString(R.string.push_quiet) : message.getString("title"))
+            .setNumber(Math.min(Math.max(message.optInt("unread"), 0), MOST))
             .setGroup(server + " " + message.optString("workspace_id"))
             .setContentIntent(
                 PendingIntent.getActivity(

@@ -26,4 +26,5 @@
     <string name="share_gone">%1$s non è più in Syna. Chiudi e condividi di nuovo.</string>
     <string name="push_channel">Messaggi e menzioni</string>
     <string name="push_unreadable">Hai una novità in Syna</string>
+    <string name="push_quiet">Nuovo messaggio</string>
 </resources>

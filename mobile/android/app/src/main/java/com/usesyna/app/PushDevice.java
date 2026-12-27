@@ -61,6 +61,8 @@ final class PushDevice {
             .put("serverKey", serverKey)
             .put("token", token)
             .put("endpoint", endpoint)
+            // The address ends if nobody renews it.
+            .put("made", System.currentTimeMillis())
             .put("private", text(fixed(((ECPrivateKey) pair.getPrivate()).getS())))
             .put("public", text(point(((ECPublicKey) pair.getPublic()).getW())))
             .put("secret", text(secret));

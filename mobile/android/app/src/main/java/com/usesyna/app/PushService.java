@@ -11,6 +11,11 @@ public class PushService extends FirebaseMessagingService {
         Vault.start(getApplicationContext());
         Push.show(getApplicationContext(), message.getData().get("packet"));
     }
-    // A new token needs nothing here: the app looks at it whenever it starts, and meanwhile the
-    // server is told that the old one is gone.
+
+    /** Google gave this phone another name: what the servers have leads nowhere. */
+    @Override
+    public void onNewToken(String token) {
+        Servers.start(getApplicationContext());
+        Push.renew(getApplicationContext(), true);
+    }
 }

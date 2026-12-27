@@ -39,14 +39,16 @@ public class PushPlugin extends Plugin {
     }
 
     private interface Work {
-        JSObject run(String server) throws Exception;
+        JSObject run(Server server) throws Exception;
     }
 
     private void answer(PluginCall call, Work work) {
         ServersPlugin.WORK.execute(() -> {
             try {
                 if (server == null) throw new IllegalStateException("No server");
-                call.resolve(work.run(server.id));
+                call.resolve(work.run(server));
+            } catch (Push.Unsupported other) {
+                call.reject("Not a relay of this app", "unsupported");
             } catch (Exception failed) {
                 call.reject(failed.getMessage(), "failed");
             }
@@ -67,22 +69,23 @@ public class PushPlugin extends Plugin {
 
     /**
      * {@code on}: this device has an address for the server. {@code id}: what the server calls
-     * it, if it has it already.
+     * it, if it has it already. {@code relay}: the only one it can use.
      */
     @PluginMethod
     public void state(PluginCall call) {
         answer(call, (server) -> {
-            PushDevice device = PushDevice.of(server);
+            PushDevice device = PushDevice.of(server.id);
             String id = device == null ? null : device.id();
             return new JSObject()
                 .put("supported", Push.supported(getContext()))
                 .put("permission", permission())
                 .put("on", device != null)
-                .put("id", id == null ? JSONObject.NULL : id);
+                .put("id", id == null ? JSONObject.NULL : id)
+                .put("relay", Push.relay);
         });
     }
 
-    /** Asks the person, the first time, and gives what the server must know to write here. */
+    /** Asks the person, the first time, and registers this device with the server. */
     @PluginMethod
     public void turnOn(PluginCall call) {
         if ("prompt".equals(permission())) requestPermissionForAlias(NOTIFICATIONS, call, "asked");
@@ -96,23 +99,7 @@ public class PushPlugin extends Plugin {
             return;
         }
         answer(call, (server) -> {
-            PushDevice device = Push.device(server, call.getString("relay", ""), call.getString("key", ""));
-            String name = Settings.Global.getString(getContext().getContentResolver(), Settings.Global.DEVICE_NAME);
-            JSObject keys = new JSObject()
-                .put("p256dh", device.values.getString("public"))
-                .put("auth", device.values.getString("secret"));
-            return new JSObject()
-                .put("endpoint", device.values.getString("endpoint"))
-                .put("keys", keys)
-                .put("label", name == null || name.isEmpty() ? Build.MODEL : name)
-                .put("id", device.id() == null ? JSONObject.NULL : device.id());
-        });
-    }
-
-    @PluginMethod
-    public void registered(PluginCall call) {
-        answer(call, (server) -> {
-            Push.registered(server, call.getString("id"));
+            Push.turnOn(getContext(), server, call.getString("relay", ""), call.getString("key", ""));
             return new JSObject();
         });
     }
@@ -120,7 +107,7 @@ public class PushPlugin extends Plugin {
     @PluginMethod
     public void turnOff(PluginCall call) {
         answer(call, (server) -> {
-            Push.forget(getContext(), server);
+            Push.forget(getContext(), server.id);
             return new JSObject();
         });
     }
@@ -129,7 +116,7 @@ public class PushPlugin extends Plugin {
     @PluginMethod
     public void unread(PluginCall call) {
         answer(call, (server) -> {
-            if (call.getInt("count", 0) == 0) Push.clear(getContext(), server);
+            if (call.getInt("count", 0) == 0) Push.clear(getContext(), server.id);
             return new JSObject();
         });
     }

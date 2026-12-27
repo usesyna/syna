@@ -147,6 +147,7 @@ public class MainActivity extends BridgeActivity {
         Lock.enter();
         cover();
         super.onStart();
+        Push.renew(getApplicationContext(), false);
     }
 
     @Override

@@ -30,4 +30,5 @@
     <string name="share_gone">%1$s is no longer in Syna. Close this and share it again.</string>
     <string name="push_channel">Messages and mentions</string>
     <string name="push_unreadable">You have news in Syna</string>
+    <string name="push_quiet">New message</string>
 </resources>

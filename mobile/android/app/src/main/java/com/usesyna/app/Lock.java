@@ -2,6 +2,7 @@ package com.usesyna.app;
 
 import android.app.Activity;
 import android.app.KeyguardManager;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -112,6 +113,8 @@ final class Lock {
                 leftAt = -1;
                 if (after == NEVER) saved.edit().remove("after").commit();
                 else saved.edit().putInt("after", after).commit();
+                // From now on they say nothing of what is inside (Push): neither do those shown.
+                if (after != NEVER) activity.getSystemService(NotificationManager.class).cancelAll();
             }
             done.accept(own);
         });

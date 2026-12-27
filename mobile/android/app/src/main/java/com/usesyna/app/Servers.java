@@ -79,7 +79,7 @@ final class Servers {
         // The device is there once: what it had before ends.
         if (known != null) session(known).signOut();
         // The server has to be told of it again for its notifications.
-        if (known != null) Push.registered(known.id, null);
+        if (known != null) Push.signedInAgain(known.id);
         Server server = new Server(known == null ? UUID.randomUUID().toString() : known.id, url, personId, person);
         session(server).replace(tokens);
         synchronized (Servers.class) {
@@ -87,6 +87,7 @@ final class Servers {
             else all.set(all.indexOf(known), server);
         }
         activate(server.id);
+        if (known != null) Push.renew(context, true);
     }
 
     /** Signs out and forgets everything this device kept of the server. */

@@ -31,7 +31,14 @@ final class Http {
     private Http() {}
 
     static JSONObject call(String url, JSONObject body, String token) throws IOException, JSONException, Refused {
+        return call(url, body, token, 30_000);
+    }
+
+    static JSONObject call(String url, JSONObject body, String token, int millis)
+        throws IOException, JSONException, Refused {
         HttpURLConnection connection = open(url, token);
+        connection.setConnectTimeout(Math.min(millis, 15_000));
+        connection.setReadTimeout(millis);
         try {
             connection.setRequestProperty("Accept", "application/json");
             if (body != null) {
