@@ -84,7 +84,7 @@ class HomeFeed(BaseModel):
     )
 
 
-@router.get("/me/home/briefing/summary")
+@router.get("/me/home/briefing/summary", dependencies=ONLY_READS)
 async def get_briefing_summary(
     principal: PrincipalDep,
     session: SessionDep,

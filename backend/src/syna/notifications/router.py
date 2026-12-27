@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from syna import events, mail, permissions
 from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.errors import ApiError, responses
 from syna.messaging import presence, throttle
 from syna.notifications import channels, email, preferences, push, service
@@ -69,7 +69,7 @@ async def list_notification_centre(
     )
 
 
-@router.get("/counts")
+@router.get("/counts", dependencies=ONLY_READS)
 async def count_notifications(principal: PrincipalDep, session: SessionDep) -> NotificationCounts:
     """Unread notifications in total and per workspace."""
     return await service.counts(session, principal)

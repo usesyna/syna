@@ -39,7 +39,7 @@ from syna.capture.router import CaptureOut
 from syna.comments.models import Comment
 from syna.databases.assigned import HomeAssignedRow, assigned_query, assigned_rows
 from syna.databases.models import Database, DatabaseRow
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.errors import ApiError, responses
 from syna.feed_pagination import FeedCursor, feed_page
 from syna.memory import access, service
@@ -361,7 +361,7 @@ def _notice_revision(entries):
     )
 
 
-@router.get("/me/inbox/counts")
+@router.get("/me/inbox/counts", dependencies=ONLY_READS)
 async def inbox_counts(
     principal: PrincipalDep,
     session: SessionDep,
