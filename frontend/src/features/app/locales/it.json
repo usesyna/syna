@@ -71,5 +71,22 @@
   },
   "menu": {
     "servers": "Cambia Syna"
+  },
+  "waiting": {
+    "sent_one": "Una cosa condivisa è arrivata nelle tue catture",
+    "sent_other": "{{count}} cose condivise sono arrivate nelle tue catture",
+    "open": "Apri"
+  },
+  "link": {
+    "title": "Vuoi aggiungere {{server}}?",
+    "body": "Hai aperto un link di un Syna che non è in questa app. Aggiungilo solo se lo conosci: poi accedi come sempre.",
+    "add": "Aggiungi",
+    "not": "Non ora",
+    "check": "Questo indirizzo viene dal link che hai aperto. Continua solo se lo riconosci."
+  },
+  "open": {
+    "label": "App di Syna",
+    "question": "Hai l'app di Syna?",
+    "action": "Apri lì"
   }
 }

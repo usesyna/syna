@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { appCallback, appRequest, refusalOf, serverAddress, signsInForApp } from './model'
+import {
+  appCallback,
+  appLink,
+  appRequest,
+  pageToOpen,
+  refusalOf,
+  serverAddress,
+  signsInForApp,
+} from './model'
 
 describe('serverAddress', () => {
   it('completes what people type', () => {
@@ -44,5 +52,26 @@ describe('signsInForApp', () => {
     expect(signsInForApp(`/app/authorize?${query}`)).toEqual({ for_app: 'c'.repeat(43) })
     for (const next of [null, '/', `/w/acme?${query}`, '/app/authorize?challenge=x'])
       expect(signsInForApp(next)).toEqual({})
+  })
+})
+
+describe('pageToOpen', () => {
+  const at = (path: string) => pageToOpen(new URL(path, 'https://syna.example.com'))
+  it('keeps the page with its query and place', () => {
+    expect(at('/w/acme/p/atlas?view=1#here')).toBe('/w/acme/p/atlas?view=1#here')
+    expect(at('/messages/1')).toBe('/messages/1')
+  })
+  it('goes past the sign in, to the page that was asked for', () => {
+    expect(at('/login?next=%2Fw%2Facme')).toBe('/w/acme')
+    expect(at('/login')).toBeNull()
+    expect(at('/login?next=%2F%2Felsewhere.example.com%2Fw%2Facme')).toBeNull()
+  })
+  it('leaves to the browser what is its own', () => {
+    for (const path of ['/', '/invite/x', '/app/authorize?state=x', '/website'])
+      expect(at(path)).toBeNull()
+  })
+  it('makes a link the app can read whole', () => {
+    const url = 'https://syna.example.com/w/a?x=1&y=2#z'
+    expect(new URL(appLink(url)).searchParams.get('url')).toBe(url)
   })
 })

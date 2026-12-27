@@ -1,3 +1,4 @@
+import { safeNext } from '@/lib/paths'
 import { CONTRACTS } from '@/lib/server'
 
 /** Why the app cannot work with a server. */
@@ -54,6 +55,22 @@ export function appCallback(state: string, code?: string): string {
 
 /** Where the app opens the browser to be let in. */
 export const AUTHORIZE = '/app/authorize'
+/** The page of an address that the app can open, or null where the browser has to stay. */
+export function pageToOpen(location: {
+  pathname: string
+  search: string
+  hash?: string
+}): string | null {
+  if (location.pathname === '/login') {
+    const next = safeNext(new URLSearchParams(location.search).get('next'))
+    return next && pageToOpen(new URL(next, 'https://a.invalid'))
+  }
+  if (!/^\/(w|messages|capture|settings)(\/|$)/.test(location.pathname)) return null
+  return `${location.pathname}${location.search}${location.hash ?? ''}`
+}
+
+/** The link that opens a page of a server in the app. */
+export const appLink = (url: string) => `syna://open?url=${encodeURIComponent(url)}`
 
 /** The app a sign-in returns to, for the server to end this session once the app is in. */
 export function signsInForApp(next: string | null): { for_app?: string } {

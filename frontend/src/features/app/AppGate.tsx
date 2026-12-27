@@ -10,6 +10,7 @@ import { framed } from '@/lib/frame'
 import { appServer, openInBrowser, servers, signInExpired } from '@/lib/server'
 import type { AppServer } from '@/lib/server'
 import { useToast } from '@/lib/toast'
+import { AppPhone } from './AppPhone'
 import { refusalOf, serverName } from './model'
 import type { Refusal } from './model'
 import { ServersScreen } from './ServersScreen'
@@ -53,7 +54,14 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
     return null
   })()
   // The half beside follows the first one, which shows the reason.
-  if (!reason || framed) return children
+  if (framed) return children
+  if (!reason)
+    return (
+      <>
+        {children}
+        {me.data ? <AppPhone /> : null}
+      </>
+    )
   return (
     <Stopped
       server={server}

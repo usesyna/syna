@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ChevronRight, LogOut, MoreHorizontal, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormAlert } from '@/components/FormAlert'
@@ -14,7 +14,7 @@ import {
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { AuthLayout, AuthLoading } from '@/features/auth/AuthLayout'
-import { servers } from '@/lib/server'
+import { phone, servers } from '@/lib/server'
 import type { AppServer } from '@/lib/server'
 import { serverAddress, serverName } from './model'
 import { useAppSignIn } from './useAppSignIn'
@@ -23,8 +23,16 @@ import { useAppSignIn } from './useAppSignIn'
 export function ServersScreen() {
   const { t } = useTranslation('app')
   const list = useQuery({ queryKey: ['app', 'servers'], queryFn: () => servers().list() })
+  const link = useQuery({ queryKey: ['app', 'link'], queryFn: () => phone().link(), staleTime: 0 })
+  const { refetch } = link
+  useEffect(() => {
+    const listening = phone().addListener('link', () => void refetch())
+    return () => listening.remove()
+  }, [refetch])
   const [adding, setAdding] = useState(false)
-  if (!list.data) return <AuthLoading />
+  if (!list.data || link.isPending) return <AuthLoading />
+  // A link of a server that is not here: its address is written, and the person decides.
+  const asked = link.data?.unknown
   const known = list.data.servers
   const first = known.length === 0
   return (
@@ -44,8 +52,22 @@ export function ServersScreen() {
             ))}
           </ul>
         )}
-        {first || adding ? (
-          <AddServer onCancel={first ? undefined : () => setAdding(false)} />
+        {first || adding || asked ? (
+          <AddServer
+            key={asked}
+            asked={asked}
+            onCancel={
+              first
+                ? undefined
+                : () => {
+                    setAdding(false)
+                    if (asked)
+                      void phone()
+                        .forgetLink()
+                        .then(() => refetch())
+                  }
+            }
+          />
         ) : (
           <Button size="lg" onClick={() => setAdding(true)}>
             <Plus aria-hidden />
@@ -108,10 +130,10 @@ function ServerRow({ server, onRemoved }: { server: AppServer; onRemoved: () => 
   )
 }
 
-function AddServer({ onCancel }: { onCancel?: () => void }) {
+function AddServer({ asked, onCancel }: { asked?: string; onCancel?: () => void }) {
   const { t } = useTranslation('app')
   const signIn = useAppSignIn()
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped] = useState(asked ?? '')
   const [wrong, setWrong] = useState(false)
   return (
     <form
@@ -146,6 +168,7 @@ function AddServer({ onCancel }: { onCancel?: () => void }) {
           }}
         />
       </FormField>
+      {asked && typed === asked ? <p className="text-sm text-fg-muted">{t('link.check')}</p> : null}
       {signIn.failure ? <FormAlert>{signIn.failure}</FormAlert> : null}
       <div className="grid gap-2">
         <Button type="submit" variant="primary" size="lg" loading={signIn.isPending}>

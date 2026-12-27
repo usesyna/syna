@@ -31,6 +31,39 @@ interface ServersPlugin {
   addListener: (event: 'fileFailed', then: () => void) => { remove: () => void }
 }
 
+/** Something shared to Syna from another app, still on the phone. */
+export interface WaitingItem {
+  id: string
+  at: string
+  url?: string
+  title?: string
+  text?: string
+  note?: string
+  files: { name: string; type: string; size: number }[]
+}
+
+interface AppLock {
+  /** Seconds after leaving the app; null when it never locks. */
+  after: number | null
+  /** What the phone knows its person by; `none` when it has no code either. */
+  kind: 'face' | 'touch' | 'optic' | 'biometric' | 'code' | 'none'
+  choices: number[]
+}
+
+/** What the phone does for the server in use: PhonePlugin in mobile/. */
+interface PhonePlugin {
+  waiting: (options: { maxBytes: number }) => Promise<{ items: WaitingItem[] }>
+  read: (options: { id: string; file: number; piece: number }) => Promise<{ data: string }>
+  forget: (options: { id: string }) => Promise<void>
+  lock: () => Promise<AppLock>
+  /** Asks the person first. Without `after` it never locks. */
+  setLock: (options: { after?: number }) => Promise<AppLock>
+  /** The link that opened the app: a page of this server, or a server the app does not have. */
+  link: () => Promise<{ path?: string; unknown?: string }>
+  forgetLink: () => Promise<void>
+  addListener: (event: 'link', then: () => void) => { remove: () => void }
+}
+
 // How the server closes the socket of who is not signed in.
 const SIGNED_OUT = 4401
 
@@ -40,7 +73,7 @@ export const CONTRACTS = { oldest: 1, newest: 1 }
 interface AppWindow {
   /** Set by the native side before the page runs. */
   synaApp?: { server: AppServer | null }
-  Capacitor?: { Plugins: { Servers: ServersPlugin } }
+  Capacitor?: { Plugins: { Servers: ServersPlugin; Phone: PhonePlugin } }
 }
 
 // The half beside has no bridge of its own: it uses the one of the page it is in.
@@ -60,6 +93,7 @@ export function pageAddress(): URL {
 }
 
 export const servers = (): ServersPlugin => host.Capacitor!.Plugins.Servers
+export const phone = (): PhonePlugin => host.Capacitor!.Plugins.Phone
 
 /** The code a call to the native side failed with, such as `unreachable`. */
 export function appErrorCode(error: unknown): string | null {

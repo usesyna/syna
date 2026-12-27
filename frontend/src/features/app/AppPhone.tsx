@@ -1,0 +1,88 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { router } from '@/app/router'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { refreshInboxes } from '@/features/capture/api'
+import { capturePaths } from '@/features/capture/paths'
+import { useUploadLimit } from '@/features/files/useUploadLimit'
+import { phone, servers } from '@/lib/server'
+import { useToast } from '@/lib/toast'
+import { serverName } from './model'
+import { sendWaiting } from './waiting'
+
+/** What the phone brings while the person is signed in: things shared to Syna, and links. */
+export function AppPhone() {
+  useSharedThings()
+  return <OpenedLink />
+}
+
+function useSharedThings() {
+  const { t } = useTranslation('app')
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const maxBytes = useUploadLimit()
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== 'visible') return
+      sendWaiting(maxBytes).then(
+        (count) => {
+          if (!count) return
+          void refreshInboxes(queryClient)
+          toast({
+            title: t('waiting.sent', { count }),
+            action: {
+              label: t('waiting.open'),
+              onClick: () => void router.navigate(capturePaths.inbox),
+            },
+          })
+        },
+        // Still on the phone: the next time tries again.
+        () => {},
+      )
+    }
+    look()
+    document.addEventListener('visibilitychange', look)
+    window.addEventListener('online', look)
+    return () => {
+      document.removeEventListener('visibilitychange', look)
+      window.removeEventListener('online', look)
+    }
+  }, [maxBytes, queryClient, t, toast])
+}
+
+/** A link that opened the app leads to its page. One of an unknown server is only asked about. */
+function OpenedLink() {
+  const { t } = useTranslation('app')
+  const [unknown, setUnknown] = useState<string | null>(null)
+  const look = useCallback(() => {
+    void phone()
+      .link()
+      .then(({ path, unknown }) => {
+        if (path) void router.navigate(path)
+        setUnknown(unknown ?? null)
+      })
+  }, [])
+  useEffect(() => {
+    look()
+    const listening = phone().addListener('link', look)
+    return () => listening.remove()
+  }, [look])
+  return (
+    <ConfirmDialog
+      open={unknown !== null}
+      onOpenChange={(open) => {
+        if (open) return
+        setUnknown(null)
+        void phone().forgetLink()
+      }}
+      title={t('link.title', { server: unknown ? serverName(unknown) : '' })}
+      confirmLabel={t('link.add')}
+      cancelLabel={t('link.not')}
+      // The list of the servers has the link too, and writes its address in the form.
+      onConfirm={() => void servers().activate({})}
+    >
+      {t('link.body')}
+    </ConfirmDialog>
+  )
+}

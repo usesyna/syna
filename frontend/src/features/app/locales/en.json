@@ -71,5 +71,22 @@
   },
   "menu": {
     "servers": "Change Syna"
+  },
+  "waiting": {
+    "sent_one": "One thing you shared is now in your captures",
+    "sent_other": "{{count}} things you shared are now in your captures",
+    "open": "Open"
+  },
+  "link": {
+    "title": "Add {{server}}?",
+    "body": "You opened a link of a Syna that is not in this app. Add it only if you know it: then you sign in as always.",
+    "add": "Add",
+    "not": "Not now",
+    "check": "This address comes from the link you opened. Go on only if you recognise it."
+  },
+  "open": {
+    "label": "Syna app",
+    "question": "Do you have the Syna app?",
+    "action": "Open there"
   }
 }
