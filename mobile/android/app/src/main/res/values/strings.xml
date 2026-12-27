@@ -5,4 +5,23 @@
     <string name="package_name">com.usesyna.app</string>
     <string name="custom_url_scheme">com.usesyna.app</string>
     <string name="old_webview">Syna needs a newer version of Android System WebView. Update it from the Play Store, then open Syna again.</string>
+    <string name="lock_locked">Syna is locked</string>
+    <string name="lock_open">Unlock</string>
+    <string name="lock_open_code">Unlock with the code</string>
+    <string name="lock_reason_open">Open Syna</string>
+    <string name="lock_reason_change">Change the lock of Syna</string>
+    <string name="lock_no_code">This phone no longer has a screen lock. Set one in the settings, then open Syna again.</string>
+    <string name="share_title">To your captures</string>
+    <string name="share_cancel">Cancel</string>
+    <string name="share_save">Save</string>
+    <string name="share_saved">Saved</string>
+    <string name="share_note">Add a note</string>
+    <string name="share_server">Server</string>
+    <string name="share_later">It is sent the next time you open Syna.</string>
+    <string name="share_later_there">It is sent the next time you open %1$s in Syna.</string>
+    <string name="share_no_server">Open Syna and sign in to a server first.</string>
+    <string name="share_nothing">There is nothing here that Syna can keep.</string>
+    <string name="share_too_large">%1$s is larger than the %2$d MB this server takes.</string>
+    <string name="share_failed">This could not be saved on the phone. Try again.</string>
+    <string name="share_files">%1$d files</string>
 </resources>

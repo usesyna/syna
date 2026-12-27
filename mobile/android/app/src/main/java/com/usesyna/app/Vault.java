@@ -14,7 +14,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /**
- * The refresh token of each server, encrypted with a key that never leaves the keystore of the
+ * The refresh token of each server and the key of {@link Waiting}, encrypted with a key that never leaves the keystore of the
  * device. The web side has no way to ask for one.
  */
 final class Vault {

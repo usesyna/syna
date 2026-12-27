@@ -34,6 +34,7 @@ final class Servers {
         saved = context.getSharedPreferences("servers", Context.MODE_PRIVATE);
         oneStorage = !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         Vault.start(context);
+        Waiting.start(context);
         try {
             JSONArray list = new JSONArray(saved.getString("all", "[]"));
             for (int i = 0; i < list.length(); i++) all.add(Server.from(list.getJSONObject(i)));
@@ -89,6 +90,7 @@ final class Servers {
         session(server).signOut();
         synchronized (Servers.class) {
             sessions.remove(id);
+            Waiting.removeServer(id);
             all.remove(server);
             if (server == active) active = null;
             save();

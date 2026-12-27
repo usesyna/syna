@@ -1,4 +1,23 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="old_webview">A Syna serve una versione più recente di Android System WebView. Aggiornala dal Play Store, poi riapri Syna.</string>
+    <string name="lock_locked">Syna è bloccata</string>
+    <string name="lock_open">Sblocca</string>
+    <string name="lock_open_code">Sblocca con il codice</string>
+    <string name="lock_reason_open">Apri Syna</string>
+    <string name="lock_reason_change">Cambia il blocco di Syna</string>
+    <string name="lock_no_code">Questo telefono non ha più un blocco schermo. Impostalo nelle impostazioni, poi riapri Syna.</string>
+    <string name="share_title">Nelle tue catture</string>
+    <string name="share_cancel">Annulla</string>
+    <string name="share_save">Salva</string>
+    <string name="share_saved">Salvato</string>
+    <string name="share_note">Aggiungi una nota</string>
+    <string name="share_server">Server</string>
+    <string name="share_later">Parte la prossima volta che apri Syna.</string>
+    <string name="share_later_there">Parte la prossima volta che apri %1$s in Syna.</string>
+    <string name="share_no_server">Prima apri Syna e accedi a un server.</string>
+    <string name="share_nothing">Qui non c\'è niente che Syna possa tenere.</string>
+    <string name="share_too_large">%1$s supera i %2$d MB che questo server accetta.</string>
+    <string name="share_failed">Non è stato possibile salvarlo sul telefono. Riprova.</string>
+    <string name="share_files">%1$d file</string>
 </resources>
