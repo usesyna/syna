@@ -534,7 +534,21 @@ async def end(
         .values(_NOT_BY_HAND)
         .execution_options(synchronize_session=False)
     )
-    await settle(session, workspace_id, user_ids, reason="end")
+    changed = await _work_out(session, workspace_id, user_ids)
+    # What the settings let the people of a group do is not in what was worked out.
+    chosen = set().union(*(await chosen_groups(session, workspace_id)).values())
+    changed |= set(
+        await session.scalars(
+            select(GroupMember.user_id).where(
+                GroupMember.workspace_id == workspace_id,
+                matches_ids(GroupMember.user_id, user_ids),
+                matches_ids(GroupMember.group_id, chosen),
+                GroupMember.ends_at <= func.statement_timestamp(),
+            )
+        )
+    )
+    if changed:
+        await announce_many(session, workspace_id, changed, reason="end")
     await session.execute(
         delete(GroupMember).where(
             GroupMember.workspace_id == workspace_id,

@@ -5,6 +5,7 @@ import ast
 import asyncio
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ from .connection_fakes import Scenario, install, load
 from .database_support import create_database
 from .mcp_support import call, connect
 from .search_support import run_jobs
-from .test_access import reach
+from .test_access import in_the_past, reach
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
 from .test_connections_api import activate, create
 from .test_database_forms import intake  # noqa: F401
@@ -222,7 +223,6 @@ async def test_a_switch_is_changed_by_who_administers_in_the_browser(
     assert refusal(unknown) == (404, "group.not_found")
 
 
-# --- Creating projects ------------------------------------------------------------------
 @pytest.mark.parametrize("way", ["switch", "model"])
 async def test_two_changes_of_the_settings_at_once_both_stay(world: World, way: str) -> None:
     client, url = world.owner.client, f"/workspaces/{world.acme}"
@@ -265,6 +265,7 @@ async def test_a_group_that_is_gone_is_chosen_for_nothing(world: World) -> None:
     await switch(world, allowed_groups=found["allowed_groups"])
 
 
+# --- Creating projects ------------------------------------------------------------------
 
 
 async def test_projects_are_created_by_who_may_in_every_way(
@@ -592,6 +593,22 @@ async def test_applications_stop_at_once_and_reach_nothing(api: Api, world: Worl
     # Nothing was deleted: allowed again, it works again.
     await switch(world, connect_apps="everyone")
     assert (await everywhere.get(f"/projects/{world.general}")).status_code == 200
+async def test_a_source_ends_with_the_place_that_let_it(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    group = await to_group(world, Action.PERSONAL_SOURCES, world.editor)
+    until = (datetime.now(UTC) + timedelta(days=5)).date().isoformat()
+    await change(world, group, people=[person(world.editor, ends_on=until)])
+    mine = await activate(world.editor, await create(world.editor, world.acme, scope="personal"))
+    await run_jobs()
+    assert (await load(db, mine["id"])).state == "active"
+    # Nothing they open changes with it.
+    await in_the_past(GroupMember, GroupMember.user_id == world.editor.id)
+    await tasks.end_access.func()
+    await run_jobs()
+    assert (await load(db, mine["id"])).state == "paused"
+
+
 
 
 async def test_the_application_of_a_group_ends_with_the_group(api: Api, world: World) -> None:
