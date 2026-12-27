@@ -19,6 +19,8 @@
     "signIn": "{{actor}} ha effettuato l'accesso",
     "signInFailed": "Accesso come {{email}} rifiutato: email o password errate",
     "signInDeactivated": "Accesso come {{email}} rifiutato: l'account è disattivato",
+    "signInApp": "{{actor}} ha effettuato l'accesso all'app su {{device}}",
+    "appKeyReused": "L'app di {{actor}} è stata scollegata: la sua chiave era stata usata due volte",
     "signOut": "{{actor}} è uscito",
     "setup": "{{actor}} ha configurato Syna ed è diventato il primo amministratore dell'istanza",
     "setupFailed": "Qualcuno ha provato a configurare Syna con un codice di configurazione sbagliato",

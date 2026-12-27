@@ -172,6 +172,10 @@ export function describeEvent(
   }
 
   switch (event.action) {
+    case 'session.end':
+      return meta.reason === 'refresh_token_reused'
+        ? t('events.appKeyReused', { actor })
+        : (plain() ?? actor)
     case 'auth.sign_in': {
       if (meta.method === 'passkey') {
         if (!failed) return t('events.signInPasskey', { actor })
@@ -179,6 +183,7 @@ export function describeEvent(
           ? t('events.signInPasskeyFailedAs', { email })
           : t('events.signInPasskeyFailed')
       }
+      if (text(meta.app)) return t('events.signInApp', { actor, device: text(meta.app) })
       if (!failed) return t('events.signIn', { actor })
       const reason = text(meta.reason)
       return reason === 'deactivated'

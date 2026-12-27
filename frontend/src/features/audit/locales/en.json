@@ -19,6 +19,8 @@
     "signIn": "{{actor}} signed in",
     "signInFailed": "A sign-in as {{email}} was refused: wrong email or password",
     "signInDeactivated": "A sign-in as {{email}} was refused: the account is deactivated",
+    "signInApp": "{{actor}} signed in to the app on {{device}}",
+    "appKeyReused": "The app of {{actor}} was signed out: its key had been used twice",
     "signOut": "{{actor}} signed out",
     "setup": "{{actor}} set up Syna and became the first instance admin",
     "setupFailed": "Someone tried to set up Syna with a wrong setup token",
