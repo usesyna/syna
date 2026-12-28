@@ -195,6 +195,8 @@ export function useVerifiedAnswer(workspaceId: string) {
   return useQuery({
     queryKey: askKeys.verifiedAnswer(workspaceId),
     retry: false,
+    // The guide reads it again as soon as it is drawn: a new answer makes it stale by itself.
+    staleTime: 30_000,
     queryFn: async ({ signal }) => {
       const { found } = await unwrap(
         api.GET('/api/v1/ask/verified-answer', {
