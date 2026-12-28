@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import type { Workspace } from '@/api/hooks'
 
@@ -368,6 +368,10 @@ export function useCreateLivingBlock(pageId: string) {
           body: body as unknown as Schemas['AutomationLivingBlockCreate'],
         }),
       ),
+    // The line it goes after may have been written a moment ago: its save is on the way.
+    retry: (failures, error) =>
+      failures < 6 && error instanceof ApiError && error.code === 'automation_rule.block_not_found',
+    retryDelay: 800,
     onSettled: () => queryClient.invalidateQueries({ queryKey: automationKeys.all }),
   })
 }
