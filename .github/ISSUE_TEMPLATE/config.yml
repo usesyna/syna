@@ -1,6 +1,9 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Questions and ideas
+  - name: Request a feature
+    url: https://github.com/usesyna/syna/discussions/new?category=feature-request
+    about: Suggest one feature per request, and vote for the ones you want.
+  - name: Ask a question
     url: https://github.com/usesyna/syna/discussions
     about: Ask questions and talk about ideas in GitHub Discussions.
   - name: Report a security vulnerability

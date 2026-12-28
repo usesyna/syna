@@ -1,7 +1,11 @@
-name: Feature request
-description: Suggest a change or a new capability.
-labels: [enhancement]
+title: "[Feature] "
 body:
+  - type: checkboxes
+    attributes:
+      label: I looked for the same request among the open and closed ones
+      options:
+        - label: "Yes"
+          required: true
   - type: textarea
     id: problem
     attributes:

@@ -4,7 +4,7 @@ Thanks for helping. This page covers how to set up a development environment and
 
 ## Questions
 
-Ask in [GitHub Discussions](https://github.com/usesyna/syna/discussions). Use issues for bugs and concrete feature requests. Report security problems as described in [SECURITY.md](SECURITY.md), never in a public issue.
+Ask in [GitHub Discussions](https://github.com/usesyna/syna/discussions). Request features there too, one at a time, and vote for the ones you want. Use issues for bugs. Report security problems as described in [SECURITY.md](SECURITY.md), never in a public issue.
 
 ## Set up
 
@@ -50,6 +50,7 @@ A connector is one Python package with its tests and docs. Read [Writing a conne
 1. Fork the repository and create a branch from `main`.
 2. Keep one logical change per commit and one topic per pull request.
 3. Open the pull request against `main` and fill in the template. CI must pass: the check to watch is `ci-ok`.
+4. A maintainer adds the one `changelog:` label that places the change in the notes of the release.
 
 ## Commit messages
 
