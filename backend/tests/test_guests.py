@@ -95,6 +95,15 @@ ALLOWED = {
     # What the guest started writing, on their own devices only.
     ("GET", "/me/drafts"),
     ("PUT", "/me/drafts"),
+    # The ids of the deleted accounts that wrote where the guest reads.
+    ("GET", "/workspaces/{workspace_id}/deleted-people"),
+    # Whom the guest blocked, among the people they see.
+    ("GET", "/me/blocks"),
+    ("PUT", "/me/blocks/{user_id}"),
+    ("DELETE", "/me/blocks/{user_id}"),
+    # Reporting what the guest sees; the reports themselves are for who manages the workspace.
+    ("GET", "/reports/options"),
+    ("POST", "/reports"),
     # Favourites are the guest's own, resolved with what the guest may open.
     ("GET", "/workspaces/{workspace_id}/favourites"),
     ("POST", "/workspaces/{workspace_id}/favourites"),
