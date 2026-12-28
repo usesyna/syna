@@ -1,0 +1,20 @@
+# How the generated notes of a release group the merged pull requests. Every pull request
+# carries exactly one changelog label: see workflows/pr-labels.yml.
+changelog:
+  exclude:
+    labels: ["changelog:skip"]
+  categories:
+    - title: 🚨 Breaking changes
+      labels: ["changelog:breaking-change"]
+    - title: 🔒 Security
+      labels: ["changelog:security"]
+    - title: 🚀 Features
+      labels: ["changelog:feature"]
+    - title: 🌟 Enhancements
+      labels: ["changelog:enhancement"]
+    - title: 🐛 Bug fixes
+      labels: ["changelog:bugfix"]
+    - title: 📚 Documentation
+      labels: ["changelog:documentation"]
+    - title: 🌐 Translations
+      labels: ["changelog:translation"]

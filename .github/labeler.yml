@@ -1,0 +1,16 @@
+# The area labels of a pull request, from the files it changes.
+🗄️server:
+  - changed-files:
+      - any-glob-to-any-file: ["backend/**"]
+🖥️web:
+  - changed-files:
+      - any-glob-to-any-file: ["frontend/**"]
+📱mobile:
+  - changed-files:
+      - any-glob-to-any-file: ["mobile/**", "relay/**"]
+🔌connectors:
+  - changed-files:
+      - any-glob-to-any-file: ["connectors/**", "packages/connector-sdk/**"]
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["website/docs/**", "README.md"]
