@@ -130,6 +130,7 @@ test('an editor narrows a full-width page and the viewer sees the override', asy
     'Open beside',
     'Show in graph',
     'Print or save as PDF',
+    'Report',
   ])
   await reader.keyboard.press('Escape')
 
