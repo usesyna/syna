@@ -213,6 +213,9 @@ test('the old settings addresses lead to the new places', async () => {
   await page.goto(`/connect-agent?workspace=${WORKSPACE}`)
   await expect(page).toHaveURL(new RegExp(`/settings/you/tokens/connect\\?workspace=${WORKSPACE}$`))
   // Connecting an agent is the person's own, under Agents and apps.
+  const connecting = page.getByRole('dialog', { name: 'Connect an assistant' })
+  await expect(connecting).toBeVisible()
+  await connecting.getByRole('button', { name: 'Close' }).click()
   const index = page.getByRole('navigation', { name: 'Settings index' })
   await expect(index.getByRole('link', { name: 'Agents and apps' })).toHaveAttribute(
     'aria-current',
