@@ -25,7 +25,7 @@ if os.environ.get("SYNA_E2E_DATABASE"):
         database=os.environ["SYNA_E2E_DATABASE"]
     ).render_as_string(hide_password=False)
 
-import syna.connections.engine
+import syna.connections.engine  # first: the domains import each other
 import syna.databases.pull_requests  # noqa: F401  (follows what is imported)
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.db import SessionLocal
