@@ -29,6 +29,7 @@ on:
       - "connectors/*/pyproject.toml"
       - "frontend/package.json"
       - "frontend/pnpm-lock.yaml"
+      - "frontend/pnpm-workspace.yaml"
       - "frontend/vite.config.ts"
 
 permissions:
