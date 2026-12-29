@@ -189,7 +189,7 @@ export function isEmptiedColumn(column: BlockLike | undefined): boolean {
 function useEmptiedColumnsRemoved(editor: PageEditor) {
   const hovered = useExtensionState(SideMenuExtension, {
     editor,
-    selector: (state) => state?.block?.id,
+    selector: (state) => state?.blockId,
   }) as string | undefined
   const hoveredRef = useRef(hovered)
   useEffect(() => {

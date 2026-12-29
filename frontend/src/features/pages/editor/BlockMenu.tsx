@@ -30,8 +30,11 @@ function usePageEditor(): PageEditor {
 /** The block the side menu is open on. */
 function useMenuBlock(): AnyBlock | undefined {
   const editor = usePageEditor()
-  return useExtensionState(SideMenuExtension, { editor, selector: (state) => state?.block }) as
-    AnyBlock | undefined
+  const id = useExtensionState(SideMenuExtension, {
+    editor,
+    selector: (state) => state?.blockId,
+  }) as string | undefined
+  return id === undefined ? undefined : (editor.getBlock(id) as AnyBlock | undefined)
 }
 
 /**
