@@ -112,7 +112,7 @@ docker compose exec api syna admin setup-token
 
 Their account is the administrator of the instance. Then show them:
 
-- **The model**, if it was not set in the file: **Settings, AI and usage**, **Advanced**, **Model for answers**. **Test** there says whether it works. The key is typed there by them.
+- **The model**, if it was not set in the file: **Settings, AI and usage**, **Advanced**, **Model for answers**. **Test** there says whether it works. The key is typed there by them. Set **Model for automatic jobs** too, or summaries and automations do not run: each line has its own model and key.
 - **The sample company**, offered on the Home and removed in one click.
 - **An assistant**: **Settings, Agents and apps**, **Connect an assistant**. The agent server is at `<address>/mcp`. Claude Code needs Syna on HTTPS.
 
