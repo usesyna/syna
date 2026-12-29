@@ -477,20 +477,24 @@ def audited_metadata_keys() -> tuple[set[str], set[str]]:
         arguments = function.args
         return [a.arg for a in arguments.posonlyargs + arguments.args + arguments.kwonlyargs]
 
+    # Who calls what, by name, and the names each file imports: read once, for every step.
+    calls: dict[str, list[tuple[pathlib.Path, _Function, ast.Call]]] = {}
+    imported: dict[pathlib.Path, set[str]] = {}
+    for file, tree in trees.items():
+        nodes = list(ast.walk(tree))
+        imported[file] = {
+            alias.name for node in nodes if isinstance(node, ast.ImportFrom) for alias in node.names
+        }
+        for caller in nodes:
+            if isinstance(caller, _Function):
+                for call in _own_nodes(caller):
+                    if isinstance(call, ast.Call) and (name := _called(call)) is not None:
+                        calls.setdefault(name, []).append((file, caller, call))
+
     def callers(path: pathlib.Path, function: _Function):
-        for other, tree in trees.items():
-            imported = any(
-                isinstance(node, ast.ImportFrom)
-                and any(a.name == function.name for a in node.names)
-                for node in ast.walk(tree)
-            )
-            if other != path and not imported:
-                continue
-            for caller in ast.walk(tree):
-                if isinstance(caller, _Function):
-                    for call in _own_nodes(caller):
-                        if isinstance(call, ast.Call) and _called(call) == function.name:
-                            yield other, caller, call
+        for other, caller, call in calls.get(function.name, []):
+            if other == path or function.name in imported[other]:
+                yield other, caller, call
 
     def through(path: pathlib.Path, function: _Function, parameter: str) -> None:
         if (path, function.name, parameter) in followed:
