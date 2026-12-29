@@ -133,7 +133,8 @@ jobs:
     name: backend tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ubuntu-24.04
+    # Computing in parallel is all this job does, and the CPUs of these runners are whole cores.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     strategy:
       fail-fast: false
