@@ -8,7 +8,7 @@ An event moved out of the window is no longer among the changes inside it, so th
 are also asked for without a window, and the events now outside are placed by their time.
 """
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -146,14 +146,14 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
         incremental = previous == config.calendars and stored.get("updated_min")
         try:
             if incremental:
-                async for event in self._changes(ctx, stored, start, end):
+                async for event in _stored(self._changes(ctx, stored, start, end), stored):
                     yield event
             else:
                 raise _ChangesExpired
         except _ChangesExpired:
             for calendar in config.calendars:
                 listing = {"timeMin": _iso(start), "timeMax": _iso(end)}
-                async for event in self._items(ctx, calendar, listing):
+                async for event in _stored(self._items(ctx, calendar, listing), stored):
                     yield event
         yield Checkpoint(
             {
@@ -258,6 +258,17 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
         self, ctx: CalendarContext, path: str, params: dict[str, Any], **kwargs: Any
     ) -> httpx.Response:
         return await self._client.request(ctx, "GET", f"{API}{path}", params=params, **kwargs)
+
+
+async def _stored(events: AsyncIterator[Event], cursor: Mapping[str, Any]) -> AsyncIterator[Event]:
+    """The events, stored a page at a time. The position moves only at the end of a sync, but
+    a long one must show that it is still going, or another would start in its place."""
+    count = 0
+    async for event in events:
+        yield event
+        count += 1
+        if count % PAGE_SIZE == 0:
+            yield Checkpoint(dict(cursor))
 
 
 def _event_of(calendar: str, event: dict[str, Any]) -> ItemEvent | None:

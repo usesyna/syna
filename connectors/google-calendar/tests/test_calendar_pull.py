@@ -251,3 +251,11 @@ async def test_the_account_method_needs_the_google_account_of_the_owner():
     with pytest.raises(InvalidConfigurationError, match="Google account in Syna"):
         await run.pull()
     assert source.requests == []
+
+
+async def test_a_long_listing_is_stored_a_page_at_a_time_without_moving_the_position():
+    source = calendar(*(event(f"ev{number}") for number in range(600)))
+    result = await connect(source).pull()
+    assert len(result.upserts) == 600
+    assert result.checkpoints[:-1] == [{}, {}]
+    assert result.cursor["calendars"] == ["primary"]
