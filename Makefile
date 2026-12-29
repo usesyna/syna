@@ -48,6 +48,12 @@ format:
 openapi:
 	$(BACKEND) python scripts/export_openapi.py
 
+# Version, changelog, commit and tag of a release: make release VERSION=1.2.3
+.PHONY: release
+
+release:
+	.github/scripts/prepare_release.sh "$(VERSION)"
+
 # Public site and documentation (website/), built into website/dist; dev serves port 4321.
 .PHONY: website website-dev
 

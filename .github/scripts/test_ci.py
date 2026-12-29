@@ -187,6 +187,14 @@ class CITests(unittest.TestCase):
         assert failure.returncode != 0
         assert "the app's script is not served" in failure.stderr
 
+    def test_the_notes_of_a_release_come_from_the_changelog(self) -> None:
+        script = str(SCRIPTS / "release_notes.sh")
+        release = self.invoke(script, "0.1.0")
+        assert "First public release" in release.stdout
+        assert "## Unreleased" not in release.stdout
+        assert self.invoke(script, "0.1.0-rc.1").stdout == release.stdout
+        assert self.invoke(script, "99.0.0").returncode == 1
+
     def test_release_files_carry_the_version_and_no_empty_secret(self) -> None:
         script = str(SCRIPTS / "release_files.sh")
         result = self.invoke(script, "1.2.3", str(self.directory / "release"))
