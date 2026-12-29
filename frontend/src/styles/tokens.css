@@ -422,6 +422,8 @@
   /* What floats at the bottom keeps clear of this; the bottom bar raises it. */
   --bottom-inset: max(var(--safe-bottom), var(--keyboard));
   --measure: 640px;
+  /* The lists and tools of a project, with their side margins. */
+  --column: 1264px;
   --shell-gap: 8px; /* NEW: canvas showing between panes */
 
   /* NEW · Glass optics: blur per weight, one saturation */

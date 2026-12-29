@@ -54,6 +54,7 @@ import { useInvitedPeople } from '@/features/people/invited'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { WhoMay } from '@/features/settings/WhoMay'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
+import { useFrameColumn } from '@/features/shell/column'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { useHeldPhone } from '@/lib/layout'
@@ -159,6 +160,7 @@ function DatabaseView({
   const pageActions = usePageActions(workspace, project)
   // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
   const column = (page.full_width ?? true) ? 'max-w-full' : 'max-w-6xl'
+  useFrameColumn(cn('sm:px-12', column))
   const [params, setParams] = useSearchParams()
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   // The database as a summary: what it was written from, a redo asked of it.

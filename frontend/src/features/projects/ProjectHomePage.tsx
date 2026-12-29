@@ -44,28 +44,26 @@ export function ProjectOverviewPage() {
 
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
-      <div className="max-w-200">
-        <h2 className="sr-only">{t('tabs.overview')}</h2>
-        {project.is_default ? (
-          <p className="mb-6 max-w-(--measure) text-fg-muted">{t('home.default')}</p>
-        ) : null}
-        <ProjectContents
-          workspace={workspace}
-          project={project}
-          empty={<FirstSteps workspace={workspace} project={project} />}
-          before={
-            <section aria-label={t('home.latest')} className="mb-10">
-              <ProjectActivity
-                key={project.id}
-                projectId={project.id}
-                projectSlug={project.slug}
-                workspaceSlug={workspace.slug}
-              />
-              <RecentPages workspace={workspace} project={project} />
-            </section>
-          }
-        />
-      </div>
+      <h2 className="sr-only">{t('tabs.overview')}</h2>
+      {project.is_default ? (
+        <p className="mb-6 max-w-(--measure) text-fg-muted">{t('home.default')}</p>
+      ) : null}
+      <ProjectContents
+        workspace={workspace}
+        project={project}
+        empty={<FirstSteps workspace={workspace} project={project} />}
+        before={
+          <section aria-label={t('home.latest')} className="mb-10">
+            <ProjectActivity
+              key={project.id}
+              projectId={project.id}
+              projectSlug={project.slug}
+              workspaceSlug={workspace.slug}
+            />
+            <RecentPages workspace={workspace} project={project} />
+          </section>
+        }
+      />
     </div>
   )
 }

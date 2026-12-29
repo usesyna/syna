@@ -253,6 +253,7 @@ function Editor({
   return (
     <ToolPage mode="scroll">
       <SourcesFrame
+        className="max-w-200"
         title={rule ? ruleName(rule, t) : t('editor.newTitle')}
         lead={rule ? undefined : t('editor.lead')}
       >
@@ -266,7 +267,7 @@ function Editor({
         </TopBarSlot>
         <form
           id="rule-form"
-          className={cn(gutter, 'grid max-w-200 gap-8')}
+          className={cn(gutter, 'grid gap-8')}
           onSubmit={(event) => {
             event.preventDefault()
             save()

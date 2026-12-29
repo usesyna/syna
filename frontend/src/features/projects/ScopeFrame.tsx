@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
@@ -13,6 +13,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { navTabClasses } from '@/components/ui/Tabs'
 import { useReviewCount } from '@/features/review/api'
+import { columnClass, FrameColumnContext } from '@/features/shell/column'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import type { ScopeTab } from './tabs'
@@ -60,6 +61,8 @@ export function ScopeFrame({
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const bar = useRef<HTMLElement>(null)
+  // The column of the page a project opens on, when it is not the one of the tools.
+  const [ownColumn, setOwnColumn] = useState<string | null>(null)
   const counted = tabs.includes('review')
   const reviewCount = useReviewCount(workspace.id, project?.id, counted).data
   // Whether the tab carries a count, not the count itself: filing an item does not scroll.
@@ -89,8 +92,8 @@ export function ScopeFrame({
 
   return (
     <div className={cn('flex flex-col', fill ? 'h-full min-h-0' : 'min-h-full')}>
-      <div className="shrink-0 px-4 pt-4 sm:px-8 sm:pt-6">
-        <header className="flex max-w-200 flex-wrap items-center gap-x-4 gap-y-3">
+      <div className={cn('shrink-0 px-4 pt-4 sm:px-8 sm:pt-6', columnClass, ownColumn)}>
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
             {leading}
             <div className="min-w-0">
@@ -112,7 +115,7 @@ export function ScopeFrame({
         <nav
           ref={bar}
           aria-label={project ? t('tabs.projectLabel', { name: title }) : t('tabs.allLabel')}
-          className="mt-4 flex max-w-200 gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:scroll-px-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
+          className="mt-4 flex gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:scroll-px-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
         >
           {shown.map((tab) => (
             <NavLink
@@ -161,7 +164,17 @@ export function ScopeFrame({
           ) : null}
         </nav>
       </div>
-      <div className={cn('flex flex-col', fill ? 'min-h-0 flex-1' : 'flex-1')}>{children}</div>
+      <FrameColumnContext.Provider value={setOwnColumn}>
+        <div
+          className={cn(
+            'flex flex-1 flex-col',
+            fill && 'min-h-0',
+            !fill && !ownColumn && columnClass,
+          )}
+        >
+          {children}
+        </div>
+      </FrameColumnContext.Provider>
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { TriangleAlert, Wrench } from 'lucide-react'
 import type { Level, Project } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { iconSm } from '@/components/ui/icon'
+import { columnClass } from '@/features/shell/column'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import type { Connection, Connector } from './api'
@@ -39,6 +40,7 @@ export function SourcesFrame({
   leading,
   meta,
   aside,
+  className,
   children,
 }: {
   title: ReactNode
@@ -50,10 +52,12 @@ export function SourcesFrame({
   meta?: ReactNode
   /** Beside the title on wide screens, under it on a phone, such as a search field. */
   aside?: ReactNode
+  /** A narrower column, for a form. */
+  className?: string
   children?: ReactNode
 }) {
   return (
-    <div className="pb-16">
+    <div className={cn('pb-16', columnClass, className)}>
       <header className={cn(gutter, 'flex flex-wrap items-start gap-x-6 gap-y-4 pt-4 sm:pt-6')}>
         <div className="flex min-w-0 flex-1 basis-80 items-start gap-4">
           {leading}

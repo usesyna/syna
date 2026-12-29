@@ -86,40 +86,38 @@ export function SkillAgentsPage() {
 
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
-      <div className="max-w-260">
-        <h2 className="font-display text-xl leading-snug font-semibold tracking-heading">
-          {t('agents.title')}
-        </h2>
-        <p className="mt-1 max-w-(--measure) text-fg-muted">{t('agents.lead')}</p>
-        <div className="mt-6 grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
-          <div role="group" aria-label={t('agents.clients')} className="grid content-start gap-1.5">
-            {CLIENTS.map(({ id, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={client === id}
-                onClick={() => setParams({ client: id }, { replace: true })}
-                className={cn(
-                  'flex items-start gap-3 rounded-md border px-3 py-2.5 text-left focus-visible:shadow-focus focus-visible:outline-none',
-                  client === id
-                    ? 'border-[color-mix(in_srgb,var(--color-secondary-text)_25%,transparent)] bg-secondary-soft'
-                    : 'border-transparent hover:bg-glass-hover',
-                )}
-              >
-                <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-muted" />
-                <span className="grid gap-0.5">
-                  <span className="text-sm font-semibold">{t(`agents.${id}.name`)}</span>
-                  <span className="text-xs text-fg-subtle">{t(`agents.${id}.short`)}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="min-w-0">
-            {client === 'zip' ? <ZipPanel /> : <ConnectPanel client={client} />}
-          </div>
+      <h2 className="font-display text-xl leading-snug font-semibold tracking-heading">
+        {t('agents.title')}
+      </h2>
+      <p className="mt-1 max-w-(--measure) text-fg-muted">{t('agents.lead')}</p>
+      <div className="mt-6 grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
+        <div role="group" aria-label={t('agents.clients')} className="grid content-start gap-1.5">
+          {CLIENTS.map(({ id, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={client === id}
+              onClick={() => setParams({ client: id }, { replace: true })}
+              className={cn(
+                'flex items-start gap-3 rounded-md border px-3 py-2.5 text-left focus-visible:shadow-focus focus-visible:outline-none',
+                client === id
+                  ? 'border-[color-mix(in_srgb,var(--color-secondary-text)_25%,transparent)] bg-secondary-soft'
+                  : 'border-transparent hover:bg-glass-hover',
+              )}
+            >
+              <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-muted" />
+              <span className="grid gap-0.5">
+                <span className="text-sm font-semibold">{t(`agents.${id}.name`)}</span>
+                <span className="text-xs text-fg-subtle">{t(`agents.${id}.short`)}</span>
+              </span>
+            </button>
+          ))}
         </div>
-        <Comparison />
+        <div className="min-w-0">
+          {client === 'zip' ? <ZipPanel /> : <ConnectPanel client={client} />}
+        </div>
       </div>
+      <Comparison />
     </div>
   )
 }

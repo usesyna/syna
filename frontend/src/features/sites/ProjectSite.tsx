@@ -127,7 +127,7 @@ function SiteForm({
     ) ?? []
 
   return (
-    <div className="w-full max-w-225 px-4 pb-8 sm:px-8">
+    <div className="w-full px-4 pb-8 sm:px-8">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-5">
         <span
           className={cn(

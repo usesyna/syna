@@ -19,8 +19,10 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { navTabClasses } from '@/components/ui/Tabs'
 import { canEditIn } from '@/features/pages/roles'
 import { useRefusal } from '@/features/projects/scope'
+import { columnClass } from '@/features/shell/column'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import type { Skill } from './api'
@@ -93,7 +95,7 @@ export function SkillLayout() {
 
   return (
     <SkillContext.Provider value={{ skill: skill.data, project, workspace }}>
-      <div className="flex min-h-full flex-col">
+      <div className={cn('flex min-h-full flex-col', columnClass)}>
         <SkillHeader skill={skill.data} project={project} workspace={workspace} onGone={refuse} />
         <div className="flex-1">
           <SkillRefusal.Provider value={refuse}>
@@ -216,7 +218,7 @@ function SkillHeader({
       {skill.trashed_at ? (
         <div
           role="status"
-          className="mt-4 flex max-w-260 flex-wrap items-center gap-3 rounded-md border border-border bg-subtle px-4 py-3 text-sm"
+          className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-border bg-subtle px-4 py-3 text-sm"
         >
           <Trash2 aria-hidden className={`${iconSm} text-fg-subtle`} />
           <span className="flex-1">{t('header.trashed')}</span>
@@ -238,7 +240,7 @@ function SkillHeader({
       ) : null}
       <nav
         aria-label={t('tabs.label', { name: skill.name })}
-        className="mt-4 flex max-w-260 gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
+        className="mt-4 flex gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab) => (
           <NavLink key={tab.to} to={tab.to} end={tab.end} className={navTabClasses}>
@@ -272,7 +274,7 @@ function SkillHeader({
 function SkillSkeleton() {
   const { t } = useTranslation()
   return (
-    <div aria-busy className="grid gap-4 px-4 pt-4 sm:px-8 sm:pt-6">
+    <div aria-busy className={cn('grid gap-4 px-4 pt-4 sm:px-8 sm:pt-6', columnClass)}>
       <span className="sr-only">{t('ui.loading')}</span>
       <Skeleton className="h-4 w-32" />
       <Skeleton className="h-7 w-64" />

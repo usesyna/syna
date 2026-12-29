@@ -1040,7 +1040,7 @@ function ProjectFiles({ project }: { project: Project }) {
         <div
           aria-busy={busy || undefined}
           className={cn(
-            'max-w-270 px-4 pt-1.5 transition-opacity duration-(--duration-fast) sm:px-8',
+            'px-4 pt-1.5 transition-opacity duration-(--duration-fast) sm:px-8',
             busy && 'opacity-60',
           )}
         >
@@ -1187,7 +1187,7 @@ function ProjectFiles({ project }: { project: Project }) {
 function TrashLine() {
   const { t } = useTranslation('files')
   return (
-    <div className="max-w-270 px-4 pt-5 pb-4 sm:px-8">
+    <div className="px-4 pt-5 pb-4 sm:px-8">
       <p className="font-display text-2xl leading-[1.1] font-semibold tracking-heading">
         {t('library.trash.title')}
       </p>

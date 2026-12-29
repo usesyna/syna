@@ -46,7 +46,7 @@ export function SkillVersionsPage() {
 
   if (versions.isPending) {
     return (
-      <div aria-busy className="grid max-w-260 gap-3 px-4 pt-6 sm:px-8">
+      <div aria-busy className="grid gap-3 px-4 pt-6 sm:px-8">
         <span className="sr-only">{t('versions.loading')}</span>
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-16 w-full" />
@@ -66,37 +66,35 @@ export function SkillVersionsPage() {
 
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
-      <div className="max-w-260">
-        {list.length === 0 ? (
-          <EmptyState title={t('versions.none')} description={t('versions.noneBody')} />
-        ) : (
-          <>
-            <CompareBar
-              key={`${from ?? ''}:${to ?? ''}`}
+      {list.length === 0 ? (
+        <EmptyState title={t('versions.none')} description={t('versions.noneBody')} />
+      ) : (
+        <>
+          <CompareBar
+            key={`${from ?? ''}:${to ?? ''}`}
+            versions={list}
+            from={from}
+            to={to}
+            onCompare={compare}
+            onClear={() => setParams(new URLSearchParams())}
+          />
+          {to ? (
+            <Comparison from={from} to={to === DRAFT ? null : to} versions={list} />
+          ) : (
+            <VersionList
               versions={list}
-              from={from}
-              to={to}
-              onCompare={compare}
-              onClear={() => setParams(new URLSearchParams())}
+              onCompare={(version) => {
+                const older = list.find(
+                  (item) => item.number < version.number && item.state === 'approved',
+                )
+                compare(older?.id ?? null, version.id)
+              }}
+              onRollback={setRollingBack}
+              onSuspend={() => setSuspending(true)}
             />
-            {to ? (
-              <Comparison from={from} to={to === DRAFT ? null : to} versions={list} />
-            ) : (
-              <VersionList
-                versions={list}
-                onCompare={(version) => {
-                  const older = list.find(
-                    (item) => item.number < version.number && item.state === 'approved',
-                  )
-                  compare(older?.id ?? null, version.id)
-                }}
-                onRollback={setRollingBack}
-                onSuspend={() => setSuspending(true)}
-              />
-            )}
-          </>
-        )}
-      </div>
+          )}
+        </>
+      )}
       {rollingBack ? (
         <RollbackDialog
           version={rollingBack}
