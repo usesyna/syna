@@ -1100,7 +1100,7 @@
       "nameRequired": "Write the name of the model.",
       "address": "Address",
       "addressHelp": "Empty: the provider's public one",
-      "addressHttps": "The address has to start with https://.",
+      "addressHttps": "The address has to start with https:// or http://.",
       "key": "Key",
       "keyEmpty": "Empty: the server's",
       "keyKept": "Empty: the current one stays",

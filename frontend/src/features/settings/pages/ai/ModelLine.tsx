@@ -248,7 +248,8 @@ function ModelForm({
   const [checked, setChecked] = useState(false)
   const url = address.trim()
   const modelError = model.trim() ? undefined : t('wsAi.model.nameRequired')
-  const urlError = url && !url.startsWith('https://') ? t('wsAi.model.addressHttps') : undefined
+  // Plain http is for the hosts the operator allows: the server knows them, and says so.
+  const urlError = url && !/^https?:\/\//.test(url) ? t('wsAi.model.addressHttps') : undefined
 
   const submit = useMutation({
     mutationFn: () =>

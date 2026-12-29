@@ -125,6 +125,22 @@ it('sends back that the model accepts tools when another field is changed', asyn
   )
 })
 
+it('sends a plain http address: only the server knows the hosts it allows', async () => {
+  const user = userEvent.setup()
+  const { sent } = showPage(AiPage, answers(null))
+  await user.click(await screen.findByRole('button', { name: /^Advanced/ }))
+  await user.click(await screen.findByRole('button', { name: /^Model for answers/ }))
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const dialog = await screen.findByRole('dialog')
+  const address = within(dialog).getByDisplayValue('https://models.example.com/v1')
+  await user.clear(address)
+  await user.type(address, 'http://ollama:11434/v1')
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(sent[0]).toMatchObject({ method: 'PUT', body: { base_url: 'http://ollama:11434/v1' } }),
+  )
+})
+
 it('shows the rules to a member without asking for what only managers read', async () => {
   workspace.role = 'editor'
   showPage(AiPage, answers(10))

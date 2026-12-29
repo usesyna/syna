@@ -1100,7 +1100,7 @@
       "nameRequired": "Scrivi il nome del modello.",
       "address": "Indirizzo",
       "addressHelp": "Vuoto: quello pubblico del fornitore",
-      "addressHttps": "L'indirizzo deve cominciare con https://.",
+      "addressHttps": "L'indirizzo deve cominciare con https:// o http://.",
       "key": "Chiave",
       "keyEmpty": "Vuota: quella del server",
       "keyKept": "Vuota: resta quella di adesso",
