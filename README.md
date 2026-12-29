@@ -41,6 +41,8 @@ docker compose exec api syna admin setup-token
 
 Your Home offers a sample company to explore, which you can remove in one click.
 
+**Or let your assistant do it.** Add the [install-syna](skills/install-syna/SKILL.md) skill with `npx skills add usesyna/syna --skill install-syna`, then ask it to install Syna. It never asks for your keys: you paste them in the file yourself.
+
 - [Quick start](https://usesyna.com/docs/quick-start/): the sample company, an agent and a model, in about ten minutes.
 - [Installation](https://usesyna.com/docs/operate/install/): a real server, with a domain, HTTPS, backups and upgrades.
 

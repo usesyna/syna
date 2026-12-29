@@ -328,6 +328,7 @@ packages/connector-sdk/  connector interface
 connectors/              connector plugins (github, jira, webhook, ...)
 frontend/                web UI
 design/                  reference mockups and tokens
+skills/                  skills for assistants, such as the one that installs Syna
 docker-compose.yml       development database
 docker-compose.prod.yml  production stack (images in docker/)
 docker-compose.build.yml the same stack with images built from the checkout

@@ -39,4 +39,5 @@ First public release, under the GNU AGPL-3.0, with no limits on users or feature
 
 ### 🏠 Self-hosting
 
+- A skill that has your assistant install and configure Syna with you.
 - Docker Compose on amd64 and arm64, backup and restore, English and Italian, no telemetry.

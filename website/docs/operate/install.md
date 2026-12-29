@@ -15,6 +15,8 @@ Syna runs with Docker Compose from two files: `docker-compose.yml`, the stack, a
 
 ## Install
 
+Your assistant can do it for you, from the requirements to the first account: add the [install-syna](https://github.com/usesyna/syna/tree/main/skills/install-syna) skill with `npx skills add usesyna/syna --skill install-syna`, then ask it to install Syna. It never asks for your keys: you paste them in the file yourself.
+
 ### 1. Download the files and generate the secrets
 
 Both files are attached to every [release](https://github.com/usesyna/syna/releases), already set to run that version.
