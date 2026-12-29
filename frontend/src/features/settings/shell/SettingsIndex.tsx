@@ -27,7 +27,13 @@ import { pageClosed, SERVER_PAGES, workspacePages, YOU_PAGES } from '../lines/re
 import type { PageId } from '../lines/registry'
 import { useWorkspaceMembers } from './frame'
 import { PageIcon } from './icons'
-import { returnAddress, setSettingsQuery, useSettingsQuery, useSettingsSearchFocus } from './memory'
+import {
+  returnAddress,
+  setSettingsQuery,
+  takeSettingsSearchFocus,
+  useSettingsQuery,
+  useSettingsSearchFocus,
+} from './memory'
 import { placeWorkspace, settingsPlace } from './registry'
 import { useSettingsSearch } from './search'
 import type { SettingsSearch } from './search'
@@ -79,11 +85,9 @@ export function SettingsSearchField({ className }: { className?: string }) {
   const { t } = useTranslation('settings')
   const query = useSettingsQuery()
   const asked = useSettingsSearchFocus()
-  const seen = useRef(asked)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (seen.current === asked) return
-    seen.current = asked
+    if (!takeSettingsSearchFocus()) return
     const input = box.current?.querySelector('input')
     input?.focus()
     input?.select()

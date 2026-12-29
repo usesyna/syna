@@ -86,6 +86,18 @@ export function setSettingsQuery(query: string): void {
   if (query !== search.query) publish({ ...search, query })
 }
 
+let answered = 0
+
+/**
+ * Whether the search was asked for and no field has answered yet. A field asks when it appears
+ * too: the shortcut may be pressed before Settings is on screen.
+ */
+export function takeSettingsSearchFocus(): boolean {
+  if (answered === search.focus) return false
+  answered = search.focus
+  return true
+}
+
 /** Puts the cursor in the search field, wherever it is on screen. */
 export function focusSettingsSearch(): void {
   publish({ ...search, focus: search.focus + 1 })
