@@ -1,6 +1,6 @@
 ---
 title: Guests
-description: Invite people from outside the company into named channels, share single pages with them, know what they can and cannot reach, and make a guest a member when the time comes.
+description: Invite people from outside the company into named channels, share single pages with them, and make a guest a member when the time comes.
 ---
 
 A guest is someone from another company who takes part in some of your channels: a client, a contractor, a partner. For someone from outside who works in a whole project, invite an [external person](people.md#invite-someone-from-outside-the-company) instead. A guest is a member of the workspace with the role `guest`, and that role reaches almost nothing: those channels, and the single pages and databases somebody shares with them.

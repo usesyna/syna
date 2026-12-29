@@ -1,6 +1,6 @@
 ---
 title: Who can do what
-description: Share the administration of a workspace among several people, and decide who can create projects, publish, export, invite guests, connect sources and apps, and create agents.
+description: Share the administration of a workspace, and decide who can create projects and agents, publish, export, invite guests and connect sources.
 ---
 
 This page is for the owners and admins of a company workspace. Two things are here: **duties**, which give a part of the administration to somebody who is not an admin, and **what each person can do**, seven permissions that you turn on for everybody, for some, or for nobody. Neither opens a project, a page or a level to anybody: what a person reads is decided in [People](people.md).

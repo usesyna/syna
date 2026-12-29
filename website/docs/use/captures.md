@@ -1,6 +1,6 @@
 ---
 title: Captures
-description: Keep a link, a passage, a photo, a voice note or a thought in a private inbox while you do something else, from Syna, a bookmarklet, the installed app or a phone shortcut, and file it into a project later.
+description: Keep a link, a photo, a voice note or a thought in a private inbox, from Syna, a bookmarklet or your phone, and file it into a project later.
 ---
 
 Captures are your inbox for things worth keeping: a web page, a passage you selected, a photo, something you said aloud, a note to yourself. You drop them in without choosing where they go, and file them into a project when you have a moment. Only you see your captures: not workspace owners or admins, not instance admins. A capture is not searchable or citable until you file it.

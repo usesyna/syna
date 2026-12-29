@@ -1,7 +1,7 @@
 ---
 title: Review inbox and knowledge health
 nav: Review and health
-description: Approve the facts Syna extracted, fix what people reported, and keep pages and answers trustworthy with the pages to review, the contradictions and the questions nobody could answer.
+description: Approve the facts Syna extracted, fix what people reported, and keep pages and answers trustworthy.
 ---
 
 Two places help the people who write keep the knowledge true. The **review inbox** holds what waits for a person's decision: extracted facts and reported items. **Knowledge health** shows what is getting old, missing or in disagreement: pages nobody has checked for a long time, questions Ask Syna could not answer and contradictions.

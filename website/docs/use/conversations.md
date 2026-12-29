@@ -1,6 +1,6 @@
 ---
 title: Conversations
-description: Talk in channels and direct conversations next to the work: threads, mentions, reactions, pins, saved and scheduled messages, search, your status, and asking Syna in a thread.
+description: Talk in channels and direct conversations next to the work, with threads, voice messages, polls and search.
 ---
 
 Conversations are where a team talks: a channel for a project, a direct conversation between two people, a group of a few. They sit in the same workspace as the pages and memory they are about, and what is said in them can become searchable knowledge for exactly the people who can read it.

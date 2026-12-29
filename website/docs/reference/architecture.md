@@ -1,7 +1,7 @@
 ---
 title: Architecture and design reference
 nav: Architecture
-description: The detailed design of Syna, with who it is built for, its components, tenancy, roles and confidentiality levels, every product area, editions, repository layout, development and conventions.
+description: The detailed design of Syna: who it is for, its components, tenancy, roles and confidentiality levels, repository layout and conventions.
 ---
 
 This is the detailed design reference of Syna, written for contributors and operators. It describes how each part of the product works and the rules the code follows; the other pages of this documentation explain how to use and run it.
