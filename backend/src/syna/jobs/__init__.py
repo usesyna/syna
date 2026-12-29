@@ -75,9 +75,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
-from procrastinate.exceptions import AlreadyEnqueued, UniqueViolation
-from procrastinate.jobs import Job, Status
-from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT, JobManager
+from procrastinate.exceptions import AlreadyEnqueued
+from procrastinate.jobs import Job
+from procrastinate.manager import JobManager
 from pydantic_core import to_jsonable_python
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -127,15 +127,23 @@ class _JobManager(JobManager):
         """The retry a worker asks for after a failed run. One job per queueing lock
         waits at a time, so this one cannot wait next to another: it leaves the queue when
         that one does the same work, and is kept as failed when it does something else."""
-        try:
-            await super().retry_job(job, *args, **kwargs)
-        except UniqueViolation as exc:
-            if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
-                raise
+        await super().retry_job(job, *args, **kwargs)
+        if job.queueing_lock is None:
+            return
+        async with SessionLocal() as session:
+            # The queue closes as failed the job it cannot put back next to the other.
+            closed = await session.scalar(
+                text("SELECT status = 'failed' FROM procrastinate_jobs WHERE id = :id"),
+                {"id": job.id},
+            )
+            if not closed:
+                return
             logger.info("Job %s is not retried: %s is queued already", job.id, job.queueing_lock)
-            async with SessionLocal() as session:
-                done_by_the_other = await same_work_waits(session, job.id)
-            await self.finish_job(job, Status.FAILED, delete_job=done_by_the_other)
+            if await same_work_waits(session, job.id):
+                await session.execute(
+                    text("DELETE FROM procrastinate_jobs WHERE id = :id"), {"id": job.id}
+                )
+                await session.commit()
 
 
 # The connector opens its pool only in the worker; enqueueing uses the caller's connection.
