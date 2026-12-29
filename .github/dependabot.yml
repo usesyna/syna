@@ -1,4 +1,5 @@
 # Weekly, one grouped pull request per ecosystem, so updates do not flood CI.
+# A major release of a library comes in a pull request of its own.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -18,6 +19,7 @@ updates:
     groups:
       python:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: npm
     directory: /frontend
@@ -27,6 +29,11 @@ updates:
     groups:
       frontend:
         patterns: ["*"]
+        exclude-patterns: ["@blocknote/*"]
+        update-types: ["minor", "patch"]
+      # The editor changes behaviour in its minor releases: it is tried by itself.
+      editor:
+        patterns: ["@blocknote/*"]
 
   # Base images of docker/*.Dockerfile, pinned to exact versions.
   - package-ecosystem: docker
