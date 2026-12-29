@@ -3,7 +3,7 @@
 # proxies the API. Build from the repository root: docker build -f docker/web.Dockerfile .
 
 # The bundle is the same on every platform: it is built on the builder's own.
-FROM --platform=$BUILDPLATFORM node:26.15.0-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26.15.1-alpine AS build
 ARG PNPM_VERSION=12.18.0
 RUN npm install --global --no-audit --no-fund pnpm@${PNPM_VERSION}
 WORKDIR /frontend
