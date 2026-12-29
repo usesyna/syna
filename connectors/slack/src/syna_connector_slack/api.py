@@ -21,6 +21,9 @@ from .config import SlackConfig, SlackSecrets
 
 API = "https://slack.com/api"
 PAGE_SIZE = 200
+#: The limits of Slack are per minute: a sync waits this long, this many times for a request.
+LONGEST_WAIT = 60.0
+WAITS = 3
 
 type SlackContext = Context[SlackConfig, SlackSecrets]
 
@@ -150,11 +153,27 @@ async def pages(
     *,
     channel: str = "the channel",
     allow: Collection[str] = (),
+    patient: bool = False,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Every page of a listing that paginates with ``response_metadata.next_cursor``."""
+    """Every page of a listing that paginates with ``response_metadata.next_cursor``.
+
+    A sync is ``patient``: it waits out the limits per minute, which would otherwise make it
+    read the first pages again at every attempt.
+    """
     params = dict(params)
+    waits = 0
     while True:
-        data = await call(ctx, method, params, channel=channel, allow=allow)
+        try:
+            data = await call(ctx, method, params, channel=channel, allow=allow)
+        except RateLimitedError as refused:
+            delay = LONGEST_WAIT if refused.retry_after is None else refused.retry_after
+            if not patient or delay > LONGEST_WAIT or waits >= WAITS:
+                raise
+            ctx.logger.info("Slack asked to slow down, waiting %.0f seconds", delay)
+            await ctx.sleep(delay)
+            waits += 1
+            continue
+        waits = 0
         yield data
         following = (data.get("response_metadata") or {}).get("next_cursor")
         if not data.get("ok") or not following:

@@ -1,3 +1,4 @@
+import httpx
 import pytest
 from slack_fakes import GENERAL, WORKSPACE, Slack, at
 from syna_connector_sdk import PermissionLostError, RateLimitedError
@@ -441,3 +442,47 @@ async def test_server_errors_are_retried_then_reported_as_temporary():
 
     with pytest.raises(TransientError):
         await down.tester().pull()
+
+
+def limited(slack: Slack, method: str, budget: int, retry_after: int) -> list[int]:
+    """Let ``budget`` calls of a method through, then answer that there were too many."""
+    left, answer = [budget], slack.source.transport.handler
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(method):
+            if left[0] <= 0:
+                return httpx.Response(429, headers={"Retry-After": str(retry_after)})
+            left[0] -= 1
+        return answer(request)
+
+    slack.source.transport = httpx.MockTransport(handle)
+    return left
+
+
+async def test_threads_read_before_a_long_limit_are_not_read_again():
+    slack = Slack()
+    for number in range(1, 26):
+        root = at("2026-03-10", "09:00", number)
+        slack.post(root, f"question {number}")
+        slack.reply(root, at("2026-03-10", "10:00", number), "answer")
+    left = limited(slack, "conversations.replies", 12, retry_after=300)
+
+    stopped = await slack.tester().pull(raise_errors=False)
+    assert isinstance(stopped.error, RateLimitedError)
+    assert len(stopped.upserts) == 12
+    assert len(stopped.cursor["channels"][GENERAL]["threads"]) == 12
+
+    left[0] = 13
+    resumed = await slack.tester().pull(stopped.cursor)
+    assert len(resumed.upserts) == 13
+    assert len({item.external_id for item in stopped.upserts + resumed.upserts}) == 25
+
+
+async def test_a_sync_waits_out_a_limit_of_up_to_a_minute():
+    slack = Slack()
+    slack.post(at("2026-03-12", "09:00"), "hello")
+    slack.fail("conversations.history", status=429, headers={"Retry-After": "45"}, times=2)
+    run = slack.tester()
+    result = await run.pull()
+    assert run.sleeps == [45.0, 45.0]
+    assert len(result.upserts) == 1

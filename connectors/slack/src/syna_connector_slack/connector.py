@@ -17,6 +17,7 @@ from syna_connector_sdk import (
     ItemUpsert,
     Manifest,
     PermissionLostError,
+    RateLimitedError,
     Resource,
     WebhookRejectedError,
     WebhookRequest,
@@ -55,6 +56,8 @@ from .mapping import (
 from .version import __version__
 from .webhook import Change, parse_event, url_verification_challenge, verify
 
+#: Threads read before saving which ones were.
+THREADS_BATCH = 10
 #: How far back every sync reads again, to pick up edits, deletions and late replies.
 OVERLAP = timedelta(days=7)
 #: Longest stretch of history read before saving the position.
@@ -264,7 +267,7 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
         while start < now:
             end = min(start + WINDOW, now)
             async for event in self._pull_window(
-                ctx, workspace, channel, users, (start, end), threads, days
+                ctx, workspace, channel, users, (start, end), threads, days, cursor
             ):
                 yield event
             # Only what the next sync reads again is worth remembering.
@@ -286,34 +289,40 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
         span: tuple[datetime, datetime],
         threads: dict[str, str],
         days: set[str],
+        cursor: dict[str, Any],
     ) -> AsyncIterator[Event]:
         """The items of a stretch of whole days, from the messages Slack holds now."""
         start, end = span
-        messages = await self._history(ctx, channel, start, end)
+        messages = await self._history(ctx, channel, start, end, patient=True) or []
         top = [message for message in messages if is_top_level(message)]
-        replies: dict[str, list[dict[str, Any]]] = {}
+        renderer = Renderer(workspace, channel, users)
+        read = 0
         for root in (message for message in top if has_replies(message)):
             signature = thread_signature(root)
             if threads.get(root["ts"]) == signature:
                 continue  # Nothing was added, removed or edited since it was read.
-            thread = await self._replies(ctx, channel, root["ts"])
-            if thread is not None:
-                replies[root["ts"]] = thread
-                threads[root["ts"]] = signature
+            try:
+                thread = await self._replies(ctx, channel, root["ts"], patient=True)
+                if thread is None:
+                    continue
+                await self._names(ctx, users, thread)
+            except RateLimitedError:
+                # Each thread takes a request: the ones read so far are not read again.
+                yield Checkpoint(cursor)
+                raise
+            item = renderer.thread_item(thread)
+            yield ItemUpsert(item) if item else ItemDelete(thread_item_id(channel.id, root["ts"]))
+            threads[root["ts"]] = signature
+            read += 1
+            if read % THREADS_BATCH == 0:
+                yield Checkpoint(cursor)
         plain = [message for message in top if not has_replies(message)]
         for message in plain:
             if threads.pop(message["ts"], None) is not None:
                 # It was a thread and lost its last reply: only a message remains.
                 yield ItemDelete(thread_item_id(channel.id, message["ts"]))
-        await self._names(ctx, users, plain + [m for thread in replies.values() for m in thread])
-        renderer = Renderer(workspace, channel, users)
+        await self._names(ctx, users, plain)
 
-        for thread in replies.values():
-            item = renderer.thread_item(thread)
-            if item:
-                yield ItemUpsert(item)
-            else:
-                yield ItemDelete(thread_item_id(channel.id, thread[0]["ts"]))
         day = start.date()
         while day < end.date() or (day == end.date() and end.time() != time.min):
             item = renderer.day_item(day, [m for m in plain if day_of(m["ts"]) == day])
@@ -491,6 +500,7 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
         end: datetime,
         *,
         max_pages: int | None = None,
+        patient: bool = False,
     ) -> list[dict[str, Any]] | None:
         """Top-level messages sent from ``start`` up to ``end``, oldest first.
 
@@ -505,7 +515,9 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
         }
         found: dict[str, dict[str, Any]] = {}
         count = 0
-        async for page in pages(ctx, "conversations.history", params, channel=_label(channel)):
+        async for page in pages(
+            ctx, "conversations.history", params, channel=_label(channel), patient=patient
+        ):
             count += 1
             for message in page.get("messages", []):
                 # Slack includes both ends of the range.
@@ -516,7 +528,7 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
         return sorted(found.values(), key=lambda message: float(message["ts"]))
 
     async def _replies(
-        self, ctx: SlackContext, channel: Channel, thread_ts: str
+        self, ctx: SlackContext, channel: Channel, thread_ts: str, *, patient: bool = False
     ) -> list[dict[str, Any]] | None:
         """A thread, first message included, oldest first; ``None`` when it no longer exists."""
         params = {"channel": channel.id, "ts": thread_ts, "limit": PAGE_SIZE}
@@ -527,6 +539,7 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
             params,
             channel=_label(channel),
             allow=("thread_not_found",),
+            patient=patient,
         ):
             if not page.get("ok"):
                 return None
