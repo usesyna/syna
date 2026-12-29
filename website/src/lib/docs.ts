@@ -34,6 +34,8 @@ export interface DocPage {
   nav?: string;
   description: string;
   section: string;
+  /** The source, for the plain text copy of the documentation. */
+  markdown: string;
   html: string;
   headings: Heading[];
 }
@@ -170,7 +172,7 @@ export function loadDocs() {
       .replace('<!-- generated: agent-tools -->', () => agentToolsReference(REPO));
     const { html, headings } = renderMarkdown(slug, markdown);
     const section = nav.find((group) => group.pages.includes(slug))!.title;
-    pages.set(slug, { slug, url: docUrl(slug), title: data.title, nav: data.nav, description: data.description || '', section, html, headings });
+    pages.set(slug, { slug, url: docUrl(slug), title: data.title, nav: data.nav, description: data.description || '', section, markdown, html, headings });
   }
   cache = { nav, order, pages };
   return cache;
