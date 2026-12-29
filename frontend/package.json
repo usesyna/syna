@@ -18,10 +18,10 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@blocknote/core": "0.57.0",
-    "@blocknote/mantine": "0.57.0",
-    "@blocknote/react": "0.57.0",
-    "@blocknote/xl-multi-column": "0.57.0",
+    "@blocknote/core": "0.59.0",
+    "@blocknote/mantine": "0.59.0",
+    "@blocknote/react": "0.59.0",
+    "@blocknote/xl-multi-column": "0.59.0",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-html": "^6.4.12",
     "@codemirror/language": "^6.13.1",
