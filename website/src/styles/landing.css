@@ -31,7 +31,7 @@
 .fs.under{visibility:visible}
 .fs.on{visibility:visible;z-index:1}
 .chapters{display:flex;gap:4px;list-style:none;margin:0;padding:4px;border-radius:980px;background:#f0f0f2}
-.chapters button{font-size:15px;letter-spacing:-.016em;color:var(--muted);padding:8px 18px;border-radius:980px;transition:color .3s var(--e-std),background-color .3s var(--e-std)}
+.chapters button{font-size:15px;letter-spacing:-.016em;color:#636368;padding:8px 18px;border-radius:980px;transition:color .3s var(--e-std),background-color .3s var(--e-std)}
 .chapters button:hover{color:var(--fg)}
 .chapters button[aria-current=true]{color:var(--fg);background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .caps{display:grid;text-align:center}

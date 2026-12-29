@@ -99,7 +99,7 @@ footer .cols a{color:#424245;text-decoration:none}
 footer .cols a:hover{color:var(--fg);text-decoration:underline}
 footer .last{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-wrap:wrap;gap:8px 24px;color:var(--muted);align-items:center}
 footer .last .lang{margin-left:auto}
-footer .last .lang a{color:var(--fg);opacity:.8;text-decoration:none}
+footer .last .lang a{color:var(--fg);text-decoration:underline;text-underline-offset:3px}
 footer .last .lang b{font-weight:600;color:var(--fg)}
 
 /* tilt and light: very small */
