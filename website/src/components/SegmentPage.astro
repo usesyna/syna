@@ -1,6 +1,7 @@
 ---
 // A "for" page in draft G's language: the person, the pain, what Syna gives, four moments, a call to action.
 import Base from '../layouts/Base.astro';
+import { breadcrumbs } from '../lib/schema';
 import '../styles/pages.css';
 import Lines from './landing/Lines.astro';
 import GithubCta from './GithubCta.astro';
@@ -13,7 +14,7 @@ const { locale, segment } = Astro.props;
 const s = segments[locale][segment];
 const others = landing[locale].teams.items.filter((item) => item.href !== `/for/${segment}/`);
 ---
-<Base locale={locale} title={s.meta.title} description={s.meta.description} path={`/for/${segment}/`}>
+<Base locale={locale} title={s.meta.title} description={s.meta.description} path={`/for/${segment}/`} schema={[breadcrumbs([{ name: 'Syna', path: localize('/', locale) }, { name: s.meta.title.split(' · ')[0], path: localize(`/for/${segment}/`, locale) }])]}>
   <main id="main">
     <section class="s-dark page-hero" data-nav="dark">
       <div class="wrap center">

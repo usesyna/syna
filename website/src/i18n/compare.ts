@@ -5,9 +5,9 @@ import type { Locale } from './ui';
 
 const en = {
   meta: {
-    title: 'Syna compared · Notion, Slack, Huly, AFFiNE, AppFlowy, Anytype, Outline, Docmost, Mattermost',
+    title: 'Self-hosted alternatives to Notion and Slack, compared · Syna',
     description:
-      'How Syna compares with nine tools teams use for docs, chat or both: hosting, licence, databases, chat, MCP, permissions for AI, connectors and limits. Every cell links to its source.',
+      'Syna next to Notion, Slack, Huly, AFFiNE, AppFlowy, Anytype, Outline, Docmost and Mattermost: hosting, licence, chat, MCP and limits, with a source for each cell.',
   },
   lines: ['Syna and the', 'tools you know.'],
   lede: 'Nine tools teams pick for docs, chat or both. <strong>Every cell links to where it was checked.</strong> What we could not confirm says unknown.',
@@ -38,9 +38,9 @@ export type CompareCopy = typeof en;
 
 const it: CompareCopy = {
   meta: {
-    title: 'Syna a confronto · Notion, Slack, Huly, AFFiNE, AppFlowy, Anytype, Outline, Docmost, Mattermost',
+    title: 'Alternative self-hosted a Notion e Slack a confronto · Syna',
     description:
-      'Come si confronta Syna con nove strumenti che i team usano per documenti, chat o entrambi: hosting, licenza, database, chat, MCP, permessi per l’AI, connettori e limiti. Ogni cella rimanda alla sua fonte.',
+      'Syna accanto a Notion, Slack, Huly, AFFiNE, AppFlowy, Anytype, Outline, Docmost e Mattermost: hosting, licenza, chat, MCP e limiti, con una fonte per ogni cella.',
   },
   lines: ['Syna e gli strumenti', 'che conosci.'],
   lede: 'Nove strumenti che i team scelgono per documenti, chat o entrambi. <strong>Ogni cella rimanda a dove è stata verificata.</strong> Quello che non abbiamo potuto confermare è segnato come non noto.',

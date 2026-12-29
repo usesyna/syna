@@ -13,6 +13,7 @@ import Apps from './landing/Apps.astro';
 import SelfHost from './landing/SelfHost.astro';
 import Closing from './landing/Closing.astro';
 import { landing } from '../i18n/landing';
+import { questions, software, website } from '../lib/schema';
 import type { Locale } from '../i18n/ui';
 
 interface Props { locale: Locale }
@@ -36,7 +37,7 @@ const data = {
   unverified: d.unverified,
 };
 ---
-<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/" nav="landing">
+<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/" nav="landing" schema={[website(locale), software(locale, t.meta.description), questions(t.faq.items as [string, string][])]}>
   <link slot="head" rel="preload" as="image" href="/img/hero-sh.webp" imagesrcset="/img/hero-sh-1x.webp 971w, /img/hero-sh.webp 1942w, /img/hero-sh-full.webp 2331w" imagesizes="(max-width: 700px) 75vw, 960px" fetchpriority="high" />
   <main id="main">
     <Hero t={t} locale={locale} />

@@ -7,6 +7,7 @@ import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
 import { beaconToken, site } from '../config';
 import { localize, ui, type Locale } from '../i18n/ui';
+import { graph, type Thing } from '../lib/schema';
 
 interface Props {
   locale: Locale;
@@ -22,6 +23,8 @@ interface Props {
   bodyClass?: string;
   noindex?: boolean;
   themeColor?: string;
+  /** What the page is, for search engines and assistants (lib/schema.ts). */
+  schema?: Thing[];
 }
 const {
   locale,
@@ -34,6 +37,7 @@ const {
   bodyClass,
   noindex = false,
   themeColor = '#000000',
+  schema = [],
 } = Astro.props;
 const t = ui[locale];
 const url = (l: Locale) => new URL(localize(path, l), site).href;
@@ -85,6 +89,7 @@ const isDocs = nav === 'docs';
   <script is:inline>(function(){var r=document.documentElement,t=null;try{t=localStorage.getItem("syna-site-theme")}catch(e){}if(t==="dark"||t==="light")r.dataset.theme=t})();</script>
 )}
 <script is:inline>document.documentElement.classList.add('js');if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('rm');</script>
+{schema.length > 0 && <script is:inline type="application/ld+json" set:html={graph(schema)} />}
 <slot name="head" />
 </head>
 <body class={bodyClass}>

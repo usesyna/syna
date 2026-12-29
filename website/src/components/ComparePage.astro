@@ -1,11 +1,12 @@
 ---
 // The comparison, rendered from src/data/compare.json. Each cell's source is a numbered footnote.
 import Base from '../layouts/Base.astro';
+import { breadcrumbs } from '../lib/schema';
 import '../styles/pages.css';
 import Lines from './landing/Lines.astro';
 import data from '../data/compare.json';
 import { compare } from '../i18n/compare';
-import type { Locale } from '../i18n/ui';
+import { localize, type Locale } from '../i18n/ui';
 
 interface Props { locale: Locale }
 const { locale } = Astro.props;
@@ -44,7 +45,7 @@ const tagline = (p: Product) => t.taglines[p.name] ?? p.tagline_one_line;
 const summary = (p: Product) => t.summaries[p.name] ?? p.fair_summary ?? '';
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 ---
-<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/compare/">
+<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/compare/" schema={[breadcrumbs([{ name: 'Syna', path: localize('/', locale) }, { name: locale === 'it' ? 'Confronto' : 'Comparison', path: localize('/compare/', locale) }])]}>
   <main id="main">
     <section class="s-dark page-hero short" data-nav="dark">
       <div class="wrap center">

@@ -4,6 +4,7 @@ import Base from '../../layouts/Base.astro';
 import DocsSidebar from '../../components/DocsSidebar.astro';
 import '../../styles/docs.css';
 import { loadDocs, type DocPage } from '../../lib/docs';
+import { article, breadcrumbs } from '../../lib/schema';
 
 export function getStaticPaths() {
   const { order } = loadDocs();
@@ -22,9 +23,22 @@ const previous: DocPage | null = at > 0 ? pages.get(order[at - 1])! : null;
 const next: DocPage | null = at < order.length - 1 ? pages.get(order[at + 1])! : null;
 const page = pages.get(slug)!;
 const toc = page.headings.length > 24 ? page.headings.filter((h) => h.depth === 2) : page.headings;
-const title = slug === 'index' ? 'Syna documentation' : `${page.title} · Syna documentation`;
+// Two pages of different sections may share a name: the section tells them apart.
+const shared = [...pages.values()].some((other) => other !== page && other.title === page.title);
+const title = slug === 'index' ? 'Syna documentation' : `${page.title}${shared ? ` · ${page.section}` : ''} · Syna documentation`;
+// Search results cut a description at about 160 characters: whole sentences up to there.
+let description = page.description || page.title;
+while (description.length > 165 && /[.:] /.test(description.slice(0, -1))) description = description.replace(/([.:]) (?:(?![.:] ).)*$/, '.');
+const schema = [
+  article(page.title, page.description, page.url, page.section),
+  breadcrumbs([
+    { name: 'Syna', path: '/' },
+    { name: 'Documentation', path: '/docs/' },
+    ...(slug === 'index' ? [] : [{ name: page.title, path: page.url }]),
+  ]),
+];
 ---
-<Base locale="en" title={title} description={page.description || page.title} path={page.url} translated={false} nav="docs">
+<Base locale="en" title={title} description={description} path={page.url} translated={false} nav="docs" schema={schema}>
   <div class="docs">
     <aside class="docs-side">
       <div class="dsearch" data-search hidden>

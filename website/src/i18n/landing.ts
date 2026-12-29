@@ -4,9 +4,9 @@ import type { Locale } from './ui';
 
 const en = {
   meta: {
-    title: 'Syna · One memory for your team and your agents',
+    title: 'Syna · Open source, self-hosted workspace for teams and AI agents',
     description:
-      'Syna is a workspace you host yourself. Pages, databases and chat in one place. People write in it. AI agents read and write through MCP.',
+      'Syna is an open source workspace you host yourself. Pages, databases and team chat in one place. People write in it. AI agents read and write through MCP.',
   },
   hero: {
     lines: ['One memory for your team', 'and your agents.'],
@@ -275,9 +275,9 @@ export type LandingCopy = typeof en;
 
 const it: LandingCopy = {
   meta: {
-    title: 'Syna · Una memoria per il tuo team e per i tuoi agenti',
+    title: 'Syna · Workspace open source e self-hosted per team e agenti AI',
     description:
-      'Syna è uno spazio di lavoro che installi sul tuo server. Pagine, database e chat nello stesso posto. Le persone ci scrivono. Gli agenti AI leggono e scrivono tramite MCP.',
+      'Syna è uno spazio di lavoro open source sul tuo server. Pagine, database e chat nello stesso posto, per le persone e per gli agenti AI tramite MCP.',
   },
   hero: {
     lines: ['Una memoria per il tuo team', 'e per i tuoi agenti.'],
