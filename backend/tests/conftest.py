@@ -13,6 +13,7 @@ of the test. A test that needs them asks for the ``periodic_tasks`` fixture.
 
 import asyncio
 import base64
+import gc
 import hashlib
 import json
 import os
@@ -169,6 +170,14 @@ security._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
 security._DUMMY_HASH = security._hasher.hash("dummy")
 
 PASSWORD = "correct-horse-battery"
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_finish() -> None:
+    """Leave the app and the tests, which live to the end, out of every garbage collection."""
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(50_000, 20, 50)
 
 
 def _libpq_dsn(database: str) -> str:
