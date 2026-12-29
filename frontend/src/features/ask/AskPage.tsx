@@ -724,7 +724,9 @@ export function AskPage() {
                     onChange: setAgentOn,
                     unavailable: agentBlocked(scopeUnknown ? null : scope),
                     explain: !answers,
-                    settingsHref: isAdmin ? paths.settings(home.slug, 'models') : undefined,
+                    settingsHref: isAdmin
+                      ? paths.settings(home.slug, 'models', 'ws.modelAnswers')
+                      : undefined,
                   }}
                 />
               </div>

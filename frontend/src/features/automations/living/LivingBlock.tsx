@@ -265,7 +265,10 @@ function LivingBlockView({
         <div className="text-sm text-warning-text">
           {t('block.waiting')}{' '}
           {workspace && isAdminRole(workspace.role) ? (
-            <Link to={paths.settings(workspace.slug, 'models')} className="font-semibold underline">
+            <Link
+              to={paths.settings(workspace.slug, 'models', 'ws.modelJobs')}
+              className="font-semibold underline"
+            >
               {t('fix.setUpModel')}
             </Link>
           ) : null}

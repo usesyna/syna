@@ -44,7 +44,7 @@ test('a fresh workspace says what Syna is, offers the sample company and its fir
   await expect(checklist.getByRole('heading', { name: 'Prepare Ask' })).toBeVisible()
   await expect(checklist.getByRole('link', { name: 'Open models' })).toHaveAttribute(
     'href',
-    '/settings/w/first-run/models',
+    '/settings/w/first-run/models?open=ws.modelAnswers',
   )
   // The optional steps sit in a disclosure that opens on request.
   await checklist.getByText('Do it when you like').click()

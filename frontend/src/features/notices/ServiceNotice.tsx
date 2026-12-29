@@ -44,7 +44,7 @@ export function ServiceNotice({ kind, workspace, className }: ServiceNoticeProps
   // Models have a screen for admins; email lives in the configuration of the server.
   const fix =
     service === 'model' && admin
-      ? { href: paths.settings(workspace.slug, 'models'), label: t('model.fix') }
+      ? { href: paths.settings(workspace.slug, 'models', 'ws.modelAnswers'), label: t('model.fix') }
       : null
 
   return (

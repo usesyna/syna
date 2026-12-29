@@ -508,7 +508,9 @@ function ModelSettingsLink({ home }: { home?: string }) {
   const workspace = useCurrentWorkspace()
   return (
     <Button asChild size="sm">
-      <Link to={paths.settings(home ?? workspace.slug, 'models')}>{t('noModel.settings')}</Link>
+      <Link to={paths.settings(home ?? workspace.slug, 'models', 'ws.modelAnswers')}>
+        {t('noModel.settings')}
+      </Link>
     </Button>
   )
 }

@@ -607,7 +607,12 @@ export function WritingSlashNotice({ workspaceSlug }: { workspaceSlug: string })
         t={t}
         i18nKey="writing.modelNotice"
         components={{
-          settings: <Link to={paths.settings(workspaceSlug, 'models')} className="underline" />,
+          settings: (
+            <Link
+              to={paths.settings(workspaceSlug, 'models', 'ws.modelJobs')}
+              className="underline"
+            />
+          ),
         }}
       />
     </p>

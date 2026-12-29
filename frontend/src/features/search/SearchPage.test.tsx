@@ -269,7 +269,7 @@ describe('where the search looks', () => {
   })
 
   it.each([
-    ['?q=okta&workspace=w2', paths.settings('south', 'models')],
+    ['?q=okta&workspace=w2', paths.settings('south', 'models', 'ws.modelSearch')],
     ['?q=okta&workspace=w3', null],
     ['?q=okta&scope=all', null],
   ])('offers the model settings of the workspace searched to its admins (%s)', (search, href) => {

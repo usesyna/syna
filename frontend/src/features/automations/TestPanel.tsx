@@ -162,7 +162,7 @@ export function TestPanel({
               {t('test.waiting')}{' '}
               {isAdminRole(workspace.role) ? (
                 <Link
-                  to={paths.settings(workspace.slug, 'models')}
+                  to={paths.settings(workspace.slug, 'models', 'ws.modelJobs')}
                   className="font-semibold underline"
                 >
                   {t('fix.setUpModel')}

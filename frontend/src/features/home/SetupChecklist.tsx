@@ -294,7 +294,7 @@ function Checklist({ workspace, userId, hide, show }: ChecklistProps) {
     content: working ? paths.project(workspace.slug, working.slug) : paths.projects(workspace.slug),
     browse: paths.projects(workspace.slug),
     shared: opening ? paths.project(workspace.slug, opening.slug) : paths.projects(workspace.slug),
-    model: paths.settings(workspace.slug, 'models'),
+    model: paths.settings(workspace.slug, 'models', 'ws.modelAnswers'),
     source: working
       ? sourcePaths.catalogue(workspace.slug, working.slug)
       : paths.sources(workspace.slug),

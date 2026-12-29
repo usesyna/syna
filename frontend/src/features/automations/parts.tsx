@@ -110,7 +110,7 @@ export function StateNote({
     reason = t('reasons.waiting_for_model')
     fix = admin ? (
       <Button asChild size="xs" variant="secondary">
-        <Link to={paths.settings(workspace.slug, 'models')}>
+        <Link to={paths.settings(workspace.slug, 'models', 'ws.modelJobs')}>
           <Settings2 aria-hidden className={iconXs} />
           {t('fix.setUpModel')}
         </Link>

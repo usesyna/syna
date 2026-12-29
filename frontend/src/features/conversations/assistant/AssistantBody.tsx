@@ -96,7 +96,10 @@ export function AssistantBody({
           {isAdminRole(workspace.role) ? (
             <>
               {' '}
-              <Link to={paths.settings(workspace.slug, 'models')} className={linkClass}>
+              <Link
+                to={paths.settings(workspace.slug, 'models', 'ws.modelAnswers')}
+                className={linkClass}
+              >
                 {t('assistant.openModels')}
               </Link>
             </>

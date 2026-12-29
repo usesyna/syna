@@ -468,7 +468,7 @@ export function SearchPage() {
               // The models of the workspace searched, to its admins; a search of every
               // workspace does not say whose model failed.
               scope && scope.kind !== 'all' && isAdminRole(scope.workspace.role)
-                ? paths.settings(scope.workspace.slug, 'models')
+                ? paths.settings(scope.workspace.slug, 'models', 'ws.modelSearch')
                 : undefined
             }
           />

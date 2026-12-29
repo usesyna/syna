@@ -226,7 +226,7 @@ function OverviewStrip({ overview }: { overview: Overview }) {
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-fg-muted">
           {t('overview.noModel')}
           <Link
-            to={paths.settings(workspace.slug, 'models')}
+            to={paths.settings(workspace.slug, 'models', 'ws.modelJobs')}
             className="font-semibold text-secondary-text hover:underline"
           >
             {t('fix.setUpModel')}
