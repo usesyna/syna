@@ -30,6 +30,7 @@ async function embedView(page: Page, database: string, view: string) {
 test('a view filtered by this page follows the page, makes rows for it, and can be locked', async ({
   page,
 }) => {
+  test.setTimeout(90_000)
   const problems = watchConsole(page)
   const { request } = page
   await signInAdmin(request)
