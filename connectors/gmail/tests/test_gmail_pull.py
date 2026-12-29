@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 from gmail_fakes import (
     GMAIL,
@@ -88,7 +89,7 @@ async def test_first_sync_imports_one_item_per_conversation():
     }
     assert result.cursor == synced("1000")
     (listed,) = queries(source, "/threads")
-    assert listed == {"labelIds": SYNA, "maxResults": "100"}
+    assert listed == {"labelIds": SYNA, "maxResults": "25"}
     run.assert_no_secret_leaked(result)
 
 
@@ -291,6 +292,37 @@ async def test_a_quota_refusal_mid_sync_keeps_the_progress():
     assert isinstance(result.error, RateLimitedError)
     assert [item.external_id for item in result.upserts] == ["t1"]
     assert result.cursor["walk"] == {"index": 0, "page": "p2"}
+
+
+QUOTA_REFUSAL = {"error": {"code": 403, "errors": [{"reason": "rateLimitExceeded"}]}}
+
+
+async def test_a_sync_stores_what_it_read_then_waits_for_the_next_minute():
+    answers = [httpx.Response(403, json=QUOTA_REFUSAL) for _ in range(4)]
+    answers.append(httpx.Response(200, json=thread("t2")))
+    source = gmail()
+    source.add("GET", f"{GMAIL}/threads", params={"labelIds": SYNA}, json=listing("t1", "t2"))
+    source.add("GET", f"{GMAIL}/threads/t1", json=thread("t1"))
+    source.add("GET", f"{GMAIL}/threads/t2", handler=lambda request: answers.pop(0))
+    no_history(source)
+    run = connect(source)
+    result = await run.pull()
+    assert [item.external_id for item in result.upserts] == ["t1", "t2"]
+    assert run.sleeps == [1.0, 2.0, 4.0, 60.0]
+    kinds = [type(event).__name__ for event in result.events]
+    assert kinds[:3] == ["ItemUpsert", "Checkpoint", "ItemUpsert"]
+    assert result.cursor == synced("1000")
+
+
+async def test_a_quota_that_does_not_come_back_hands_over_to_the_engine():
+    source = gmail()
+    source.add("GET", f"{GMAIL}/threads", params={"labelIds": SYNA}, json=listing("t1"))
+    source.add("GET", f"{GMAIL}/threads/t1", status=403, json=QUOTA_REFUSAL)
+    run = connect(source)
+    result = await run.pull(raise_errors=False)
+    assert isinstance(result.error, RateLimitedError)
+    assert run.sleeps.count(60.0) == 3
+    assert result.cursor["walk"] == {"index": 0, "page": None}
 
 
 async def test_a_conversation_gone_while_listing_is_removed():

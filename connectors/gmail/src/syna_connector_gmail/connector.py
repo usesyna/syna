@@ -24,6 +24,7 @@ from syna_connector_sdk import (
     ItemDelete,
     ItemUpsert,
     Manifest,
+    RateLimitedError,
     Resource,
     action,
 )
@@ -36,8 +37,15 @@ from .version import __version__
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
-PAGE_SIZE = 100
-HISTORY_PAGE_SIZE = 500
+#: Conversations, or history records, read before the position is saved. Google lets one user
+#: read about 50 whole conversations a minute.
+PAGE_SIZE = 25
+HISTORY_PAGE_SIZE = 100
+#: Ids listed at once: a listing costs the same whatever its size.
+IDS_PAGE_SIZE = 500
+#: The quota is per minute: a sync waits for the next one, this many times for a conversation.
+QUOTA_WAIT = 60.0
+QUOTA_WAITS = 3
 REPLY_HEADERS = ("From", "To", "Cc", "Reply-To", "Subject", "Message-ID", "References")
 
 LABEL_FIX = (
@@ -159,7 +167,7 @@ class GmailConnector(Connector[GmailConfig, GmailSecrets]):
                 params["pageToken"] = walk["page"]
             page = (await self._get(ctx, "/threads", params)).json()
             for thread in page.get("threads") or []:
-                async for event in self._thread_events(ctx, thread["id"], mailbox, names):
+                async for event in self._thread_events(ctx, state, thread["id"], mailbox, names):
                     yield event
             walk["page"] = page.get("nextPageToken")
             if not walk["page"]:
@@ -201,7 +209,7 @@ class GmailConnector(Connector[GmailConfig, GmailSecrets]):
                 selected = await self._selected(ctx, listings)
             for thread_id, may_have_left in touched.items():
                 if thread_id in (selected or set()):
-                    async for event in self._thread_events(ctx, thread_id, mailbox, names):
+                    async for event in self._thread_events(ctx, state, thread_id, mailbox, names):
                         yield event
                 elif may_have_left:
                     # A label removed, a message deleted or moved to spam or trash: the
@@ -218,17 +226,41 @@ class GmailConnector(Connector[GmailConfig, GmailSecrets]):
                 return
 
     async def _thread_events(
-        self, ctx: GmailContext, thread_id: str, mailbox: str, names: dict[str, str]
+        self,
+        ctx: GmailContext,
+        state: dict[str, Any],
+        thread_id: str,
+        mailbox: str,
+        names: dict[str, str],
     ) -> AsyncIterator[Event]:
+        """The conversation as it is now, waiting for the quota of the next minute if needed.
+
+        Giving up at once would read the same page again at every sync, and never pass it.
+        """
+        for _ in range(QUOTA_WAITS):
+            try:
+                event = await self._thread_event(ctx, thread_id, mailbox, names)
+            except RateLimitedError as refused:
+                ctx.logger.info("The Gmail quota of this minute is used up, waiting")
+                # What was read so far is stored before the wait, not held open during it.
+                yield Checkpoint(state)
+                await ctx.sleep(min(refused.retry_after or QUOTA_WAIT, QUOTA_WAIT))
+            else:
+                yield event
+                return
+        yield await self._thread_event(ctx, thread_id, mailbox, names)
+
+    async def _thread_event(
+        self, ctx: GmailContext, thread_id: str, mailbox: str, names: dict[str, str]
+    ) -> Event:
         response = await self._get(ctx, f"/threads/{thread_id}", {"format": "full"}, allow=(404,))
         if response.status_code == 404:
-            yield ItemDelete(thread_id)
-            return
+            return ItemDelete(thread_id)
         thread = response.json()
         await self._fetch_large_bodies(ctx, thread)
         item = thread_item(thread, mailbox, names)
         # Only drafts, spam or trash are left: nothing to show.
-        yield ItemUpsert(item) if item else ItemDelete(thread_id)
+        return ItemUpsert(item) if item else ItemDelete(thread_id)
 
     async def _fetch_large_bodies(self, ctx: GmailContext, thread: dict[str, Any]) -> None:
         """Gmail leaves out the data of large body parts; read them separately."""
@@ -300,7 +332,7 @@ class GmailConnector(Connector[GmailConfig, GmailSecrets]):
         for params in listings:
             token = None
             while True:
-                query = {**params, "maxResults": HISTORY_PAGE_SIZE}
+                query = {**params, "maxResults": IDS_PAGE_SIZE}
                 if token:
                     query["pageToken"] = token
                 page = (await self._get(ctx, "/threads", query)).json()
