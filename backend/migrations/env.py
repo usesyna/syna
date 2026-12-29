@@ -42,8 +42,14 @@ def _mark_revision_applied(ctx: MigrationContext, **kwargs: object) -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
+    # An upgrade is one transaction, so that a revision that fails undoes them all. On an
+    # empty database there is nothing to undo, and all the revisions together would hold more
+    # locks than PostgreSQL has room for with its default settings.
+    empty = MigrationContext.configure(connection).get_current_revision() is None
+    connection.rollback()
     context.configure(
         connection=connection,
+        transaction_per_migration=empty,
         target_metadata=target_metadata,
         include_name=models.include_name,
         on_version_apply=_mark_revision_applied,
