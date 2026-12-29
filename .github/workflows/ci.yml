@@ -139,10 +139,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # An account runs 20 jobs at once: these, the end-to-end ones and the other checks are 20.
         # One pytest process per CPU of the runner, each with its own database: four on the
         # runners of a public repository, two on those of a private one. Durations from the
         # last full run balance the processes by file.
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     # One database server per runner, a database per process: the suite runs one
     # process per database.
     env:
@@ -268,7 +269,7 @@ jobs:
       matrix:
         # Spec files balanced by .github/e2e-test-durations.json. One stack (API, worker,
         # web server, browser) for every two CPUs of the runner: each keeps about 1.4 busy.
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       SYNA_DATABASE_URL: postgresql+psycopg://syna:syna@localhost:5432/syna
       # The built app behind `vite preview` rather than the dev server (playwright.config.ts).
