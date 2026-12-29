@@ -104,7 +104,7 @@ Each part on its own, tests, continuous integration and code conventions are in 
 
 ## Contributing
 
-Questions and ideas go to [GitHub Discussions](https://github.com/usesyna/syna/discussions), bugs and concrete feature requests to issues. Before you send a pull request, read [CONTRIBUTING.md](.github/CONTRIBUTING.md). Everyone taking part follows the [code of conduct](.github/CODE_OF_CONDUCT.md).
+Questions, ideas and feature requests go to [GitHub Discussions](https://github.com/usesyna/syna/discussions), bugs to issues. Before you send a pull request, read [CONTRIBUTING.md](.github/CONTRIBUTING.md). Everyone taking part follows the [code of conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Security
 
