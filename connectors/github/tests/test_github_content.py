@@ -550,6 +550,32 @@ async def test_a_full_read_resumes_where_the_interruption_left_it():
     assert ids(caught_up) == [file_id("docs/f00.md")]
 
 
+async def test_changes_resume_where_the_interruption_left_them():
+    names = [f"docs/f{number:02d}.md" for number in range(60)]
+    files = {name: f"# {name}" for name in names}
+    first = await files_run(repository_with_files(C1, {})).pull()
+
+    source = github()
+    add_branch(source, C2)
+    add_files(source, C2, files, rate_limited=(names[40],))
+    add_compare(source, C1, C2, [change(name, text) for name, text in files.items()])
+    stopped = await files_run(source).pull(first.cursor, raise_errors=False)
+    assert isinstance(stopped.error, RateLimitedError)
+    saved = stopped.cursor["repositories"]["octo/app"]["files"]
+    assert (saved["head"], saved["step"]) == (C1, {"commit": C2, "done": names[:25]})
+
+    # The branch has moved on: what was being read is finished, then the new commit is.
+    source = repository_with_files(C3, {**files, "docs/f00.md": "# new"})
+    add_files(source, C2, files)
+    add_compare(source, C1, C2, [change(name, text) for name, text in files.items()])
+    add_compare(source, C2, C3, [change("docs/f00.md", "# new", "modified")])
+    resumed = await files_run(source).pull(stopped.cursor)
+    assert ids(resumed) == [file_id(name) for name in [*names[25:], names[0]]]
+    done = resumed.cursor["repositories"]["octo/app"]["files"]
+    assert done["head"] == C3
+    assert "step" not in done
+
+
 async def test_checkpoints_follow_each_batch_of_files():
     files = {f"docs/f{number:02d}.md": "# x" for number in range(60)}
     result = await files_run(repository_with_files(C1, files)).pull()

@@ -507,7 +507,9 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
 
         ``state["files"]`` holds ``sig`` (what is imported: branch and patterns), ``name`` of
         the repository, ``head`` (the commit last synchronized) and, during a full read,
-        ``target`` (the commit being read) and ``after`` (the last path done).
+        ``target`` (the commit being read) and ``after`` (the last path done). While the
+        changes since ``head`` are read, ``step`` holds the ``commit`` they lead to and the
+        paths ``done``.
 
         When the branch or the patterns change, the parent of all the files is deleted and
         everything is read again. The same happens when the history cannot be compared with
@@ -537,18 +539,32 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         state["files"] = files
 
         if files.get("head"):
-            if files["head"] == head.commit:
-                yield Checkpoint(cursor)
-                return
-            changes = await self._compare(ctx, repository, files["head"], head.commit)
-            if changes is not None:
+            while files["head"] != head.commit:
+                # A comparison cut short is finished first, up to the commit it was reading.
+                step = files.setdefault("step", {"commit": head.commit, "done": []})
+                changes = await self._compare(ctx, repository, files["head"], step["commit"])
+                if changes is None:
+                    break
                 skipped: Counter[str] = Counter()
+                saved = len(step["done"])
                 async for event in self._file_events(
-                    ctx, repository, head.branch, head.commit, changes, restricted, skipped
+                    ctx,
+                    repository,
+                    head.branch,
+                    step["commit"],
+                    changes,
+                    restricted,
+                    skipped,
+                    step["done"],
                 ):
                     yield event
-                files["head"] = head.commit
+                    if len(step["done"]) - saved >= BATCH:
+                        saved = len(step["done"])
+                        yield Checkpoint(cursor)
+                files["head"] = files.pop("step")["commit"]
                 _report(ctx, repository, skipped)
+                yield Checkpoint(cursor)
+            else:
                 yield Checkpoint(cursor)
                 return
             yield ItemDelete(scope)
@@ -606,6 +622,7 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         changes: list[dict[str, Any]],
         restricted: bool,
         skipped: Counter[str],
+        done: list[str] | None = None,
     ) -> AsyncIterator[ItemEvent]:
         """Events for the files of a comparison: added, modified, removed and renamed.
 
@@ -613,8 +630,11 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         first files in path order are kept, up to the cap. A changed file is imported when it
         is kept and deleted otherwise. An unchanged file is touched only when the changes may
         have moved it across the cap: files added before it push it out, files removed before
-        it let it in. Only the files to import are downloaded.
+        it let it in. Only the files to import are downloaded. Those in ``done`` were by an
+        earlier sync, and each one downloaded now is added to it.
         """
+        done = [] if done is None else done
+        before = set(done)
         config = ctx.config
         filter_ = PathFilter(config)
         found, _ = eligible_files(await self._blobs(ctx, repository, commit), config)
@@ -634,13 +654,14 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             if change["status"] == "renamed" and filter_.classify(change["previous_filename"]):
                 yield ItemDelete(file_external_id(repository, change["previous_filename"]))
             kind = filter_.classify(path)
-            if not kind:
+            if not kind or path in before:
                 continue
             item = None
             if change["status"] != "removed" and path in kept:
                 item = await self._file_item(
                     ctx, repository, branch, path, kept[path]["sha"], kind, restricted, skipped
                 )
+                done.append(path)
             if item:
                 yield ItemUpsert(item)
             else:
@@ -662,10 +683,13 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             kind = filter_.classify(path)
             if rank >= cap:
                 yield ItemDelete(file_external_id(repository, path))
-            elif kind and unchanged + bisect_left(removed_before, path) >= cap:
+            elif (
+                kind and path not in before and unchanged + bisect_left(removed_before, path) >= cap
+            ):
                 item = await self._file_item(
                     ctx, repository, branch, path, entry["sha"], kind, restricted, skipped
                 )
+                done.append(path)
                 yield ItemUpsert(item) if item else ItemDelete(file_external_id(repository, path))
 
     async def _file_item(
