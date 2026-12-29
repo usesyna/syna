@@ -4,46 +4,16 @@ import Base from '../layouts/Base.astro';
 import { breadcrumbs } from '../lib/schema';
 import '../styles/pages.css';
 import Lines from './landing/Lines.astro';
-import data from '../data/compare.json';
 import { compare } from '../i18n/compare';
 import { localize, type Locale } from '../i18n/ui';
+import { columns, footnotes, products, slug, syna, tone, versusPath, words } from '../lib/compare';
 
 interface Props { locale: Locale }
 const { locale } = Astro.props;
 const t = compare[locale];
-
-interface Cell { value: string; note: string; source: string }
-interface Product { name: string; tagline_one_line: string; cells: Record<string, Cell>; fair_summary?: string }
-const columns: { key: string; label: string }[] = data.columns;
-const syna = data.syna as Product;
-const products = data.products as Product[];
+const { asOf, label, value, note, tagline, summary } = words(locale);
 const all = [syna, ...products];
-
-// One footnote per distinct source, numbered in the order the table shows them.
-const sources: string[] = [];
-const sourceNo = (url: string) => {
-  if (!url) return 0;
-  let i = sources.indexOf(url);
-  if (i < 0) i = sources.push(url) - 1;
-  return i + 1;
-};
-for (const p of all) for (const c of columns) sourceNo(p.cells[c.key]?.source ?? '');
-
-const label = (key: string, fallback: string) => t.columns[key] ?? fallback;
-const value = (v: string) => t.values[v] ?? v;
-const tone = (v: string) => {
-  const x = v.toLowerCase();
-  if (x === 'unknown') return 'u';
-  if (x === 'no' || x === 'proprietary' || x === 'n/a') return 'n';
-  if (x === 'partial' || x.startsWith('paid') || x.includes('seat') || x.includes('messages') || x === 'community edition') return 'p';
-  if (x.startsWith('yes') || x === 'none') return 'y';
-  return '';
-};
-const [year, month] = String(data.as_of).split('-').map(Number);
-const asOf = new Date(Date.UTC(year, (month || 1) - 1, 1)).toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const tagline = (p: Product) => t.taglines[p.name] ?? p.tagline_one_line;
-const summary = (p: Product) => t.summaries[p.name] ?? p.fair_summary ?? '';
-const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const { sources, sourceNo } = footnotes(all);
 ---
 <Base locale={locale} title={t.meta.title} description={t.meta.description} path="/compare/" schema={[breadcrumbs([{ name: 'Syna', path: localize('/', locale) }, { name: locale === 'it' ? 'Confronto' : 'Comparison', path: localize('/compare/', locale) }])]}>
   <main id="main">
@@ -71,7 +41,7 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
           <table>
             <caption class="sr">{t.tableLabel}</caption>
             <thead>
-              <tr><th scope="col">{t.product}</th>{columns.map((c) => <th scope="col">{label(c.key, c.label)}</th>)}</tr>
+              <tr><th scope="col">{t.product}</th>{columns.map((c) => <th scope="col">{label(c.key)}</th>)}</tr>
             </thead>
             <tbody>
               {all.map((p, row) => (
@@ -79,10 +49,10 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
                   <th scope="row"><a href={`#p-${slug(p.name)}`}>{p.name}</a></th>
                   {columns.map((c) => {
                     const cell = p.cells[c.key];
-                    const n = sourceNo(cell?.source ?? '');
+                    const n = sourceNo(cell?.source);
                     return (
-                      <td title={cell?.note || undefined}>
-                        <span class={`v t-${tone(cell?.value ?? 'unknown')}`}>{value(cell?.value ?? 'unknown')}</span>
+                      <td title={note(p, c.key) || undefined}>
+                        <span class={`v t-${tone(cell?.value)}`}>{value(cell?.value)}</span>
                         {n > 0 && <sup class="fn"><a href={`#src-${n}`} aria-label={`${t.source} ${n}`}>{n}</a></sup>}
                       </td>
                     );
@@ -98,21 +68,21 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     <section class="s-light pad" data-nav="light">
       <div class="wrap">
         <Lines lines={t.detailLines} class="h2 center" />
-        {t.notesInEnglish && <p class="fine center cmp-hint">{t.notesInEnglish}</p>}
         <div class="cards">
           {all.map((p, i) => (
             <article class:list={['card', { 'is-syna': i === 0 }]} id={`p-${slug(p.name)}`}>
               <h3>{p.name}</h3>
               <p class="tag">{tagline(p)}</p>
               {i > 0 && summary(p) && <p class="fair"><strong>{t.better}.</strong> {summary(p)}</p>}
+              {i > 0 && <p class="alone"><a class="more" href={localize(versusPath(p.name), locale)}>{t.versus.title(p.name)} <svg aria-hidden="true"><use href="#chev" /></svg></a></p>}
               <dl>
                 {columns.map((c) => {
                   const cell = p.cells[c.key];
-                  const n = sourceNo(cell?.source ?? '');
+                  const n = sourceNo(cell?.source);
                   return (
                     <div>
-                      <dt>{label(c.key, c.label)}</dt>
-                      <dd><b class={`v t-${tone(cell?.value ?? 'unknown')}`}>{value(cell?.value ?? 'unknown')}</b>{cell?.note && <span lang={locale === 'it' ? 'en' : undefined}> {cell.note}</span>}{n > 0 && <sup class="fn"><a href={`#src-${n}`} aria-label={`${t.source} ${n}`}>{n}</a></sup>}</dd>
+                      <dt>{label(c.key)}</dt>
+                      <dd><b class={`v t-${tone(cell?.value)}`}>{value(cell?.value)}</b>{note(p, c.key) && <span> {note(p, c.key)}</span>}{n > 0 && <sup class="fn"><a href={`#src-${n}`} aria-label={`${t.source} ${n}`}>{n}</a></sup>}</dd>
                     </div>
                   );
                 })}

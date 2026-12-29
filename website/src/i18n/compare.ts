@@ -1,6 +1,6 @@
 // Words of the comparison page. The data lives in src/data/compare.json (one cell per product and
 // column: value, note, source). Values, taglines and summaries are translated here for Italian;
-// the notes of single cells stay in English, like their sources.
+// the notes of single cells are in compare-notes.ts.
 import type { Locale } from './ui';
 
 const en = {
@@ -23,11 +23,21 @@ const en = {
   scrollHint: 'Scroll sideways to see every column.',
   detailLines: ['One by one.'],
   better: 'What it does better, and where Syna differs',
-  notesInEnglish: '',
   sourcesLines: ['Sources.'],
   sourcesLede: 'The pages each cell was checked against.',
   source: 'Source',
   cta: 'Read the docs',
+  versus: {
+    title: (name: string) => `Syna vs ${name}`,
+    lines: (name: string) => ['Syna vs', `${name}.`],
+    metaTitle: (name: string) => `Syna vs ${name}: an open source, self-hosted alternative`,
+    metaDescription: (name: string, date: string) =>
+      `Syna and ${name} side by side: hosting, licence, docs, databases, chat, MCP server, AI and limits. Checked in ${date}, with a source for every cell.`,
+    differ: (name: string) => `${name} or Syna?`,
+    feature: 'Feature',
+    others: 'Other comparisons',
+    all: 'All nine in one table',
+  },
   values: {} as Record<string, string>,
   columns: {} as Record<string, string>,
   taglines: {} as Record<string, string>,
@@ -56,11 +66,21 @@ const it: CompareCopy = {
   scrollHint: 'Scorri di lato per vedere tutte le colonne.',
   detailLines: ['Uno per uno.'],
   better: 'Cosa fa meglio, e dove Syna è diverso',
-  notesInEnglish: 'Le note delle singole celle sono in inglese, come le fonti.',
   sourcesLines: ['Fonti.'],
   sourcesLede: 'Le pagine su cui è stata verificata ogni cella.',
   source: 'Fonte',
   cta: 'Leggi la documentazione',
+  versus: {
+    title: (name) => `Syna e ${name} a confronto`,
+    lines: (name) => ['Syna e', `${name}.`],
+    metaTitle: (name) => `Syna e ${name} a confronto: alternativa open source`,
+    metaDescription: (name, date) =>
+      `Syna e ${name} fianco a fianco: hosting, licenza, documenti, database, chat, server MCP, AI e limiti. Verificato a ${date}, con una fonte per ogni cella.`,
+    differ: (name) => `${name} o Syna?`,
+    feature: 'Funzione',
+    others: 'Altri confronti',
+    all: 'Tutti e nove in una tabella',
+  },
   values: {
     yes: 'sì',
     no: 'no',

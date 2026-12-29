@@ -1,0 +1,9 @@
+---
+import VersusPage from '../../../components/VersusPage.astro';
+import { products, slug, type Product } from '../../../lib/compare';
+
+export const getStaticPaths = () => products.map((product) => ({ params: { tool: slug(product.name) }, props: { product } }));
+
+interface Props { product: Product }
+---
+<VersusPage locale="it" product={Astro.props.product} />

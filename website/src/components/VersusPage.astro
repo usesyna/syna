@@ -1,0 +1,94 @@
+---
+// Syna next to one other tool: the same checked cells as the big table, read two at a time.
+import Base from '../layouts/Base.astro';
+import { breadcrumbs, software } from '../lib/schema';
+import '../styles/pages.css';
+import Lines from './landing/Lines.astro';
+import { compare } from '../i18n/compare';
+import { landing } from '../i18n/landing';
+import { localize, type Locale } from '../i18n/ui';
+import { columns, footnotes, products, syna, tone, versusPath, words, type Product } from '../lib/compare';
+
+interface Props { locale: Locale; product: Product }
+const { locale, product } = Astro.props;
+const t = compare[locale];
+const { asOf, label, value, note, tagline, summary } = words(locale);
+const { name } = product;
+const pair = [syna, product];
+const { sources, sourceNo } = footnotes(pair);
+const path = versusPath(name);
+const schema = [
+  software(locale, landing[locale].meta.description),
+  breadcrumbs([
+    { name: 'Syna', path: localize('/', locale) },
+    { name: locale === 'it' ? 'Confronto' : 'Comparison', path: localize('/compare/', locale) },
+    { name: t.versus.title(name), path: localize(path, locale) },
+  ]),
+];
+---
+<Base locale={locale} title={t.versus.metaTitle(name)} description={t.versus.metaDescription(name, asOf)} path={path} schema={schema}>
+  <main id="main">
+    <section class="s-dark page-hero short" data-nav="dark">
+      <div class="wrap center">
+        <Lines tag="h1" class="h1" lines={t.versus.lines(name)} auto />
+        <p class="lede fade" data-auto><strong>Syna.</strong> {tagline(syna)}</p>
+        <p class="lede fade" data-auto><strong>{name}.</strong> {tagline(product)}</p>
+        <p class="fine fade cmp-asof" data-auto>{t.asOf(asOf)}</p>
+      </div>
+    </section>
+
+    <section class="s-light pad" data-nav="light">
+      <div class="wrap">
+        <Lines lines={[t.versus.differ(name)]} class="h2" />
+        <p class="statement fade">{summary(product)}</p>
+      </div>
+    </section>
+
+    <section class="s-grey pad" data-nav="light">
+      <div class="wrap">
+        <Lines lines={t.tableLines} class="h2 center" />
+        <div class="matrix versus">
+          <table>
+            <caption class="sr">{t.versus.title(name)}</caption>
+            <thead>
+              <tr><th scope="col">{t.versus.feature}</th><th scope="col" class="is-syna">Syna</th><th scope="col">{name}</th></tr>
+            </thead>
+            <tbody>
+              {columns.map((c) => (
+                <tr>
+                  <th scope="row">{label(c.key)}</th>
+                  {pair.map((p) => {
+                    const cell = p.cells[c.key];
+                    const n = sourceNo(cell?.source);
+                    return (
+                      <td class:list={{ 'is-syna': p === syna }}>
+                        <span class={`v t-${tone(cell?.value)}`}>{value(cell?.value)}</span>
+                        {n > 0 && <sup class="fn"><a href={`#src-${n}`} aria-label={`${t.source} ${n}`}>{n}</a></sup>}
+                        {note(p, c.key) && <span class="note">{note(p, c.key)}</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="s-light pad sources" data-nav="light">
+      <div class="wrap">
+        <Lines lines={t.sourcesLines} class="h2" />
+        <ol>
+          {sources.map((url, i) => <li id={`src-${i + 1}`}><a href={url} rel="noopener">{url.replace(/^https:\/\//, '')}</a></li>)}
+        </ol>
+        <nav aria-label={t.versus.others}>
+          <ul class="sg-others wide-list">
+            {products.filter((p) => p !== product).map((p) => <li><a class="more" href={localize(versusPath(p.name), locale)}>{t.versus.title(p.name)} <svg aria-hidden="true"><use href="#chev" /></svg></a></li>)}
+            <li><a class="more" href={localize('/compare/', locale)}>{t.versus.all} <svg aria-hidden="true"><use href="#chev" /></svg></a></li>
+          </ul>
+        </nav>
+      </div>
+    </section>
+  </main>
+</Base>
