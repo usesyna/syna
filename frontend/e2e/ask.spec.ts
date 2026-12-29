@@ -396,7 +396,7 @@ test('without a model, the best passages are shown instead', async () => {
   )
   await expect(turn.getByRole('link', { name: 'Set up a model' })).toHaveAttribute(
     'href',
-    `/settings/w/${BARE}/models`,
+    `/settings/w/${BARE}/models?open=ws.modelAnswers`,
   )
 })
 

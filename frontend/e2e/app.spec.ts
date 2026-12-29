@@ -458,9 +458,9 @@ test('model settings: the test button explains an unconfigured provider', async 
   const address = form.getByRole('textbox', { name: 'Address' })
   await form.getByLabel('Provider').selectOption({ label: 'Compatible with OpenAI' })
   await form.getByRole('textbox', { name: 'Model' }).fill('test-model')
-  await address.fill('http://127.0.0.1:9/v1')
+  await address.fill('127.0.0.1:9/v1')
   await form.getByRole('button', { name: 'Save' }).click()
-  await expect(form.getByText('The address has to start with https://.')).toBeVisible()
+  await expect(form.getByText('The address has to start with https:// or http://.')).toBeVisible()
 
   // A private address the instance does not allow is refused by the server.
   await address.fill('https://10.0.0.1/v1')
@@ -468,7 +468,7 @@ test('model settings: the test button explains an unconfigured provider', async 
   await expect(form.getByText(/Syna can't connect to this address/)).toBeVisible()
 
   // The e2e stack allows 127.0.0.1, where nothing answers.
-  await address.fill('https://127.0.0.1:9/v1')
+  await address.fill('http://127.0.0.1:9/v1')
   await form.getByRole('button', { name: 'Save' }).click()
   await expect(form).toBeHidden()
   await expect(line).toContainText('Your own: test-model')
