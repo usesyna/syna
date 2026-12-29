@@ -173,9 +173,9 @@ jobs:
         run: >-
           .github/scripts/run_shard.sh backend
           ${{ strategy.job-total }} ${{ matrix.shard }} "$(nproc)"
-      # Main, scheduled and tag runs provide timing data for test_shards.py.
+      # The timing data for test_shards.py.
       - name: Durations for the shard file
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-junit-${{ matrix.shard }}
@@ -323,9 +323,9 @@ jobs:
             ${{ runner.temp }}/e2e-*.log
           retention-days: 7
           if-no-files-found: ignore
-      # Main, scheduled and tag runs provide timing data for test_shards.py.
+      # The timing data for test_shards.py.
       - name: Durations for the shard file
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-report-${{ matrix.shard }}
