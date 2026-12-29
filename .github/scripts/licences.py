@@ -38,6 +38,12 @@ ACCEPTED = {
     "Zlib",
 }
 
+# Packages whose licence was read by hand, because what they declare is not an expression.
+READ = {
+    "khroma": "MIT",
+    "pypdfium2": "BSD-3-Clause AND Apache-2.0",
+}
+
 # What packages without a licence expression write instead.
 NAMES = {
     "Apache Software License": "Apache-2.0",
@@ -116,7 +122,9 @@ def main(kind: str) -> int:
     if not packages:
         print("::error::No package found: is everything installed?")
         return 1
-    refused = {name: licence for name, licence in packages.items() if not accepted(licence)}
+    refused = {
+        name: licence for name, licence in packages.items() if not accepted(READ.get(name, licence))
+    }
     for name, licence in sorted(refused.items()):
         print(f"::error::{name}: licence not accepted ({licence.splitlines()[0][:80]})")
     print(f"{len(packages)} packages, {len(refused)} with a licence to look at")
