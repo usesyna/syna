@@ -636,6 +636,10 @@ async def test_a_rate_limit_waits_as_asked_and_keeps_the_progress(
         scenario.fail_at[1] = RateLimitedError(retry_after=5)
         await sync(connection_id)
     assert (await load(db, connection_id)).state == "active"
+    # Nor do those pauses count as failures when something else goes wrong once.
+    scenario.fail_at[1] = ConnectorError("The source answered 400.")
+    await sync(connection_id)
+    assert (await load(db, connection_id)).state == "active"
 
     resumed = await sync(connection_id)
     assert scenario.cursors[-1] == {"page": 1}

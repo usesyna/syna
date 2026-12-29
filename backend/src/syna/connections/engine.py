@@ -1474,7 +1474,12 @@ def clear_error(connection: Connection) -> None:
 
 
 def _record_failure(connection: Connection, problem: Problem, now: datetime) -> None:
-    connection.consecutive_failures += 1
+    if problem.code is ProblemCode.RATE_LIMITED and problem.retry_after is not None:
+        # A pause the source asked for, however often: it does not add up to the failures
+        # that stop the connection.
+        connection.consecutive_failures = max(connection.consecutive_failures, 1)
+    else:
+        connection.consecutive_failures += 1
     connection.error_code = problem.code
     connection.error_message = problem.message
     connection.error_fix = problem.fix
