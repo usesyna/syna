@@ -177,7 +177,6 @@ def pytest_collection_finish() -> None:
     """Leave the app and the tests, which live to the end, out of every garbage collection."""
     gc.collect()
     gc.freeze()
-    gc.set_threshold(50_000, 20, 50)
 
 
 def _libpq_dsn(database: str) -> str:
