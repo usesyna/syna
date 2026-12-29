@@ -5,7 +5,7 @@ import '../styles/base.css';
 import Sprite from '../components/Sprite.astro';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
-import { beaconToken, site } from '../config';
+import { beaconToken, site, stats } from '../config';
 import { localize, ui, type Locale } from '../i18n/ui';
 import { graph, type Thing } from '../lib/schema';
 
@@ -98,6 +98,7 @@ const isDocs = nav === 'docs';
 <Nav locale={locale} mode={nav} current={isDocs ? path : localize(path, locale)} light={lightNav} />
 <slot />
 <Footer locale={locale} alternate={alternate} landing={nav === 'landing'}><slot name="notes" /></Footer>
+<script is:inline defer src={stats.src} data-website-id={stats.id} data-domains={new URL(site).hostname}></script>
 {beaconToken && (
   <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: beaconToken })}></script>
 )}

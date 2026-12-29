@@ -10,7 +10,7 @@ const en = {
     description: 'What usesyna.com collects, why, where it is stored, for how long, and how to have it deleted.',
   },
   lines: ['Privacy notice.'],
-  updated: 'Last updated 27 December 2026.',
+  updated: 'Last updated 29 December 2026.',
   intro:
     'This page explains what this website collects about you and what happens to it. The Syna software you install on your own server is a different matter: the data in it is yours and is not sent to its makers. The app for phones is described below.',
   sections: [
@@ -22,7 +22,7 @@ const en = {
     },
     {
       h: 'What is collected',
-      p: ['Only when you send the managed cloud waitlist form:'],
+      p: ['Besides the visit statistics described below, only what you send with the managed cloud waitlist form:'],
       list: [
         'your email address;',
         'your name and team size, if you give them;',
@@ -60,8 +60,9 @@ const en = {
     {
       h: 'Cookies and statistics',
       p: [
-        'This site sets no cookies and uses no tracking. The only stored setting is the light or dark theme of the documentation, kept in your browser and never sent anywhere.',
-        'Visits may be counted with Cloudflare Web Analytics, which does not use cookies and does not follow you across sites. It reports aggregate figures, such as page views and countries, not individual visitors.',
+        'This site sets no cookies and does not track you across sites. The only stored setting is the light or dark theme of the documentation, kept in your browser and never sent anywhere.',
+        'Visits are counted with Umami, open source software we run on our own server at stats.claudetorino.dev. For each page it records the address, the site you came from, the language, the screen size, the kind of browser and device, and the country. It uses no cookies, it does not store your IP address and it does not follow you across sites. The legal basis is our legitimate interest in knowing which pages are read (GDPR article 6(1)(f)).',
+        'Cloudflare, which serves this site, also counts visits with its Web Analytics, without cookies. It reports aggregate figures, such as page views and countries.',
       ],
     },
     {
@@ -86,7 +87,7 @@ const it: PrivacyCopy = {
     description: 'Cosa raccoglie usesyna.com, perché, dove lo conserva, per quanto tempo e come farlo cancellare.',
   },
   lines: ['Informativa privacy.'],
-  updated: 'Ultimo aggiornamento: 27 dicembre 2026.',
+  updated: 'Ultimo aggiornamento: 29 dicembre 2026.',
   intro:
     'Questa pagina spiega cosa raccoglie questo sito su di te e cosa succede a quei dati. Il software Syna che installi sul tuo server è un’altra cosa: i dati che contiene sono tuoi e non vengono mandati a chi lo sviluppa. L’app per telefoni è descritta più sotto.',
   sections: [
@@ -98,7 +99,7 @@ const it: PrivacyCopy = {
     },
     {
       h: 'Cosa viene raccolto',
-      p: ['Solo quando invii il modulo della lista d’attesa del cloud gestito:'],
+      p: ['Oltre alle statistiche delle visite descritte più sotto, solo ciò che invii con il modulo della lista d’attesa del cloud gestito:'],
       list: [
         'il tuo indirizzo email;',
         'il tuo nome e la dimensione del team, se li indichi;',
@@ -136,8 +137,9 @@ const it: PrivacyCopy = {
     {
       h: 'Cookie e statistiche',
       p: [
-        'Questo sito non imposta cookie e non usa sistemi di tracciamento. L’unica impostazione salvata è il tema chiaro o scuro della documentazione, che resta nel tuo browser e non viene inviata da nessuna parte.',
-        'Le visite possono essere contate con Cloudflare Web Analytics, che non usa cookie e non ti segue tra un sito e l’altro. Fornisce solo dati aggregati, come pagine viste e paesi, non dati sui singoli visitatori.',
+        'Questo sito non imposta cookie e non ti traccia tra un sito e l’altro. L’unica impostazione salvata è il tema chiaro o scuro della documentazione, che resta nel tuo browser e non viene inviata da nessuna parte.',
+        'Le visite sono contate con Umami, un software open source che gestiamo su un nostro server, stats.claudetorino.dev. Per ogni pagina registra l’indirizzo, il sito da cui arrivi, la lingua, la dimensione dello schermo, il tipo di browser e di dispositivo e il paese. Non usa cookie, non salva il tuo indirizzo IP e non ti segue tra un sito e l’altro. La base giuridica è il nostro legittimo interesse a sapere quali pagine vengono lette (art. 6, par. 1, lett. f GDPR).',
+        'Anche Cloudflare, che distribuisce questo sito, conta le visite con la sua Web Analytics, senza cookie. Fornisce dati aggregati, come pagine viste e paesi.',
       ],
     },
     {

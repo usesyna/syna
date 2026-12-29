@@ -18,7 +18,7 @@ const CODE_ONLY = {
 const SETTING = /\b(SYNA_[A-Z0-9_]*[A-Z0-9]|POSTGRES_[A-Z]+|OPENAI_API_KEY|ANTHROPIC_API_KEY)\b/g;
 
 // The only outside resource a page may load: the Cloudflare Web Analytics beacon, when its token is set.
-const ALLOWED_HOSTS = ['https://static.cloudflareinsights.com/'];
+const ALLOWED_HOSTS = ['https://static.cloudflareinsights.com/', 'https://stats.claudetorino.dev/'];
 // The site's own copy, checked like the docs for setting and tool names.
 const COPY = join(SITE, 'src', 'i18n');
 
