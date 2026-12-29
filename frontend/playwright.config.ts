@@ -85,7 +85,8 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: `pnpm exec vite ${BUNDLE ? 'preview ' : ''}--port ${WEB_PORT} --strictPort`,
+      // Two stacks side by side serve the same project, which Vite refuses by default.
+      command: `pnpm exec vite ${BUNDLE ? 'preview ' : ''}--port ${WEB_PORT} --strictPort --bypass-lock`,
       url: WEB_URL,
       env: { SYNA_API_URL: `http://localhost:${API_PORT}` },
       reuseExistingServer: false,
