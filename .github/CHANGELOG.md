@@ -4,21 +4,39 @@ All notable changes to this project are documented in this file. The format is b
 
 ## Unreleased
 
-- YouTrack connector: imports issues and comments from the chosen projects, and creates issues and adds comments.
-
 ## 0.1.0 (2027-01-12)
 
-First public release, under the GNU AGPL-3.0.
+First public release, under the GNU AGPL-3.0, with no limits on users or features.
 
-- Pages and sub-pages in a block editor with realtime collaboration, whiteboards, and import from Notion exports, Obsidian vaults and Markdown zips.
-- Databases with eight views (table, board, list, calendar, gallery, timeline, chart and form), about 24 property types, CSV import, public forms and automations.
-- Team chat with channels, direct messages, threads, bots and incoming webhooks.
-- Confidentiality levels on every item, compared with each person's clearance, enforced in one place for search, Ask Syna and MCP.
-- Ask Syna: answers with numbered, cited sources, and an agent mode that reads through tools and only proposes writes for a person to confirm.
-- MCP server over streamable HTTP at `/mcp`, with personal access tokens or OAuth 2.1 sign-in.
-- Connectors for GitHub, Git, Jira, Linear, Confluence, Slack, Gmail, IMAP, Google Drive, Google Calendar, transcripts and webhooks, plus a developer guide for writing your own.
-- Skills: versioned instructions for agents, reviewed by a project admin before agents can use them.
-- Private projects with named members, public read-only page links, and public websites published from a project.
-- Roles (owner, admin, editor, viewer and guest) where editors, viewers and guests can get a different role on a project.
-- Bring your own model: Claude, OpenAI, any OpenAI-compatible server, or local models. Syna works without an AI key.
-- Self-hosting with Docker Compose, a first-run setup page, documented backup and restore, and an English and Italian interface.
+### 📝 Pages and databases
+
+- Pages in a block editor with realtime collaboration, comments, suggested edits, history and synced blocks.
+- Databases as table, board, list, calendar, gallery, timeline, feed, map, chart and form, with relations, rollups, formulas and dashboards.
+- Whiteboards next to pages and inside them.
+- Import from Notion, Obsidian, Markdown and CSV, and export of a whole workspace.
+
+### 💬 Team chat
+
+- Channels, direct messages, threads, polls, voice and scheduled messages, guests, bots and webhooks.
+- The history of Slack brought in from its export.
+
+### 🤖 AI and agents
+
+- Ask Syna: answers with numbered sources, built only from what the person asking may read.
+- An MCP server at `/mcp` for any client, with personal tokens or OAuth 2.1.
+- Agents that work in the workspace when mentioned or on a schedule; every run is recorded.
+- Skills: versioned instructions that agents receive only once an admin approved them.
+- Your own model: Claude, OpenAI, any OpenAI-compatible server or a local one. Syna also works without.
+
+### 🔌 Connectors
+
+- GitHub, Git, Jira, Linear, YouTrack, Confluence, Slack, Gmail, IMAP, Google Drive, Google Calendar, meeting transcripts and webhooks, and a guide to write your own.
+
+### 🔒 Access
+
+- Roles per workspace and project, groups of people, a confidentiality level on every item and a clearance for every person, checked in one place for search, answers and agents.
+- Passkeys, two-step verification and single sign-on.
+
+### 🏠 Self-hosting
+
+- Docker Compose on amd64 and arm64, backup and restore, English and Italian, no telemetry.
