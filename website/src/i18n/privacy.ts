@@ -62,6 +62,7 @@ const en = {
       p: [
         'This site sets no cookies and does not track you across sites. The only stored setting is the light or dark theme of the documentation, kept in your browser and never sent anywhere.',
         'Visits are counted with Umami, open source software we run on our own server at stats.claudetorino.dev. For each page it records the address, the site you came from, the language, the screen size, the kind of browser and device, and the country. It uses no cookies, it does not store your IP address and it does not follow you across sites. The legal basis is our legitimate interest in knowing which pages are read (GDPR article 6(1)(f)).',
+        'On the same server, Umami may also record how some visits go: the pages as they were shown, scrolling, clicks and mouse movements, to see where the site is unclear. What you type in a field is hidden before it leaves your browser.',
         'Cloudflare, which serves this site, also counts visits with its Web Analytics, without cookies. It reports aggregate figures, such as page views and countries.',
       ],
     },
@@ -139,6 +140,7 @@ const it: PrivacyCopy = {
       p: [
         'Questo sito non imposta cookie e non ti traccia tra un sito e l’altro. L’unica impostazione salvata è il tema chiaro o scuro della documentazione, che resta nel tuo browser e non viene inviata da nessuna parte.',
         'Le visite sono contate con Umami, un software open source che gestiamo su un nostro server, stats.claudetorino.dev. Per ogni pagina registra l’indirizzo, il sito da cui arrivi, la lingua, la dimensione dello schermo, il tipo di browser e di dispositivo e il paese. Non usa cookie, non salva il tuo indirizzo IP e non ti segue tra un sito e l’altro. La base giuridica è il nostro legittimo interesse a sapere quali pagine vengono lette (art. 6, par. 1, lett. f GDPR).',
+        'Sullo stesso server, Umami può anche registrare come si svolgono alcune visite: le pagine così come sono state mostrate, lo scorrimento, i clic e i movimenti del mouse, per capire dove il sito non è chiaro. Quello che scrivi in un campo viene nascosto prima di lasciare il tuo browser.',
         'Anche Cloudflare, che distribuisce questo sito, conta le visite con la sua Web Analytics, senza cookie. Fornisce dati aggregati, come pagine viste e paesi.',
       ],
     },

@@ -99,6 +99,7 @@ const isDocs = nav === 'docs';
 <slot />
 <Footer locale={locale} alternate={alternate} landing={nav === 'landing'}><slot name="notes" /></Footer>
 <script is:inline defer src={stats.src} data-website-id={stats.id} data-domains={new URL(site).hostname}></script>
+<script is:inline defer src={stats.recorder} data-website-id={stats.id}></script>
 {beaconToken && (
   <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: beaconToken })}></script>
 )}
