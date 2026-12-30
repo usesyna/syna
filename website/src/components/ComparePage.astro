@@ -6,7 +6,7 @@ import '../styles/pages.css';
 import Lines from './landing/Lines.astro';
 import { compare } from '../i18n/compare';
 import { localize, type Locale } from '../i18n/ui';
-import { columns, footnotes, products, slug, syna, tone, versusPath, words } from '../lib/compare';
+import { columns, footnotes, freeColumns, freeProducts, freeValue, products, slug, syna, tone, versusPath, words } from '../lib/compare';
 
 interface Props { locale: Locale }
 const { locale } = Astro.props;
@@ -30,6 +30,37 @@ const { sources, sourceNo } = footnotes(all);
         <p class="k fade">{t.diffLabel}</p>
         <p class="statement fade" set:html={t.diff} />
         <p class="cmp-note fade">{t.mcpNote}</p>
+      </div>
+    </section>
+
+    <section class="s-light pad" id="free" data-nav="light">
+      <div class="wrap">
+        <Lines lines={t.freeLines} class="h2 center" />
+        <p class="lede center fade">{t.freeLede}</p>
+        <div class="matrix free" role="region" aria-label={t.freeLabel} tabindex="0">
+          <table>
+            <caption class="sr">{t.freeLabel}</caption>
+            <thead>
+              <tr><th scope="col">{t.product}</th>{freeColumns.map((key) => <th scope="col">{label(key)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {freeProducts.map((p) => (
+                <tr class={p === syna ? 'is-syna' : undefined}>
+                  <th scope="row">{p === syna ? p.name : <a href={localize(versusPath(p.name), locale)}>{p.name}</a>}</th>
+                  {freeColumns.map((key) => {
+                    const n = sourceNo(p.cells[key]?.source);
+                    return (
+                      <td title={note(p, key) || undefined}>
+                        <span class={`v t-${tone(freeValue(p, key))}`}>{value(freeValue(p, key))}</span>
+                        {n > 0 && <sup class="fn"><a href={`#src-${n}`} aria-label={`${t.source} ${n}`}>{n}</a></sup>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 

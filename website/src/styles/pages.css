@@ -57,6 +57,7 @@ strong{font-weight:600}
 .matrix .v.t-y{font-weight:600}
 .cmp-hint.scroll{display:none}
 @media (max-width:1300px){.cmp-hint.scroll{display:block}}
+.matrix.free table{min-width:760px;font-size:15px}
 /* one tool next to Syna */
 .versus table{min-width:0;font-size:15px;table-layout:fixed}
 .versus thead th{font-size:17px;color:var(--fg)}

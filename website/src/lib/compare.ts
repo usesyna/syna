@@ -37,6 +37,19 @@ export const tone = (v = 'unknown') => {
   return '';
 };
 
+// What the free edition of each self-hosted tool includes. Same facts and sources as the cells of
+// the big table, read with one question: is it there without a paid licence?
+export const freeColumns = ['databases', 'chat', 'mcp', 'ai', 'free_limits'];
+const freeValues: Record<string, Record<string, string>> = {
+  AFFiNE: { mcp: 'yes, reads only' },
+  AppFlowy: { mcp: 'paid' },
+  Outline: { ai: 'paid' },
+  Docmost: { databases: 'paid', mcp: 'paid', ai: 'paid' },
+  Mattermost: { mcp: 'unknown' },
+};
+export const freeProducts = [syna, ...products.filter((p) => p.cells.self_host.value !== 'no')];
+export const freeValue = (p: Product, key: string) => freeValues[p.name]?.[key] ?? p.cells[key]?.value ?? 'unknown';
+
 /** One footnote per distinct source, numbered in the order the cells show them. */
 export function footnotes(shown: Product[]) {
   const sources: string[] = [];

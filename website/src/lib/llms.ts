@@ -3,7 +3,7 @@
 import { githubUrl, site } from '../config';
 import { landing } from '../i18n/landing';
 import { picks } from '../i18n/compare-picks';
-import { columns, products, syna, versusPath, words } from './compare';
+import { columns, freeColumns, freeProducts, freeValue, products, syna, versusPath, words } from './compare';
 import { loadDocs } from './docs';
 
 const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
@@ -37,6 +37,7 @@ export function llms(): string {
     '',
     `- [Home](${site}/): what Syna does`,
     `- [Comparison](${site}/compare/): Syna next to Notion, Slack, Huly, AFFiNE, AppFlowy, Anytype, Outline, Docmost and Mattermost, with a source for every cell`,
+    `- [What the free editions include](${site}/compare/#free): databases, team chat, MCP and AI in each self-hosted tool, without a paid licence`,
     ...products.map((p) => `- [Syna vs ${p.name}](${site}${versusPath(p.name)}): ${p.fair_summary}`),
     `- [For individuals](${site}/for/individuals/): a second brain you host yourself`,
     `- [For small teams](${site}/for/teams/): docs, tasks and chat in one place`,
@@ -69,11 +70,21 @@ function comparisons(): string[] {
   ].join('\n'));
 }
 
+/** What each free, self-hosted edition includes, as text. */
+function freeEditions(): string {
+  const { asOf, label } = words('en');
+  return [
+    '# What the free, self-hosted editions include', '', `Source: ${site}/compare/#free (checked in ${asOf})`, '',
+    `| Product | ${freeColumns.map(label).join(' | ')} |`, `|---|${freeColumns.map(() => '---').join('|')}|`,
+    ...freeProducts.map((p) => `| ${p.name} | ${freeColumns.map((key) => freeValue(p, key)).join(' | ')} |`), '',
+  ].join('\n');
+}
+
 export function llmsFull(): string {
   const { order, pages } = loadDocs();
   const parts = order.map((slug) => {
     const page = pages.get(slug)!;
     return `# ${page.title}\n\nSource: ${site}${page.url}\n\n${page.description}\n\n${page.markdown.trim()}\n`;
   });
-  return `${intro()}\n${[...parts, ...comparisons()].join('\n---\n\n')}`;
+  return `${intro()}\n${[...parts, freeEditions(), ...comparisons()].join('\n---\n\n')}`;
 }
