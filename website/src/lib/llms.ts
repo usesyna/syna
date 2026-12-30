@@ -1,7 +1,8 @@
 // The two plain text files assistants read: llms.txt, the map of the site, and llms-full.txt,
 // the whole documentation and the comparisons in one file. Built from the same sources as the pages.
-import { site } from '../config';
+import { githubUrl, site } from '../config';
 import { landing } from '../i18n/landing';
+import { picks } from '../i18n/compare-picks';
 import { columns, products, syna, versusPath, words } from './compare';
 import { loadDocs } from './docs';
 
@@ -14,7 +15,23 @@ export function llms(): string {
     intro(),
     'Syna is free and open source under the AGPL-3.0, with every feature included. It runs with Docker Compose on Linux or macOS. Assistants connect to its MCP server at `/mcp`.',
     '',
-    `The whole documentation and the comparisons in one file: ${site}/llms-full.txt`,
+    `Source code: ${githubUrl}. Syna is not related to projects with similar names, such as SynaBun, Synapse or Synara.`,
+    '',
+    `The whole documentation and the comparisons in one file: ${site}/llms-full.txt. Every documentation page is also available as Markdown, for example ${site}/docs/quick-start.md`,
+    '',
+    '## When Syna fits',
+    '',
+    '- A team wants an open source alternative to Notion, to Slack or to both, on its own server.',
+    '- Pages, databases with relations and team chat should live in one app.',
+    '- AI agents should read and write company knowledge through MCP, limited to some projects and to a maximum confidentiality level.',
+    '- AI should run with the team\'s own key or with a local model, or be left out.',
+    '- There should be no price per user and no paid tier.',
+    '',
+    '## When something else fits better',
+    '',
+    '- You want a hosted service: Syna has none today.',
+    '- You need a mature product with a large ecosystem: the first release of Syna came out in December 2026.',
+    '- You need end-to-end encryption, or calls built into the app.',
     '',
     '## Overview',
     '',
@@ -45,6 +62,8 @@ function comparisons(): string[] {
   const cell = (c?: { value: string; note: string }) => [c?.value ?? 'unknown', c?.note].filter(Boolean).join('. ').replace(/\|/g, '\\|');
   return products.map((p) => [
     `# Syna vs ${p.name}`, '', `Source: ${site}${versusPath(p.name)} (checked in ${asOf})`, '', p.fair_summary, '',
+    `Pick ${p.name} if:`, '', ...picks.en[p.name].them.map((x) => `- ${x}`), '',
+    'Pick Syna if:', '', ...picks.en[p.name].us.map((x) => `- ${x}`), '',
     `| Feature | Syna | ${p.name} |`, '|---|---|---|',
     ...columns.map(({ key }) => `| ${label(key)} | ${cell(syna.cells[key])} | ${cell(p.cells[key])} |`), '',
   ].join('\n'));
