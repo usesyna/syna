@@ -18,14 +18,15 @@ permissions:
 # At most 20 jobs run at once on the free plan: the jobs below, with the two image builds
 # of a pull request, fit in that number, so that none waits for another to end.
 
-# A new push to a pull request or to main cancels the run of the previous one: on main, the
-# next run also covers what changed since the last one that passed. The runs of a tag, of the
-# schedule and by hand always complete.
+# A new push to a pull request cancels the run of the previous one. On main a run that
+# started completes, and the next waits for it: it then knows that the commit before it
+# passed (already_tested.sh), and a merge never leaves a cancelled run, which the badge of
+# the README shows as a failure. The runs of a tag, of the schedule and by hand go alone.
 concurrency:
   group: >-
     ci-${{ (github.event_name == 'pull_request' ||
     (github.event_name == 'push' && github.ref == 'refs/heads/main')) && github.ref || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FORCE_COLOR: "1"
