@@ -6,8 +6,8 @@ import re
 from .meeting import Segment
 
 _TIMING = re.compile(r"(?:(?P<h>\d+):)?(?P<m>\d{1,2}):(?P<s>\d{2})(?:[.,](?P<f>\d{1,3}))?\s*-->")
-_VOICE = re.compile(r"(<v(?:\.[^\s>]*)*(?:\s+[^>]*)?>)")
-_VOICE_NAME = re.compile(r"<v(?:\.[^\s>]*)*\s*([^>]*)>")
+_VOICE = re.compile(r"(<v(?:\.[^\s>.]*)*(?:\s+[^>]*)?>)")
+_VOICE_NAME = re.compile(r"<v(?:\.[^\s>.]*)*\s*([^>]*)>")
 _TAG = re.compile(r"<[^>]*>|\{\\[^}]*\}")
 _SRT = re.compile(r"\A\s*(?:\d+[ \t]*\n)?[ \t]*(?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->")
 #: "Alice Johnson: ..." as exported by tools that do not use voice tags.
