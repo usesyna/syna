@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import os
 import shlex
 import sys
@@ -301,7 +302,8 @@ async def test_address_retries_share_one_deadline(
         parse_url(URL), addresses, SecretStr(KEY), "deadline", record=record, allow_enrollment=True
     )
     loop = asyncio.get_running_loop()
-    start = now = loop.time()
+    # A whole number: adding seconds to it is exact, whatever the clock of the machine says.
+    start = now = math.ceil(loop.time())
     monkeypatch.setattr(loop, "time", lambda: now)
     attempts = []
 

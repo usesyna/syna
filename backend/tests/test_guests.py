@@ -18,6 +18,7 @@ from syna.auth.principal import _guest_endpoints
 from syna.messaging import access as conversation_access
 from syna.messaging import conversations as conversations_service
 from syna.messaging.models import Conversation, ConversationMember
+from syna.sharing.limits import public_limiter
 
 from .bot_support import install_bot
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
@@ -174,6 +175,8 @@ async def test_a_guest_reaches_nothing_beyond_the_allow_list(
             continue
         body = {"json": {}} if route.method in ("POST", "PUT", "PATCH") else {}
         url = route.url(values)
+        # The answers to the two callers are compared: the limit must not start between them.
+        public_limiter.clear()
         response = await guest.client.request(route.method, url, **body)
         outcome = (route.method, route.path, response.status_code)
         assert response.status_code < 500, outcome

@@ -14,6 +14,7 @@ from syna.auth.principal import _bot_endpoints
 from syna.auth.token_usage import flush_token_usage
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks
+from syna.sharing.limits import public_limiter
 
 from .bot_support import add_bot, bot_post, bot_stream, bot_token, install_bot
 from .conftest import Actor, Api, Streams, World
@@ -100,6 +101,8 @@ async def test_a_bot_token_is_refused_everywhere_but_its_conversations(
     for route in routes:
         path = route.url(values)
         body = {"json": {}} if route.method in ("POST", "PUT", "PATCH") else {}
+        # The answers to the two callers are compared: the limit must not start between them.
+        public_limiter.clear()
         response = await client.request(route.method, path, **body)
         if (route.method, route.path) in PUBLIC_FORM_AND_SITE_ROUTES:
             assert response.status_code in (200, 201, 204, 404, 422), (path, response.text)
