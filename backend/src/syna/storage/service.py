@@ -91,7 +91,7 @@ def safe_file_name(name: str | None) -> str:
 
 def safe_content_type(value: str | None) -> str:
     value = (value or "").split(";")[0].strip().lower()
-    return value if _CONTENT_TYPE.fullmatch(value) and len(value) <= 127 else DEFAULT_CONTENT_TYPE
+    return value if len(value) <= 127 and _CONTENT_TYPE.fullmatch(value) else DEFAULT_CONTENT_TYPE
 
 
 def too_large_error(limit_bytes: int | None = None) -> ApiError:
