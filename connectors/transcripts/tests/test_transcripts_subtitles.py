@@ -1,5 +1,10 @@
+import time
+
 import pytest
 from syna_connector_transcripts.subtitles import parse_subtitles
+
+#: Long enough that a pattern reading its text more than once takes minutes.
+N = 200_000
 
 
 def lines(segments):
@@ -75,9 +80,47 @@ def test_voice_name_with_special_characters():
     assert lines(parse_subtitles(text)) == [("Dr. O'Brien-Smith (host)", 1.0, "Good morning.")]
 
 
-def test_a_voice_tag_left_open_after_many_dots_is_read_at_once():
-    text = f"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Ada>Hello.</v>\n<v{'.' * 2000}\n"
+def test_a_voice_tag_carries_its_styles_before_the_name():
+    text = (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
+        "<v.loud.slow Ada Byron>Hello.</v> <v>Who?</v> <video>And <b>you</b>"
+    )
+    assert lines(parse_subtitles(text)) == [
+        ("Ada Byron", 1.0, "Hello."),
+        (None, 1.0, "Who? And you"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "<v" + "." * N,
+        "<v" + ".a" * N,
+        "<v " + "a " * N,
+        "<v." * N,
+        "<" * N,
+        "{\\" * N,
+        "<v" + " " * N,
+    ],
+    ids=["dots", "styles", "words", "tags", "brackets", "braces", "spaces"],
+)
+def test_a_tag_left_open_in_a_long_text_is_read_at_once(hostile):
+    text = f"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Ada>Hello.</v>\n{hostile}\n"
+    started = time.perf_counter()
     assert lines(parse_subtitles(text))[0][:2] == ("Ada", 1.0)
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    ["1" * N, "1" + " " * N, "1\n" + " " * N, "0:00:00.0" + " " * N],
+    ids=["digits", "spaces", "index", "timing"],
+)
+def test_a_long_text_that_is_not_subtitles_is_refused_at_once(hostile):
+    started = time.perf_counter()
+    assert parse_subtitles(hostile + "x") is None
+    assert parse_subtitles(f"WEBVTT\n\n{hostile}x-->") == []
+    assert time.perf_counter() - started < 2
 
 
 def test_srt_with_crlf_commas_and_formatting():
