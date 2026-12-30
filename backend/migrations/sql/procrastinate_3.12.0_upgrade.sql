@@ -1,4 +1,4 @@
--- The queue schema of Procrastinate 3.11 to the one of 3.12: its five migrations in order,
+-- The queue schema of Procrastinate 3.11 to the one of 3.12: its migrations in order,
 -- without CONCURRENTLY, which has no place in a transaction and no use on a short queue.
 
 -- Migration: add a lock_mode to jobs, so that a lock can provide mutual exclusion
@@ -331,12 +331,9 @@ $$;
 -- then run this migration again.
 CREATE INDEX procrastinate_jobs_todo_doing_lock_idx_v1 ON procrastinate_jobs (lock) WHERE status = ANY (ARRAY['todo'::procrastinate_job_status, 'doing'::procrastinate_job_status]);
 
--- Migration: remove the defer functions and composite type superseded by the lock_mode ones.
--- Safe to run once no old Procrastinate code (which calls procrastinate_defer_jobs_v1 or
--- procrastinate_defer_periodic_job_v2) is left.
-DROP FUNCTION IF EXISTS procrastinate_defer_jobs_v1(jobs procrastinate_job_to_defer_v1[]);
-DROP TYPE IF EXISTS procrastinate_job_to_defer_v1;
-DROP FUNCTION IF EXISTS procrastinate_defer_periodic_job_v2(_queue_name character varying, _lock character varying, _queueing_lock character varying, _task_name character varying, _priority integer, _periodic_id character varying, _defer_timestamp bigint, _args jsonb);
+-- The functions that 3.11 defers jobs with stay (procrastinate_defer_jobs_v1 and
+-- procrastinate_defer_periodic_job_v2): the previous version of Syna calls them while it is
+-- being replaced, and again if one goes back to it. A later migration removes them.
 
 -- Migration: Drop the (id, lock) index, replaced by procrastinate_jobs_todo_doing_lock_idx_v1
 --

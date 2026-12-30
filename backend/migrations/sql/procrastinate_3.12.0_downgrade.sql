@@ -8,16 +8,6 @@ ALTER TABLE procrastinate_jobs DROP COLUMN lock_mode;
 DROP TYPE procrastinate_lock_mode;
 
 CREATE INDEX procrastinate_jobs_id_lock_idx_v1 ON procrastinate_jobs USING btree (id, lock) WHERE (status = ANY (ARRAY['todo'::procrastinate_job_status, 'doing'::procrastinate_job_status]));
-CREATE TYPE procrastinate_job_to_defer_v1 AS (
-    queue_name character varying,
-    task_name character varying,
-    priority integer,
-    lock text,
-    queueing_lock text,
-    args jsonb,
-    scheduled_at timestamp with time zone
-);
-
 CREATE OR REPLACE FUNCTION procrastinate_defer_jobs_v1(jobs procrastinate_job_to_defer_v1[])
  RETURNS bigint[]
  LANGUAGE plpgsql
