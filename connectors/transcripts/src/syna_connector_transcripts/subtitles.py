@@ -5,10 +5,14 @@ import re
 
 from .meeting import Segment
 
-_TIMING = re.compile(r"(?:(?P<h>\d+):)?(?P<m>\d{1,2}):(?P<s>\d{2})(?:[.,](?P<f>\d{1,3}))?\s*-->")
-_VOICE = re.compile(r"(<v(?:\.[^\s>.]*)*(?:\s+[^>]*)?>)")
-_VOICE_NAME = re.compile(r"<v(?:\.[^\s>.]*)*\s*([^>]*)>")
-_TAG = re.compile(r"<[^>]*>|\{\\[^}]*\}")
+# Transcripts come from outside: every pattern reads its text once, however it is written.
+_TIMING = re.compile(
+    r"(?:(?P<h>\d{1,4}):)?(?P<m>\d{1,2}):(?P<s>\d{2})(?:[.,](?P<f>\d{1,3}))?\s*-->"
+)
+_VOICE = re.compile(r"(<v(?=[.\s>])[^<>]*>)")
+#: The styles between the tag and the name: "<v.loud.slow Alice>".
+_VOICE_CLASSES = re.compile(r"\A(?:\.\S*)?")
+_TAG = re.compile(r"<[^<>]*>|\{\\[^{}]*\}")
 _SRT = re.compile(r"\A\s*(?:\d+[ \t]*\n)?[ \t]*(?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->")
 #: "Alice Johnson: ..." as exported by tools that do not use voice tags.
 _LABEL = re.compile(r"^([^\W\d_][\w .'\-]{0,39}?):\s+(\S.*)$", re.DOTALL)
@@ -41,7 +45,7 @@ def _cue(payload: str, start: float) -> list[Segment]:
     speaker: str | None = None
     for part in _VOICE.split(payload):
         if _VOICE.fullmatch(part):
-            speaker = html.unescape(_VOICE_NAME.fullmatch(part)[1]).strip() or None
+            speaker = html.unescape(_VOICE_CLASSES.sub("", part[2:-1])).strip() or None
             continue
         line = " ".join(html.unescape(_TAG.sub("", part)).split())
         if line:
