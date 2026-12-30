@@ -108,6 +108,67 @@ class CITests(unittest.TestCase):
                 expected = f"sha={base}\n" if case == "successful ancestor" else ""
                 assert output.read_text() == expected
 
+    def test_main_skips_only_the_tests_its_pull_request_passed_with_the_same_files(self) -> None:
+        base, commit, head, tree = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
+        output = self.directory / "output"
+        self.env.update(
+            GITHUB_REPOSITORY="owner/syna", GITHUB_SHA=commit, GITHUB_OUTPUT=str(output)
+        )
+        self.fake(
+            "gh",
+            """
+            import os
+            import sys
+
+            assert sys.argv[1] == "api"
+            path = sys.argv[2].removeprefix("repos/owner/syna/")
+            head = "c" * 40
+            step, answer = {
+                f"commits/{'b' * 40}/pulls": ("pull", os.environ["HEAD_SHA"]),
+                f"git/commits/{head}": ("tree", os.environ["HEAD_TREE"]),
+                "actions/workflows/ci.yml/runs?event=pull_request"
+                f"&head_sha={head}&status=success&per_page=1": ("runs", os.environ["PASSED"]),
+            }[path]
+            print(answer)
+            raise SystemExit(int(step == os.environ["FAILED_LOOKUP"]))
+            """,
+        )
+        self.fake(
+            "git",
+            """
+            import os
+            import sys
+
+            assert sys.argv[1] == "rev-parse"
+            print({"HEAD^": os.environ["PARENT"], "HEAD^{tree}": "d" * 40}[sys.argv[2]])
+            """,
+        )
+        same = {
+            "PARENT": base,
+            "HEAD_SHA": head,
+            "HEAD_TREE": tree,
+            "PASSED": "1",
+            "FAILED_LOOKUP": "",
+        }
+        for case, change, checked in (
+            ("same files", {}, base),
+            ("no checked commit", {}, ""),
+            ("the commit before did not pass", {"PARENT": "e" * 40}, base),
+            ("not from a pull request", {"HEAD_SHA": ""}, base),
+            ("main had changed", {"HEAD_TREE": "e" * 40}, base),
+            ("the pull request did not pass", {"PASSED": "0"}, base),
+            ("pull request lookup failed", {"FAILED_LOOKUP": "pull"}, base),
+            ("files lookup failed", {"FAILED_LOOKUP": "tree"}, base),
+            ("checks lookup failed", {"FAILED_LOOKUP": "runs"}, base),
+        ):
+            with self.subTest(case=case):
+                output.write_text("")
+                self.env.update(same | change)
+                result = self.invoke(str(SCRIPTS / "already_tested.sh"), checked)
+                assert result.returncode == 0, result.stdout + result.stderr
+                expected = "tested=true\n" if case == "same files" else ""
+                assert output.read_text() == expected
+
     def test_make_test_syncs_and_partitions_files_across_isolated_workers(self) -> None:
         self.fake_uv()
         result = self.invoke("make", "test", "TEST_PROCESSES=2")

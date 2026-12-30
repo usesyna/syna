@@ -44,9 +44,15 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      backend: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.backend == 'true' }}
-      frontend: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.frontend == 'true' }}
-      e2e: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.e2e == 'true' }}
+      backend: >-
+        ${{ steps.pull-request.outputs.tested != 'true' &&
+        (steps.filter.outcome == 'skipped' || steps.filter.outputs.backend == 'true') }}
+      frontend: >-
+        ${{ steps.pull-request.outputs.tested != 'true' &&
+        (steps.filter.outcome == 'skipped' || steps.filter.outputs.frontend == 'true') }}
+      e2e: >-
+        ${{ steps.pull-request.outputs.tested != 'true' &&
+        (steps.filter.outcome == 'skipped' || steps.filter.outputs.e2e == 'true') }}
       images: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.images == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +69,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/last_successful_ci.sh
+      # The images are still built: a pull request does not push them.
+      - name: Same files as the pull request that was checked
+        if: steps.ci-base.outputs.sha != ''
+        id: pull-request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.ci-base.outputs.sha }}
+        run: .github/scripts/already_tested.sh "$BASE"
       # Without a verified base, run the full matrix.
       - name: Changed paths
         if: github.event_name == 'pull_request' || steps.ci-base.outputs.sha != ''
