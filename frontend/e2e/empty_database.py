@@ -22,7 +22,7 @@ from sqlalchemy import make_url
 from syna.config import Settings
 
 DATABASE = os.environ.get("SYNA_E2E_DATABASE", "syna_e2e")
-ATTEMPTS = 5
+ATTEMPTS = 30
 
 
 def main() -> None:
@@ -36,8 +36,9 @@ def main() -> None:
                 " AND tablename <> 'alembic_version' AND tablename NOT LIKE 'procrastinate%'"
             )
         ]
-        # A request of the API that holds a table must not leave the suite waiting forever.
-        db.execute("SET lock_timeout = '20s'")
+        # Waiting for a table also stops whoever asks for it next. A job that reads it on one
+        # connection and asks for it again on another would then never end: short waits.
+        db.execute("SET lock_timeout = '2s'")
         # Without the triggers that keep the audit log append-only (the suite's own server).
         db.execute("SET session_replication_role = replica")
         truncate = sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(
@@ -46,12 +47,13 @@ def main() -> None:
         # The worker of the stack may still be running jobs of the failed attempt (the
         # memory mirror of thousands of rows): locking every table one after the other
         # can then deadlock with one of them, which PostgreSQL resolves by cancelling
-        # one side. Trying again once that job moved on empties the database all the same.
+        # one side, or wait on each other until the timeout. Trying again once that job moved
+        # on empties the database all the same.
         for attempt in range(ATTEMPTS):
             try:
                 db.execute(truncate)
                 return
-            except psycopg.errors.DeadlockDetected:
+            except (psycopg.errors.DeadlockDetected, psycopg.errors.LockNotAvailable):
                 if attempt == ATTEMPTS - 1:
                     raise
                 time.sleep(0.5)
