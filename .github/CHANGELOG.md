@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ## Unreleased
 
-## 0.1.0 (2027-01-12)
+## 0.1.0 (2026-12-30)
 
 First public release, under the GNU AGPL-3.0, with no limits on users or features.
 
