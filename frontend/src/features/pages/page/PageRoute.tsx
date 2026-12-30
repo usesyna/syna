@@ -681,8 +681,9 @@ function PageView({
 
         <CommentsColumn
           wide={wide}
-          className={cn(
-            'mx-auto px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12',
+          className="px-5 pt-6 pb-40 text-lg leading-relaxed sm:pt-12"
+          column={cn(
+            'mx-auto w-full sm:px-16',
             wide
               ? 'max-w-full xl:px-24'
               : isRow

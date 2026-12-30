@@ -93,85 +93,81 @@ export function SkillsPage() {
 
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
-      <div className="max-w-260">
-        <SkillsHeader
-          workspace={workspace}
-          project={project}
-          approve={
-            isAdminRole(project.role) ? (
-              <ApproveSkills
-                skills={all}
-                href={(id) => skillPaths.review(workspace.slug, project.slug, id)}
-              />
-            ) : null
-          }
-          onCreate={editor ? () => setCreating(true) : undefined}
-          onImport={editor && !empty ? () => setImporting(true) : undefined}
+      <SkillsHeader
+        workspace={workspace}
+        project={project}
+        approve={
+          isAdminRole(project.role) ? (
+            <ApproveSkills
+              skills={all}
+              href={(id) => skillPaths.review(workspace.slug, project.slug, id)}
+            />
+          ) : null
+        }
+        onCreate={editor ? () => setCreating(true) : undefined}
+        onImport={editor && !empty ? () => setImporting(true) : undefined}
+      />
+      {empty ? (
+        <FirstSkill
+          canCreate={editor}
+          onCreate={() => setCreating(true)}
+          onImport={() => setImporting(true)}
         />
-        {empty ? (
-          <FirstSkill
-            canCreate={editor}
-            onCreate={() => setCreating(true)}
-            onImport={() => setImporting(true)}
-          />
-        ) : (
-          <>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <SearchField
-                ref={search}
-                value={query}
-                onValueChange={setQuery}
-                label={t('list.search')}
-                placeholder={t('list.search')}
-                shortcut="/"
-                className="min-w-0 flex-1 basis-64 sm:max-w-90"
-              />
-              <SegmentedControl
-                label={t('list.filter')}
-                value={filter}
-                onValueChange={setFilter}
-                options={(['all', 'review', 'drafts'] as const).map((value) => ({
-                  value,
-                  label: (
-                    <>
-                      {t(`list.filters.${value}`)}
-                      <span className="ml-1 text-fg-subtle tabular-nums">
-                        {all.filter((skill) => matches(skill, value)).length}
-                      </span>
-                    </>
-                  ),
-                }))}
+      ) : (
+        <>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <SearchField
+              ref={search}
+              value={query}
+              onValueChange={setQuery}
+              label={t('list.search')}
+              placeholder={t('list.search')}
+              shortcut="/"
+              className="min-w-0 flex-1 basis-64 sm:max-w-90"
+            />
+            <SegmentedControl
+              label={t('list.filter')}
+              value={filter}
+              onValueChange={setFilter}
+              options={(['all', 'review', 'drafts'] as const).map((value) => ({
+                value,
+                label: (
+                  <>
+                    {t(`list.filters.${value}`)}
+                    <span className="ml-1 text-fg-subtle tabular-nums">
+                      {all.filter((skill) => matches(skill, value)).length}
+                    </span>
+                  </>
+                ),
+              }))}
+            />
+          </div>
+          {skills.isPending ? (
+            <ListSkeleton />
+          ) : skills.isError ? (
+            <LoadError error={skills.error} onRetry={skills.refetch} className="px-0" />
+          ) : shown.length === 0 ? (
+            <div className="mt-8">
+              <EmptyState
+                title={searching ? t('list.noMatch', { query: query.trim() }) : t('list.noneHere')}
+                description={searching ? t('list.noMatchBody') : t('list.noneHereBody')}
+                actions={
+                  <Button
+                    onClick={() => {
+                      setQuery('')
+                      setFilter('all')
+                    }}
+                  >
+                    {t('list.showAll')}
+                  </Button>
+                }
               />
             </div>
-            {skills.isPending ? (
-              <ListSkeleton />
-            ) : skills.isError ? (
-              <LoadError error={skills.error} onRetry={skills.refetch} className="px-0" />
-            ) : shown.length === 0 ? (
-              <div className="mt-8">
-                <EmptyState
-                  title={
-                    searching ? t('list.noMatch', { query: query.trim() }) : t('list.noneHere')
-                  }
-                  description={searching ? t('list.noMatchBody') : t('list.noneHereBody')}
-                  actions={
-                    <Button
-                      onClick={() => {
-                        setQuery('')
-                        setFilter('all')
-                      }}
-                    >
-                      {t('list.showAll')}
-                    </Button>
-                  }
-                />
-              </div>
-            ) : (
-              <SkillRows workspace={workspace} project={project} skills={shown} />
-            )}
-          </>
-        )}
-      </div>
+          ) : (
+            <SkillRows workspace={workspace} project={project} skills={shown} />
+          )}
+        </>
+      )}
       {editor ? (
         <>
           <CreateSkillDialog

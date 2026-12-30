@@ -34,7 +34,7 @@ export function HealthStrip({
   const bytes = useBytes()
   if (!summary) {
     return (
-      <div aria-hidden className="grid max-w-270 gap-3 px-4 pt-5 pb-4 sm:px-8 sm:pt-5.5">
+      <div aria-hidden className="grid gap-3 px-4 pt-5 pb-4 sm:px-8 sm:pt-5.5">
         <Skeleton className="h-5.5 w-56" />
         <Skeleton className="mt-1 h-1.5 w-full" />
         <Skeleton className="w-3/5" />
@@ -57,7 +57,7 @@ export function HealthStrip({
   return (
     <section
       aria-label={t('library.health.label')}
-      className="max-w-270 px-4 pt-5 pb-4 sm:px-8 sm:pt-5.5 sm:pb-4.5"
+      className="px-4 pt-5 pb-4 sm:px-8 sm:pt-5.5 sm:pb-4.5"
     >
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <strong className="font-display text-2xl leading-[1.1] font-semibold tracking-heading tabular-nums">

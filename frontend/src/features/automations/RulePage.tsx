@@ -121,6 +121,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
 
   return (
     <SourcesFrame
+      className="max-w-200"
       eyebrow={
         <>
           <Link to={automationPaths.home(workspace.slug)} className="hover:text-fg hover:underline">
@@ -189,7 +190,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
           </Button>
         </TopBarSlot>
       ) : null}
-      <div className={cn(gutter, 'grid max-w-200 gap-8')}>
+      <div className={cn(gutter, 'grid gap-8')}>
         <p className="max-w-(--measure) font-display text-xl leading-snug font-medium tracking-heading text-fg-muted text-balance">
           <SentenceView segments={segments} />
         </p>

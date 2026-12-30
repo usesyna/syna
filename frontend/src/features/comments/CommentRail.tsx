@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
+import { useFrameColumn } from '@/features/shell/column'
 import { cn } from '@/lib/cn'
 import { useKept } from '@/lib/useKept'
 import { anchorElement } from './anchor'
@@ -35,9 +36,12 @@ function railThreads(comments: Comments) {
 export function CommentsColumn({
   className,
   wide = false,
+  column,
   children,
 }: {
   className: string
+  /** Its width and side margins: the header of a project that opens on it lines up with them. */
+  column: string
   /** A full-width page: the room for the threads is kept, the width is not capped. */
   wide?: boolean
   children: ReactNode
@@ -46,13 +50,16 @@ export function CommentsColumn({
   const railShown = Boolean(
     comments?.railMode && (comments.draft || railThreads(comments).length > 0),
   )
+  const rail = railShown && (wide ? RAIL_WIDE_ARTICLE_CLASS : RAIL_ARTICLE_CLASS)
+  useFrameColumn(cn(column, rail))
   return (
     <article
       data-wide={wide || undefined}
       className={cn(
         'relative transition-[max-width,padding] duration-(--duration-base) ease-out motion-reduce:transition-none',
         className,
-        railShown && (wide ? RAIL_WIDE_ARTICLE_CLASS : RAIL_ARTICLE_CLASS),
+        column,
+        rail,
       )}
     >
       {children}

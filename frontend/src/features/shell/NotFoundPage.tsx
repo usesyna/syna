@@ -32,7 +32,8 @@ export function NotFoundPage({ standalone = false }: NotFoundPageProps) {
       actions={me.data ? <AskForAccess>{home}</AskForAccess> : home}
     />
   )
-  if (!standalone) return <div className="px-5 py-10 sm:px-12">{content}</div>
+  if (!standalone)
+    return <div className="mx-auto w-full max-w-200 px-5 py-10 sm:px-10">{content}</div>
   return (
     <main className="canvas-ambient grid min-h-dvh place-items-center p-6">
       <div className="paper w-full max-w-110 rounded-xl p-8">{content}</div>

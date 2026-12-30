@@ -92,7 +92,7 @@ export function SkillEditor() {
       .then(() => setGeneration((value) => value + 1))
   if (settledFor !== skill.id) {
     return (
-      <div aria-busy className="grid max-w-260 gap-3 px-4 pt-5 sm:px-8">
+      <div aria-busy className="grid gap-3 px-4 pt-5 sm:px-8">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -332,160 +332,155 @@ function DraftEditor({
 
   return (
     <div className="px-4 pt-5 pb-16 sm:px-8">
-      <div className="max-w-260">
-        <div className="flex flex-wrap items-center gap-3">
-          <SaveIndicator state={editable ? state : 'readonly'} error={saveError} />
-          {state === 'conflict' ? (
-            <Button size="sm" onClick={loadLatest}>
-              {t('editor.loadLatest')}
-            </Button>
-          ) : null}
-          {editable && state === 'failed' ? (
-            <Button size="sm" onClick={() => void flush().catch(() => undefined)}>
-              {t('editor.retry')}
-            </Button>
-          ) : null}
-          {editable ? (
-            <span className="ml-auto flex items-center gap-2">
-              <Kbd aria-hidden className="max-sm:hidden">
-                {modKeyLabel()}↵
-              </Kbd>
-              <Button
-                variant="primary"
-                disabled={blocked || state === 'conflict'}
-                loading={checking}
-                onClick={() => void startProposal()}
-              >
-                <Send aria-hidden />
-                {skill.open_proposal ? t('editor.revise') : t('editor.propose')}
-              </Button>
-            </span>
-          ) : null}
-        </div>
-        {skill.open_proposal?.state === 'in_review' ? (
-          <p className="mt-2 text-sm text-fg-subtle">
-            {t('editor.openProposal', { number: skill.open_proposal.number })}
-          </p>
-        ) : editable && blocked && skill.published_number ? (
-          <p className="mt-2 text-sm text-fg-subtle">{t('editor.nothingNew')}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <SaveIndicator state={editable ? state : 'readonly'} error={saveError} />
+        {state === 'conflict' ? (
+          <Button size="sm" onClick={loadLatest}>
+            {t('editor.loadLatest')}
+          </Button>
         ) : null}
-        {issues && issues.length > 0 ? (
-          <IssueSummary
-            issues={issues}
-            blocking={Boolean(hasErrors)}
-            onGo={(issue) => {
-              setSelected(issue.path ?? SKILL_FILE)
-              requestAnimationFrame(() =>
-                document.getElementById(issueTarget(issue))?.focus({ preventScroll: false }),
-              )
-            }}
-          />
+        {editable && state === 'failed' ? (
+          <Button size="sm" onClick={() => void flush().catch(() => undefined)}>
+            {t('editor.retry')}
+          </Button>
         ) : null}
+        {editable ? (
+          <span className="ml-auto flex items-center gap-2">
+            <Kbd aria-hidden className="max-sm:hidden">
+              {modKeyLabel()}↵
+            </Kbd>
+            <Button
+              variant="primary"
+              disabled={blocked || state === 'conflict'}
+              loading={checking}
+              onClick={() => void startProposal()}
+            >
+              <Send aria-hidden />
+              {skill.open_proposal ? t('editor.revise') : t('editor.propose')}
+            </Button>
+          </span>
+        ) : null}
+      </div>
+      {skill.open_proposal?.state === 'in_review' ? (
+        <p className="mt-2 text-sm text-fg-subtle">
+          {t('editor.openProposal', { number: skill.open_proposal.number })}
+        </p>
+      ) : editable && blocked && skill.published_number ? (
+        <p className="mt-2 text-sm text-fg-subtle">{t('editor.nothingNew')}</p>
+      ) : null}
+      {issues && issues.length > 0 ? (
+        <IssueSummary
+          issues={issues}
+          blocking={Boolean(hasErrors)}
+          onGo={(issue) => {
+            setSelected(issue.path ?? SKILL_FILE)
+            requestAnimationFrame(() =>
+              document.getElementById(issueTarget(issue))?.focus({ preventScroll: false }),
+            )
+          }}
+        />
+      ) : null}
 
-        <div className="mt-5 grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
-          <aside aria-label={t('editor.files')} className="min-w-0">
-            <div className="md:hidden">
-              <Select
-                aria-label={t('editor.files')}
-                value={selected}
-                onChange={(event) => setSelected(event.target.value)}
-              >
-                {[SKILL_FILE, ...paths].map((path) => (
-                  <option key={path} value={path}>
-                    {path}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="max-md:hidden">
-              <h2 className="mb-2 text-xs font-semibold text-fg-subtle">{t('editor.files')}</h2>
-              <ul className="grid gap-0.5">
-                {[SKILL_FILE, ...paths].map((path) => (
-                  <li key={path}>
-                    <button
-                      type="button"
-                      aria-current={selected === path ? 'true' : undefined}
-                      onClick={() => setSelected(path)}
-                      className={cn(
-                        'flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-glass-hover focus-visible:shadow-focus focus-visible:outline-none',
-                        selected === path && 'bg-glass-active font-semibold',
-                      )}
-                    >
-                      <FileGlyph script={path !== SKILL_FILE && isScript(path)} />
-                      <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]">
-                        {path}
-                      </span>
-                      <FileStatus status={statusOf(path)} />
-                    </button>
-                  </li>
-                ))}
-                {removedPaths.map((path) => (
-                  <li
-                    key={path}
-                    className="flex items-center gap-2 px-2 py-1.5 text-sm text-fg-subtle"
+      <div className="mt-5 grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
+        <aside aria-label={t('editor.files')} className="min-w-0">
+          <div className="md:hidden">
+            <Select
+              aria-label={t('editor.files')}
+              value={selected}
+              onChange={(event) => setSelected(event.target.value)}
+            >
+              {[SKILL_FILE, ...paths].map((path) => (
+                <option key={path} value={path}>
+                  {path}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="max-md:hidden">
+            <h2 className="mb-2 text-xs font-semibold text-fg-subtle">{t('editor.files')}</h2>
+            <ul className="grid gap-0.5">
+              {[SKILL_FILE, ...paths].map((path) => (
+                <li key={path}>
+                  <button
+                    type="button"
+                    aria-current={selected === path ? 'true' : undefined}
+                    onClick={() => setSelected(path)}
+                    className={cn(
+                      'flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-glass-hover focus-visible:shadow-focus focus-visible:outline-none',
+                      selected === path && 'bg-glass-active font-semibold',
+                    )}
                   >
-                    <FileGlyph script={false} />
-                    <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] line-through">
+                    <FileGlyph script={path !== SKILL_FILE && isScript(path)} />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]">
                       {path}
                     </span>
-                    <FileStatus status="removed" />
-                  </li>
-                ))}
-              </ul>
-              {editable ? (
-                <Button variant="ghost" size="sm" className="mt-2" onClick={() => setAdding(true)}>
-                  <FilePlus aria-hidden />
-                  {t('editor.addFile')}
-                </Button>
-              ) : null}
-            </div>
+                    <FileStatus status={statusOf(path)} />
+                  </button>
+                </li>
+              ))}
+              {removedPaths.map((path) => (
+                <li
+                  key={path}
+                  className="flex items-center gap-2 px-2 py-1.5 text-sm text-fg-subtle"
+                >
+                  <FileGlyph script={false} />
+                  <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] line-through">
+                    {path}
+                  </span>
+                  <FileStatus status="removed" />
+                </li>
+              ))}
+            </ul>
             {editable ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-2 md:hidden"
-                onClick={() => setAdding(true)}
-              >
+              <Button variant="ghost" size="sm" className="mt-2" onClick={() => setAdding(true)}>
                 <FilePlus aria-hidden />
                 {t('editor.addFile')}
               </Button>
             ) : null}
-          </aside>
-
-          <div className="min-w-0">
-            {selected === SKILL_FILE || !(selected in draft.files) ? (
-              <InstructionsForm
-                draft={draft}
-                editable={editable}
-                issues={
-                  nameIssue
-                    ? [
-                        nameIssue,
-                        ...(issues ?? []).filter((issue) => issue.code !== 'name.missing'),
-                      ]
-                    : issues
-                }
-                onChange={change}
-              />
-            ) : (
-              <FileForm
-                path={selected}
-                content={draft.files[selected] ?? ''}
-                image={draft.images.includes(selected)}
-                script={isScript(selected)}
-                hints={skill.file_changes.find((item) => item.path === selected)?.hints ?? []}
-                mentioned={draft.body.includes(selected)}
-                editable={editable}
-                onChange={(content) => change({ files: { ...draft.files, [selected]: content } })}
-                onRemove={() => {
-                  const files = { ...draft.files }
-                  delete files[selected]
-                  change({ files, images: draft.images.filter((path) => path !== selected) })
-                  setSelected(SKILL_FILE)
-                }}
-              />
-            )}
           </div>
+          {editable ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 md:hidden"
+              onClick={() => setAdding(true)}
+            >
+              <FilePlus aria-hidden />
+              {t('editor.addFile')}
+            </Button>
+          ) : null}
+        </aside>
+
+        <div className="min-w-0">
+          {selected === SKILL_FILE || !(selected in draft.files) ? (
+            <InstructionsForm
+              draft={draft}
+              editable={editable}
+              issues={
+                nameIssue
+                  ? [nameIssue, ...(issues ?? []).filter((issue) => issue.code !== 'name.missing')]
+                  : issues
+              }
+              onChange={change}
+            />
+          ) : (
+            <FileForm
+              path={selected}
+              content={draft.files[selected] ?? ''}
+              image={draft.images.includes(selected)}
+              script={isScript(selected)}
+              hints={skill.file_changes.find((item) => item.path === selected)?.hints ?? []}
+              mentioned={draft.body.includes(selected)}
+              editable={editable}
+              onChange={(content) => change({ files: { ...draft.files, [selected]: content } })}
+              onRemove={() => {
+                const files = { ...draft.files }
+                delete files[selected]
+                change({ files, images: draft.images.filter((path) => path !== selected) })
+                setSelected(SKILL_FILE)
+              }}
+            />
+          )}
         </div>
       </div>
       {adding ? (

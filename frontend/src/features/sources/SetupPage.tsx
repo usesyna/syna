@@ -172,7 +172,7 @@ export function SetupPage() {
 function SetupLoading() {
   const { t } = useTranslation()
   return (
-    <div aria-busy className={cn(gutter, 'max-w-256 pt-4 sm:pt-6')}>
+    <div aria-busy className={cn(gutter, 'mx-auto w-full max-w-256 pt-4 sm:pt-6')}>
       <span className="sr-only">{t('ui.loading')}</span>
       <div className="flex items-center gap-3">
         <Skeleton className="size-10 rounded-sm" />
@@ -328,12 +328,13 @@ function Wizard({
 
   return (
     <SourcesFrame
+      className="max-w-256"
       eyebrow={t('setup.eyebrow')}
       title={connectorName}
       lead={describe(connector)}
       leading={<ConnectorGlyph connector={connector.key} size="lg" className="mt-1" />}
     >
-      <div className={cn(gutter, 'max-w-256')}>
+      <div className={gutter}>
         <Progress steps={steps} current={step} onGo={setStep} />
 
         <div

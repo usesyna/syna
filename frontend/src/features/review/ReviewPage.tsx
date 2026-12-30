@@ -282,7 +282,7 @@ export function ReviewPage() {
   ]
 
   return (
-    <div className="w-full max-w-280 px-4 pt-6 pb-24 sm:px-8">
+    <div className="w-full px-4 pt-6 pb-24 sm:px-8">
       <ReviewNav />
       <header className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-80">

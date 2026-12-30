@@ -21,7 +21,7 @@ export function SkillUsagePage() {
 
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
-      <div className="grid max-w-200 gap-8">
+      <div className="grid gap-8">
         {usage.isPending ? (
           <div aria-busy className="grid gap-3">
             <span className="sr-only">{t('usage.loading')}</span>

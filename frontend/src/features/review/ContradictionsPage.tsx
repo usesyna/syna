@@ -125,7 +125,7 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
   const others = all.filter((item) => item !== current)
 
   return (
-    <div className="w-full max-w-280 px-4 pt-6 pb-24 sm:px-8">
+    <div className="w-full px-4 pt-6 pb-24 sm:px-8">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
         {nav ?? <ReviewNav />}
         <div className="ml-auto flex items-center gap-2">

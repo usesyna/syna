@@ -59,12 +59,10 @@ interface HealthFrameProps {
 export function HealthFrame({ title, lead, children }: HealthFrameProps) {
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
-      <div className="max-w-200">
-        <HealthNav />
-        <h2 className="sr-only">{title}</h2>
-        {lead ? <p className="mt-4 max-w-(--measure) text-sm text-fg-muted">{lead}</p> : null}
-        {children ? <div className="mt-6">{children}</div> : null}
-      </div>
+      <HealthNav />
+      <h2 className="sr-only">{title}</h2>
+      {lead ? <p className="mt-4 max-w-(--measure) text-sm text-fg-muted">{lead}</p> : null}
+      {children ? <div className="mt-6">{children}</div> : null}
     </div>
   )
 }
