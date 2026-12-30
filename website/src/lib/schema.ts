@@ -2,11 +2,13 @@
 // It only repeats what the page says: no ratings, no figures that are not on the site.
 import { contactEmail, githubUrl, licenceUrl, released, site } from '../config';
 import type { Locale } from '../i18n/ui';
+import { readFileSync } from 'node:fs';
 
 export type Thing = Record<string, unknown>;
 
 const url = (path: string) => new URL(path, site).href;
 const ORG = `${site}/#organization`;
+const version = readFileSync('../backend/pyproject.toml', 'utf8').match(/^version = "([^"]+)"/m)?.[1];
 const plain = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
 
 export const organization: Thing = {
@@ -33,9 +35,15 @@ export const software = (locale: Locale, description: string): Thing => ({
   '@id': `${site}/#software`,
   name: 'Syna',
   description,
+  // Other projects have names that look like this one.
+  disambiguatingDescription: 'The open source, self-hosted workspace at usesyna.com, with pages, databases, team chat and an MCP server.',
   url: url(locale === 'it' ? '/it/' : '/'),
   image: url(`/og/og-${locale}.png`),
   applicationCategory: 'BusinessApplication',
+  applicationSubCategory: 'Team workspace, knowledge base and team chat',
+  featureList: ['Pages and wiki', 'Databases with relations', 'Team chat', 'Whiteboards', 'Answers with sources', 'MCP server for AI agents', 'Confidentiality levels', 'Connectors', 'Import from Notion, Obsidian and Slack'],
+  softwareVersion: version,
+  sameAs: [githubUrl],
   operatingSystem: 'Linux, macOS (Docker)',
   license: licenceUrl,
   isAccessibleForFree: true,

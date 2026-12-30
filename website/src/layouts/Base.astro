@@ -25,6 +25,8 @@ interface Props {
   themeColor?: string;
   /** What the page is, for search engines and assistants (lib/schema.ts). */
   schema?: Thing[];
+  /** The same page as Markdown, when there is one. */
+  markdown?: string;
 }
 const {
   locale,
@@ -38,6 +40,7 @@ const {
   noindex = false,
   themeColor = '#000000',
   schema = [],
+  markdown,
 } = Astro.props;
 const t = ui[locale];
 const url = (l: Locale) => new URL(localize(path, l), site).href;
@@ -71,6 +74,7 @@ const isDocs = nav === 'docs';
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="sitemap" href="/sitemap-index.xml" />
+{markdown && <link rel="alternate" type="text/markdown" href={markdown} />}
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Syna" />
 <meta property="og:title" content={title} />

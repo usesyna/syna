@@ -4,9 +4,9 @@ import type { Locale } from './ui';
 
 const en = {
   meta: {
-    title: 'Syna · Open source, self-hosted workspace for teams and AI agents',
+    title: 'Syna · Open source, self-hosted alternative to Notion and Slack',
     description:
-      'Syna is an open source workspace you host yourself. Pages, databases and team chat in one place. People write in it. AI agents read and write through MCP.',
+      'Syna is an open source, self-hosted alternative to Notion and Slack. Pages, databases and team chat in one place, for people and for AI agents through MCP.',
   },
   hero: {
     lines: ['One memory for your team', 'and your agents.'],
@@ -217,7 +217,7 @@ const en = {
         'What does the AGPL mean for me?',
         'You can use, change and host Syna freely, inside your company too. If you let others use a modified version over a network, you share your changes with them under the same licence.',
       ],
-      ['How is it different from Notion or Slack?', 'It runs on your server and does the work of both. See the <a href="/compare/">full comparison</a>, with nine tools and a source for every cell.'],
+      ['How is it different from Notion or Slack?', 'Syna is an open source alternative to both. It runs on your server and keeps pages, databases and team chat in one app. Notion and Slack are more mature and have more integrations. See the <a href="/compare/">full comparison</a>, with nine tools and a source for every cell.'],
       ['Is there a hosted version?', 'Not today. You can <a href="/cloud/">join the waitlist</a> and get one email if that changes.'],
     ],
   },
@@ -275,9 +275,9 @@ export type LandingCopy = typeof en;
 
 const it: LandingCopy = {
   meta: {
-    title: 'Syna · Workspace open source e self-hosted per team e agenti AI',
+    title: 'Syna · Alternativa open source e self-hosted a Notion e Slack',
     description:
-      'Syna è uno spazio di lavoro open source sul tuo server. Pagine, database e chat nello stesso posto, per le persone e per gli agenti AI tramite MCP.',
+      'Syna è un’alternativa open source a Notion e Slack, sul tuo server. Pagine, database e chat nello stesso posto, per le persone e per gli agenti AI con MCP.',
   },
   hero: {
     lines: ['Una memoria per il tuo team', 'e per i tuoi agenti.'],
@@ -488,7 +488,7 @@ const it: LandingCopy = {
         'Cosa comporta la AGPL per me?',
         'Puoi usare, modificare e ospitare Syna liberamente, anche in azienda. Se fai usare ad altri una versione modificata attraverso una rete, condividi con loro le tue modifiche con la stessa licenza.',
       ],
-      ['In cosa è diverso da Notion o Slack?', 'Gira sul tuo server e fa il lavoro di entrambi. Guarda il <a href="/it/compare/">confronto completo</a>, con nove strumenti e una fonte per ogni cella.'],
+      ['In cosa è diverso da Notion o Slack?', 'Syna è un’alternativa open source a tutti e due. Gira sul tuo server e tiene pagine, database e chat di team in un’unica app. Notion e Slack sono più maturi e hanno più integrazioni. Guarda il <a href="/it/compare/">confronto completo</a>, con nove strumenti e una fonte per ogni cella.'],
       ['Esiste una versione ospitata?', 'Oggi no. Puoi <a href="/it/cloud/">iscriverti alla lista d’attesa</a> e ricevere una email se le cose cambiano.'],
     ],
   },
