@@ -1,10 +1,11 @@
 ---
 // Syna next to one other tool: the same checked cells as the big table, read two at a time.
 import Base from '../layouts/Base.astro';
-import { breadcrumbs, software } from '../lib/schema';
+import { breadcrumbs, questions, software } from '../lib/schema';
 import '../styles/pages.css';
 import Lines from './landing/Lines.astro';
 import { compare } from '../i18n/compare';
+import { picks } from '../i18n/compare-picks';
 import { landing } from '../i18n/landing';
 import { localize, type Locale } from '../i18n/ui';
 import { columns, footnotes, products, syna, tone, versusPath, words, type Product } from '../lib/compare';
@@ -14,6 +15,7 @@ const { locale, product } = Astro.props;
 const t = compare[locale];
 const { asOf, label, value, note, tagline, summary } = words(locale);
 const { name } = product;
+const pick = picks[locale][name];
 const pair = [syna, product];
 const { sources, sourceNo } = footnotes(pair);
 const path = versusPath(name);
@@ -24,6 +26,7 @@ const schema = [
     { name: locale === 'it' ? 'Confronto' : 'Comparison', path: localize('/compare/', locale) },
     { name: t.versus.title(name), path: localize(path, locale) },
   ]),
+  ...(pick.questions ? [questions(pick.questions)] : []),
 ];
 ---
 <Base locale={locale} title={t.versus.metaTitle(name)} description={t.versus.metaDescription(name, asOf)} path={path} schema={schema}>
@@ -41,6 +44,14 @@ const schema = [
       <div class="wrap">
         <Lines lines={[t.versus.differ(name)]} class="h2" />
         <p class="statement fade">{summary(product)}</p>
+        <div class="picks">
+          {[{ who: name, reasons: pick.them }, { who: 'Syna', reasons: pick.us }].map(({ who, reasons }) => (
+            <div class:list={['card', { 'us': who === 'Syna' }]}>
+              <h3>{t.versus.pick(who)}</h3>
+              <ul>{reasons.map((reason) => <li>{reason}</li>)}</ul>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
 
@@ -76,7 +87,18 @@ const schema = [
       </div>
     </section>
 
-    <section class="s-light pad sources" data-nav="light">
+    {pick.questions && (
+      <section class="s-light pad" data-nav="light">
+        <div class="wrap">
+          <Lines lines={[t.versus.questions]} class="h2" />
+          <dl class="answers">
+            {pick.questions.map(([question, answer]) => <div><dt>{question}</dt><dd set:html={answer} /></div>)}
+          </dl>
+        </div>
+      </section>
+    )}
+
+    <section class={`${pick.questions ? 's-grey' : 's-light'} pad sources`} data-nav="light">
       <div class="wrap">
         <Lines lines={t.sourcesLines} class="h2" />
         <ol>

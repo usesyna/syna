@@ -34,6 +34,8 @@ const en = {
     metaDescription: (name: string, date: string) =>
       `Syna and ${name} side by side: hosting, licence, docs, databases, chat, MCP server, AI and limits. Checked in ${date}, with a source for every cell.`,
     differ: (name: string) => `${name} or Syna?`,
+    pick: (name: string) => `Pick ${name} if`,
+    questions: 'Questions.',
     feature: 'Feature',
     others: 'Other comparisons',
     all: 'All nine in one table',
@@ -77,6 +79,8 @@ const it: CompareCopy = {
     metaDescription: (name, date) =>
       `Syna e ${name} fianco a fianco: hosting, licenza, documenti, database, chat, server MCP, AI e limiti. Verificato a ${date}, con una fonte per ogni cella.`,
     differ: (name) => `${name} o Syna?`,
+    pick: (name) => `Scegli ${name} se`,
+    questions: 'Domande.',
     feature: 'Funzione',
     others: 'Altri confronti',
     all: 'Tutti e nove in una tabella',
