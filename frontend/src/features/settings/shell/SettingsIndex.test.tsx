@@ -7,7 +7,7 @@ import type { Me, Project, Workspace } from '@/api/hooks'
 import { queryKeys } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
-import { setSettingsQuery } from './memory'
+import { focusSettingsSearch, setSettingsQuery } from './memory'
 import { SettingsSidebar } from './SettingsIndex'
 
 function workspace(
@@ -100,6 +100,12 @@ describe('the index of Settings', () => {
     await i18n.changeLanguage('en')
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('puts the cursor in the search asked for before the index was on screen', async () => {
+    focusSettingsSearch()
+    renderIndex('/settings/you/profile')
+    expect(await screen.findByRole('searchbox', { name: 'Search settings' })).toHaveFocus()
+  })
 
   it('groups the settings by who they apply to, the server only for who runs it', () => {
     const index = renderIndex('/settings/you/profile')

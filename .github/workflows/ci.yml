@@ -18,9 +18,13 @@ permissions:
 # At most 20 jobs run at once on the free plan: the jobs below, with the two image builds
 # of a pull request, fit in that number, so that none waits for another to end.
 
-# A new push to a pull request cancels its previous run; every run of main completes.
+# A new push to a pull request or to main cancels the run of the previous one: on main, the
+# next run also covers what changed since the last one that passed. The runs of a tag, of the
+# schedule and by hand always complete.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: >-
+    ci-${{ (github.event_name == 'pull_request' ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main')) && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -48,6 +52,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
+          # Every other job waits for this one: the whole history, but the files of .github only.
+          filter: blob:none
+          sparse-checkout: .github
           persist-credentials: false
       # Include changes from pushes whose checks or image publishing failed.
       - name: Last successful main CI run
@@ -126,29 +133,19 @@ jobs:
     name: backend tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ubuntu-24.04
+    # Computing in parallel is all this job does, and the CPUs of these runners are whole cores.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        # An account runs 20 jobs at once: these, the end-to-end ones and the other checks are 20.
         # One pytest process per CPU of the runner, each with its own database: four on the
         # runners of a public repository, two on those of a private one. Durations from the
         # last full run balance the processes by file.
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     # One database server per runner, a database per process: the suite runs one
     # process per database.
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_USER: syna
-          POSTGRES_PASSWORD: syna
-          POSTGRES_DB: syna
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U syna -d syna"
-          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       SYNA_DATABASE_URL: postgresql+psycopg://syna:syna@localhost:5432/syna
     steps:
@@ -161,24 +158,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
           prune-cache: true
-      - name: Configure the test database
-        env:
-          TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-        run: |
-          docker exec "$TEST_POSTGRES_CONTAINER" psql -U syna -d postgres -q -v ON_ERROR_STOP=1 \
-            -c "ALTER SYSTEM SET track_commit_timestamp = on" \
-            -c "ALTER SYSTEM SET max_locks_per_transaction = 256" \
-            -c "ALTER SYSTEM SET fsync = off" \
-            -c "ALTER SYSTEM SET synchronous_commit = off" \
-            -c "ALTER SYSTEM SET full_page_writes = off"
-          docker restart "$TEST_POSTGRES_CONTAINER"
-          for _ in {1..30}; do
-            if docker exec "$TEST_POSTGRES_CONTAINER" pg_isready -U syna -d postgres; then
-              exit 0
-            fi
-            sleep 1
-          done
-          exit 1
+      - name: Database in memory
+        run: .github/scripts/test_database.sh
       - run: uv sync --locked
       - name: Install the emoji data used by the picker
         run: |
@@ -189,13 +170,13 @@ jobs:
       - name: Tests of this shard
         env:
           # pg_dump and pg_restore of the server's version, for the backup tests.
-          SYNA_TEST_BACKUP_CONTAINER: ${{ job.services.postgres.id }}
+          SYNA_TEST_BACKUP_CONTAINER: syna-test-db
         run: >-
           .github/scripts/run_shard.sh backend
           ${{ strategy.job-total }} ${{ matrix.shard }} "$(nproc)"
-      # Main, scheduled and tag runs provide timing data for test_shards.py.
+      # The timing data for test_shards.py.
       - name: Durations for the shard file
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-junit-${{ matrix.shard }}
@@ -288,19 +269,7 @@ jobs:
       matrix:
         # Spec files balanced by .github/e2e-test-durations.json. One stack (API, worker,
         # web server, browser) for every two CPUs of the runner: each keeps about 1.4 busy.
-        shard: [1, 2, 3, 4, 5, 6, 7]
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_USER: syna
-          POSTGRES_PASSWORD: syna
-          POSTGRES_DB: syna
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U syna -d syna"
-          --health-interval 2s --health-timeout 5s --health-retries 30
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       SYNA_DATABASE_URL: postgresql+psycopg://syna:syna@localhost:5432/syna
       # The built app behind `vite preview` rather than the dev server (playwright.config.ts).
@@ -315,13 +284,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
           prune-cache: true
-      - name: Database without durability (a throwaway server)
-        run: >-
-          docker exec ${{ job.services.postgres.id }} psql -U syna -d syna -q
-          -c "ALTER SYSTEM SET fsync = off"
-          -c "ALTER SYSTEM SET synchronous_commit = off"
-          -c "ALTER SYSTEM SET full_page_writes = off"
-          -c "SELECT pg_reload_conf()"
+      - name: Database in memory
+        run: .github/scripts/test_database.sh
       - run: uv sync --locked
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -360,9 +324,9 @@ jobs:
             ${{ runner.temp }}/e2e-*.log
           retention-days: 7
           if-no-files-found: ignore
-      # Main, scheduled and tag runs provide timing data for test_shards.py.
+      # The timing data for test_shards.py.
       - name: Durations for the shard file
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-report-${{ matrix.shard }}

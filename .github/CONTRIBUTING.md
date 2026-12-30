@@ -51,6 +51,7 @@ A connector is one Python package with its tests and docs. Read [Writing a conne
 2. Keep one logical change per commit and one topic per pull request.
 3. Open the pull request against `main` and fill in the template. CI must pass: the check to watch is `ci-ok`.
 4. A maintainer adds the one `changelog:` label that places the change in the notes of the release.
+5. A maintainer lets the checks of an outside contributor start, reviews the change and merges it once `ci-ok` passes and every comment is resolved. The pull request becomes one commit on `main`, with its title: write it as a commit message.
 
 ## Commit messages
 

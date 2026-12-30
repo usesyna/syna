@@ -14,6 +14,7 @@ import syna
 from syna.automations import schemas
 from syna.main import app
 from syna.mcp import tools
+from syna.sharing.limits import public_limiter
 from syna.workspaces.models import Action, Duty
 
 from .conftest import Actor, Api, World
@@ -151,6 +152,8 @@ async def _walk(client: AsyncClient, world: World) -> dict[tuple[str, str], tupl
         "user_id": str(world.editor.id),
         "slot": "chat",
     }
+    # A fast machine would meet the limit of requests on public addresses.
+    public_limiter.clear()
     answers = {}
     for route in api_routes():
         key = (route.method, route.path)

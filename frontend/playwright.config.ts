@@ -47,7 +47,8 @@ export default defineConfig({
   // only tests that fail every attempt count towards stopping early.
   retries: CI ? 2 : 0,
   maxFailures: CI ? 5 : 0,
-  timeout: 30_000,
+  // The runners take about twice the time of a laptop.
+  timeout: CI ? 60_000 : 30_000,
   expect: { timeout: 10_000 },
   // The JSON report feeds .github/e2e-test-durations.json (.github/scripts/test_shards.py).
   reporter: CI
