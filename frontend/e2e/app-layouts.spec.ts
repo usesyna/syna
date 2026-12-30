@@ -43,6 +43,14 @@ async function create(request: APIRequestContext, path: string, data: object) {
 
 const crate = (n: number) => page.getByRole('log').getByText(`Crate number ${n}`, { exact: true })
 
+// The buttons of a message leave when the list is drawn again under a pointer at rest.
+const openThread = () =>
+  expect(async () => {
+    await page.mouse.move(0, 0)
+    await crate(30).hover()
+    await page.getByRole('button', { name: 'Reply in thread' }).last().click({ timeout: 2000 })
+  }).toPass()
+
 test.beforeAll(async ({ browser }) => {
   page = await browser.newPage()
   const { request } = page.context()
@@ -189,8 +197,7 @@ test('a half written message, its caret and the place in the list stay', async (
 test('a reply in a thread stays when its panel becomes a sheet', async () => {
   await page.setViewportSize(DESKTOP)
   await page.goto(places.chat)
-  await crate(30).hover()
-  await page.getByRole('button', { name: 'Reply in thread' }).last().click()
+  await openThread()
   const thread = page.getByRole('complementary', { name: 'Thread' })
   const reply = thread.getByRole('textbox')
   await reply.click()
@@ -226,11 +233,14 @@ test('a voice message goes on recording', async () => {
   await page.goto(places.chat)
   await page.getByRole('button', { name: 'Record a voice message' }).click()
   const timer = page.getByRole('timer', { name: 'Recording' })
-  await expect(timer).toHaveText('0:01')
-  await page.setViewportSize(OPEN)
-  await expect(timer).toHaveText('0:02')
-  await page.setViewportSize(DESKTOP)
-  await expect(timer).toHaveText('0:03')
+  const seconds = async () => Number((await timer.innerText()).split(':')[1])
+  await expect.poll(seconds).toBeGreaterThan(0)
+  for (const size of [OPEN, DESKTOP]) {
+    const before = await seconds()
+    await page.setViewportSize(size)
+    expect(await seconds()).toBeGreaterThanOrEqual(before)
+    await expect.poll(seconds).toBeGreaterThan(before)
+  }
   await page.getByRole('button', { name: 'Finish the recording' }).click()
   await expect(page.getByText(/^Voice note, /)).toBeVisible()
 })
@@ -299,8 +309,7 @@ for (const place of ['ask', 'search']) {
 test('a wide window with little height opens a thread as a sheet, and the halves wait', async () => {
   await page.setViewportSize(DESKTOP)
   await page.goto(places.chat)
-  await crate(30).hover()
-  await page.getByRole('button', { name: 'Reply in thread' }).last().click()
+  await openThread()
   await expect(page.getByRole('complementary', { name: 'Thread' })).toBeVisible()
   await page.setViewportSize({ width: 1440, height: 450 })
   const sheet = page.getByRole('dialog', { name: 'Thread' })

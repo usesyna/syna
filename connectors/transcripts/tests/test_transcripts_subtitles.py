@@ -75,6 +75,11 @@ def test_voice_name_with_special_characters():
     assert lines(parse_subtitles(text)) == [("Dr. O'Brien-Smith (host)", 1.0, "Good morning.")]
 
 
+def test_a_voice_tag_left_open_after_many_dots_is_read_at_once():
+    text = f"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Ada>Hello.</v>\n<v{'.' * 2000}\n"
+    assert lines(parse_subtitles(text))[0][:2] == ("Ada", 1.0)
+
+
 def test_srt_with_crlf_commas_and_formatting():
     text = (
         "﻿1\r\n00:00:01,000 --> 00:00:04,000\r\n<i>Hello</i> {\\an8}there\r\n\r\n"

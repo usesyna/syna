@@ -428,7 +428,7 @@ test('blocks: the slash menu, the block menu and an uploaded image', async () =>
 
 test('save a version, change the page, and restore the version', async () => {
   await page.goto(pageUrl)
-  await page.getByRole('button', { name: 'Versions' }).click()
+  await page.getByRole('button', { name: 'Versions', exact: true }).click()
   const panel = page.getByRole('dialog', { name: 'Versions' })
   await panel.getByPlaceholder('Name, optional').fill('Before the rewrite')
   await panel.getByRole('button', { name: 'Save', exact: true }).click()
@@ -441,7 +441,7 @@ test('save a version, change the page, and restore the version', async () => {
   await page.keyboard.type('A paragraph to take back.')
   await waitSaved(page)
 
-  await page.getByRole('button', { name: 'Versions' }).click()
+  await page.getByRole('button', { name: 'Versions', exact: true }).click()
   await panel.getByRole('button', { name: /Before the rewrite/ }).click()
   const preview = page.getByRole('dialog', { name: 'Before the rewrite' })
   await expect(preview).toContainText('Ada adds the checklist.')
@@ -452,7 +452,7 @@ test('save a version, change the page, and restore the version', async () => {
 
   await expect(editor(page)).not.toContainText('A paragraph to take back.')
   await expect(editor(page)).toContainText('Ada adds the checklist.')
-  await page.getByRole('button', { name: 'Versions' }).click()
+  await page.getByRole('button', { name: 'Versions', exact: true }).click()
   await expect(panel.getByText('Restored from an earlier version')).toBeVisible()
   await panel.getByRole('button', { name: 'Close versions' }).click()
 })

@@ -9,11 +9,6 @@
    CollaborativeEditor), above the sheet and its top bar, below modal layers. */
 .bn-root {
   --bn-ui-base-z-index: var(--z-float);
-  --bn-shadow-medium: var(--glass-shadow-2);
-  --bn-shadow-light: var(--shadow-control);
-  --bn-border: 1px solid var(--glass-border);
-  --bn-border-radius-medium: var(--radius-lg);
-  --bn-border-radius-small: var(--radius-md);
 }
 
 .syna-editor .bn-editor {
@@ -438,7 +433,7 @@
 .bn-root.bn-mantine
   :is(
     .bn-suggestion-menu,
-    .bn-grid-suggestion-menu,
+    .bn-inline-emoji-picker,
     .bn-toolbar,
     .bn-menu-dropdown,
     .bn-form-popover
@@ -451,7 +446,7 @@
 .bn-mantine .bn-suggestion-menu {
   width: 304px;
   max-width: 320px;
-  max-height: min(420px, var(--bn-suggestion-menu-max-height, 420px));
+  max-height: 420px;
   padding: var(--space-1);
 }
 .bn-mantine .bn-suggestion-menu-item[aria-selected='true'] {

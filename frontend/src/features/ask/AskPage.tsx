@@ -774,13 +774,14 @@ export function AskPage() {
         </DockedPanel>
 
         <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
-        {live.busy ? (
-          <HoldHanded
-            onHold={(path) => {
-              held.current = path
-            }}
-          />
-        ) : null}
+        <HoldHanded
+          busy={live.busy}
+          onHold={(path) => {
+            // The answer may have ended while the navigation was being stopped.
+            if (live.busy) held.current = path
+            else void navigate(path)
+          }}
+        />
         <div aria-live="polite" className="sr-only">
           {announcement}
         </div>
@@ -798,12 +799,13 @@ const handsQuestion: BlockerFunction = ({ nextLocation }) =>
  * While an answer is written, a question handed to Ask does not leave it: the navigation is
  * held, as it came, with the scope it names, and made once Ask is free.
  */
-function HoldHanded({ onHold }: { onHold: (path: string) => void }) {
-  const blocker = useBlocker(handsQuestion)
+function HoldHanded({ busy, onHold }: { busy: boolean; onHold: (path: string) => void }) {
+  const blocker = useBlocker(busy ? handsQuestion : false)
   useEffect(() => {
     if (blocker.state !== 'blocked') return
-    onHold(`${blocker.location.pathname}${blocker.location.search}`)
+    const path = `${blocker.location.pathname}${blocker.location.search}`
     blocker.reset()
+    onHold(path)
   }, [blocker, onHold])
   return null
 }

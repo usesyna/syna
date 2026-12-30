@@ -3,10 +3,8 @@
 import logging
 from datetime import timedelta
 
-from procrastinate.exceptions import UniqueViolation
-from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT
 from procrastinate.utils import utcnow
-from sqlalchemy import delete, func
+from sqlalchemy import delete, func, text
 
 from syna.db import SessionLocal
 from syna.jobs import app, periodic
@@ -22,16 +20,28 @@ FAILURE_RETENTION = timedelta(days=30)
 async def recover_stalled() -> None:
     """Put back in the queue the jobs of workers that stopped sending heartbeats."""
     for job in await app.job_manager.get_stalled_jobs():
-        try:
-            # Not retry_job, which drops a job whose work waits: this one may have stopped
-            # half way, so it is kept for a later turn.
-            await app.job_manager.retry_job_by_id_async(job.id, retry_at=utcnow())
-        except UniqueViolation as exc:
-            if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
-                raise
+        if job.queueing_lock is not None and await _is_queued(job.queueing_lock):
             # One job per queueing lock waits at a time, and another one does: this one
             # is left as it is, and a later run puts it back once that one has started.
+            # Asked now, it would be closed as failed.
             logger.info("Job %s waits: %s is queued already", job.id, job.queueing_lock)
+            continue
+        # Not retry_job, which drops a job whose work waits: this one may have stopped
+        # half way, so it is kept for a later turn.
+        await app.job_manager.retry_job_by_id_async(job.id, retry_at=utcnow())
+
+
+async def _is_queued(queueing_lock: str) -> bool:
+    async with SessionLocal() as session:
+        return bool(
+            await session.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM procrastinate_jobs "
+                    "WHERE queueing_lock = :lock AND status = 'todo')"
+                ),
+                {"lock": queueing_lock},
+            )
+        )
 
 
 @periodic("jobs.prune", cron="17 3 * * *")
