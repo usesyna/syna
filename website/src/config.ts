@@ -2,7 +2,7 @@
 export const site = 'https://usesyna.com';
 
 /** Whether the first release is out. While false, the installation says that it arrives on 12 January. */
-export const released = false;
+export const released = true;
 /** Whether the GitHub Sponsors profile is live. While false, its links render as "Coming 12 January". */
 export const sponsorsOpen = false;
 export const launchDate = '2027-01-12';
