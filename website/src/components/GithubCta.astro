@@ -1,6 +1,6 @@
 ---
-// A call to action that points at GitHub. Before launch (repoPublic false) it is a label with the launch date.
-import { githubUrl, repoPublic, sponsorsUrl } from '../config';
+// A call to action that points at GitHub. The sponsors one is a label with the launch date until its profile is live.
+import { githubUrl, sponsorsOpen, sponsorsUrl } from '../config';
 import { ui, type Locale } from '../i18n/ui';
 
 interface Props {
@@ -11,9 +11,10 @@ interface Props {
 }
 const { locale, kind = 'repo', variant = 'pill', label } = Astro.props;
 const href = kind === 'sponsors' ? sponsorsUrl : githubUrl;
+const open = kind === 'repo' || sponsorsOpen;
 const t = ui[locale];
 ---
-{repoPublic ? (
+{open ? (
   variant === 'pill' ? <a class="pill mag" href={href}><span>{label}</span></a>
   : variant === 'nav' ? <a class="pill get" href={href}>{label}</a>
   : variant === 'more' ? <a class="more" href={href}>{label} <svg aria-hidden="true"><use href="#chev" /></svg></a>

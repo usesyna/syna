@@ -2,7 +2,7 @@
 // SELF-HOST: the commands of the installation guide, ready to copy. They are one chain, so
 // a step that fails stops the next ones; the comments are shown and not copied.
 import Lines from './Lines.astro';
-import { githubUrl, repoPublic } from '../../config';
+import { githubUrl, released } from '../../config';
 import type { LandingCopy } from '../../i18n/landing';
 interface Props { t: LandingCopy }
 const s = Astro.props.t.selfhost;
@@ -24,7 +24,7 @@ const commands = [
       <pre class="term-body" id="install-commands" aria-label={s.termLabel} tabindex="0">{commands.map((group, i) => <Fragment><span class="dm"># {s.steps[i]}{'\n'}</span>{group.join('\n')}{i < commands.length - 1 ? '\n\n' : ''}</Fragment>)}</pre>
     </div>
     <p class="center install-after fade" set:html={s.after} />
-    {!repoPublic && <p class="center fine install-soon">{s.soon}</p>}
+    {!released && <p class="center fine install-soon">{s.soon}</p>}
     <div class="actions fade">
       <a class="pill mag" href="/docs/operate/install/"><span>{s.install}</span></a>
       <a class="more" href="/docs/operate/install/#back-up-and-restore">{s.backup} <svg aria-hidden="true"><use href="#chev" /></svg></a>

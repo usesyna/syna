@@ -4,7 +4,7 @@ import Base from '../../layouts/Base.astro';
 import DocsSidebar from '../../components/DocsSidebar.astro';
 import '../../styles/docs.css';
 import { loadDocs, type DocPage } from '../../lib/docs';
-import { repoPublic } from '../../config';
+import { released } from '../../config';
 import { article, breadcrumbs } from '../../lib/schema';
 
 export function getStaticPaths() {
@@ -58,7 +58,7 @@ const schema = [
         <p class="doc-section" data-pagefind-ignore>{page.section}</p>
         <h1 data-pagefind-meta="title">{page.title}</h1>
         {page.description && <p class="doc-lead">{page.description}</p>}
-        {!repoPublic && slug.startsWith('operate/install') && <blockquote><p><strong>Available from 12 January 2027.</strong> The first release comes out that day, and these steps work from then on.</p></blockquote>}
+        {!released && slug.startsWith('operate/install') && <blockquote><p><strong>Available from 12 January 2027.</strong> The first release comes out that day, and these steps work from then on.</p></blockquote>}
         <Fragment set:html={page.html} />
         <nav class="pager" aria-label="Previous and next" data-pagefind-ignore>
           {previous ? <a class="pager-prev" href={previous.url} rel="prev"><span>Previous</span>{previous.title}</a> : <span></span>}

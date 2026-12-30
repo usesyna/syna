@@ -1,6 +1,6 @@
 // What search engines and assistants read about a page, as schema.org data (JSON-LD).
 // It only repeats what the page says: no ratings, no figures that are not on the site.
-import { contactEmail, githubUrl, licenceUrl, repoPublic, site } from '../config';
+import { contactEmail, githubUrl, licenceUrl, released, site } from '../config';
 import type { Locale } from '../i18n/ui';
 
 export type Thing = Record<string, unknown>;
@@ -16,7 +16,7 @@ export const organization: Thing = {
   url: `${site}/`,
   logo: url('/apple-touch-icon.png'),
   email: contactEmail,
-  ...(repoPublic ? { sameAs: [githubUrl] } : {}),
+  sameAs: [githubUrl],
 };
 
 export const website = (locale: Locale): Thing => ({
@@ -42,7 +42,7 @@ export const software = (locale: Locale, description: string): Thing => ({
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
   softwareHelp: url('/docs/'),
   publisher: { '@id': ORG },
-  ...(repoPublic ? { downloadUrl: `${githubUrl}/releases/latest` } : {}),
+  ...(released ? { downloadUrl: `${githubUrl}/releases/latest` } : {}),
 });
 
 export const questions = (items: readonly (readonly [string, string])[]): Thing => ({
