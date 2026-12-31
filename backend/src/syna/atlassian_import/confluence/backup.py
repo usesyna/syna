@@ -2024,6 +2024,18 @@ class ConfluenceBackup:
         ):
             yield str(space), title or "", str(page)
 
+    def former_titles(self, space_id: str) -> Iterator[tuple[str, str]]:
+        """The titles in the versions of the pages of a space, also in those that were deleted
+        and are not carried, each with the id of its page."""
+        for title, page in self._index.rows(
+            "SELECT before.title, one.id FROM content AS one"
+            " JOIN content AS before ON before.original = one.id"
+            " WHERE one.space = ? AND one.place IS NOT NULL"
+            " AND before.state IN ('version', 'deleted_version') ORDER BY one.id, before.id",
+            (_id(space_id),),
+        ):
+            yield title or "", str(page)
+
     def titles(self) -> Iterator[str]:
         """Of every page and post, carried or not, the titles it has and had."""
         return (

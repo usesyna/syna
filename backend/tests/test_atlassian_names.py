@@ -428,6 +428,32 @@ def opened(fake: FakeConfluence, tmp_path) -> Wiki:
     return Wiki(backup, context)
 
 
+@pytest.mark.parametrize("reader", ["user:anna", "user:gone", "logged_in"])
+def test_a_title_only_a_deleted_version_had_is_of_the_page(tmp_path, reader):
+    """It is told to who may open the page, as one of an earlier version that is there."""
+    link = f"<ac:link>{PAGE.replace(TITLE, BEFORE)}</ac:link>"
+    body = (
+        f"<h2>{link}</h2><p>see {link}</p>{macro('include', page=link)}{macro('gadget', page=link)}"
+    )
+    fake = FakeConfluence()
+    fake.user("anna", email="owner@example.com")
+    fake.user("vera", email="viewer@example.com")
+    fake.user("gone", email=None)
+    dev, shut = fake.space("DEV", view=["logged_in"]), fake.space("SHUT", view=["logged_in"])
+    named = fake.page(shut, BEFORE, "<p>a sale?</p>", by="anna")
+    for title in ("Quiet Matter", TITLE):
+        before = fake.edit(named, "<p>the sale</p>", title=title, by="anna")
+        if title == "Quiet Matter":
+            fake.find(before).fields["contentStatus"] = "deleted"
+    if reader != "logged_in":
+        fake.restrict(named, "view", reader)
+    page = fake.page(dev, "Names it", body, by="anna")
+    fake.edit(page, f"<p>again</p>{body}", by="anna")
+    fake.comment(page, body, by="anna")
+    wiki = opened(fake, tmp_path)
+    assert told(plan(wiki, page)) == (reader == "logged_in")
+
+
 def test_a_link_goes_to_the_page_that_is_there(tmp_path):
     """Of several with one title the current one; else it is told when any of them may be."""
     fake = FakeConfluence()

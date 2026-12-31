@@ -356,11 +356,10 @@ class Wiki:
         titles = self._former.get(space.id)
         if titles is None:
             titles = self._former[space.id] = {}
-            for content in self.backup.contents(space.id):
-                for version in self.backup.versions(content.id):
-                    found = titles.setdefault(version.title.casefold(), [])
-                    if content.id not in found:
-                        found.append(content.id)
+            for before, content_id in self.backup.former_titles(space.id):
+                found = titles.setdefault(before.casefold(), [])
+                if content_id not in found:
+                    found.append(content_id)
         for content_id in titles.get(title.casefold(), ()):
             content = self.backup.content(content_id)
             if content is not None:

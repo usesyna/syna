@@ -954,6 +954,11 @@ def test_what_is_not_carried_can_still_be_asked_for(opened) -> None:
     assert set(backup.titles()) == {
         "Plans", "Plans to be", "Not yet", "News to be", "Gone", "Was", "Lost",
     }  # fmt: skip
+    # Of a page that is carried, also from a version that is not.
+    assert not list(backup.former_titles(space))
+    wiki.find(wiki.edit(page, title="Schemes", by="anna")).fields["contentStatus"] = "deleted"
+    wiki.edit(page, title="Designs", by="anna")
+    assert list(opened(wiki).former_titles(space)) == [("Plans", page), ("Schemes", page)]
 
 
 def test_archived_pages_and_spaces_and_personal_ones(opened) -> None:
