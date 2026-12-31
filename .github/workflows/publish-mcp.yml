@@ -1,0 +1,49 @@
+# Lists Syna in the official MCP Registry (server.json) once a release is published. The
+# registry trusts the identity of this repository, so there is no secret to keep. Run by
+# hand, it lists the latest release.
+name: mcp registry
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mcp-registry
+
+jobs:
+  publish:
+    # A pre-release is not what people should install.
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PUBLISHER_VERSION: v1.8.59
+      PUBLISHER_SHA256: e0ba114f5b674f9284de511a88103fbd9a3ec0020c036638ac755adca86e9808
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the publisher
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  $RUNNER_TEMP/publisher.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+      # The version in server.json is only a placeholder.
+      - name: Set the version of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag="${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}"
+          jq --arg version "${tag#v}" '.version = $version' server.json > "$RUNNER_TEMP/server.json"
+      - name: Publish
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish --skip-existing "$RUNNER_TEMP/server.json"

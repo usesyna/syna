@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.usesyna/syna",
+  "title": "Syna",
+  "description": "Self-hosted team workspace. Agents work on its pages, tasks and chat with each person's permissions.",
+  "version": "0.1.0",
+  "websiteUrl": "https://usesyna.com/docs/develop/agent-server/",
+  "repository": { "url": "https://github.com/usesyna/syna", "source": "github" },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{host}/mcp",
+      "variables": {
+        "host": {
+          "description": "The address of your own Syna server, without https://",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}

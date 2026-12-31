@@ -4,9 +4,9 @@ import type { Locale } from './ui';
 
 const en = {
   meta: {
-    title: 'Syna · Open source, self-hosted alternative to Notion and Slack',
+    title: 'Syna · Open source team workspace you host yourself',
     description:
-      'Syna is an open source, self-hosted alternative to Notion and Slack. Pages, databases and team chat in one place, for people and for AI agents through MCP.',
+      'Syna is an open source team workspace on your own server. Pages, databases, whiteboards and chat for people and AI agents. An alternative to Notion and Slack.',
   },
   hero: {
     lines: ['One memory for your team', 'and your agents.'],
@@ -275,9 +275,9 @@ export type LandingCopy = typeof en;
 
 const it: LandingCopy = {
   meta: {
-    title: 'Syna · Alternativa open source e self-hosted a Notion e Slack',
+    title: 'Syna · Lo spazio di lavoro open source sul tuo server',
     description:
-      'Syna è un’alternativa open source a Notion e Slack, sul tuo server. Pagine, database e chat nello stesso posto, per le persone e per gli agenti AI con MCP.',
+      'Syna è lo spazio di lavoro open source del tuo team, sul tuo server. Pagine, database, lavagne e chat, per persone e agenti AI. Un’alternativa a Notion e Slack.',
   },
   hero: {
     lines: ['Una memoria per il tuo team', 'e per i tuoi agenti.'],
