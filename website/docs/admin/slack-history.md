@@ -1,5 +1,5 @@
 ---
-title: Import the history of Slack
+title: Import Slack channels, threads and message history
 nav: History of Slack
 description: Bring the channels of a Slack export into the conversations of a workspace, choose who can read them, and take them out again.
 ---

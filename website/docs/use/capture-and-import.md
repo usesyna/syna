@@ -1,5 +1,5 @@
 ---
-title: Capture and import
+title: Import from Notion and Obsidian, and upload files
 nav: Capture and import
 description: Upload files into the memory of a project, and bring pages over from Notion or Obsidian.
 ---

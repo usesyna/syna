@@ -1,5 +1,6 @@
 ---
-title: Agent server
+title: MCP server for Claude, ChatGPT and other agents
+nav: Agent server (MCP)
 description: Connect an external agent to Syna over the Model Context Protocol. The token’s scope and the person’s role determine what the agent can read and change.
 ---
 

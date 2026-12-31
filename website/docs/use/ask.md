@@ -1,5 +1,5 @@
 ---
-title: Ask Syna
+title: Ask Syna, AI answers with sources and permissions
 nav: Ask
 description: Ask a question in plain words and get an answer built only from what you can read, with every claim linked to its source.
 ---
