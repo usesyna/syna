@@ -58,7 +58,7 @@
         },
         "license": {
           "value": "proprietary",
-          "note": "Closed source. Only an older local MCP server is open source.",
+          "note": "Closed source.",
           "source": "https://developers.notion.com/docs/get-started-with-mcp"
         },
         "docs": {
@@ -78,22 +78,22 @@
         },
         "mcp": {
           "value": "yes, remote",
-          "note": "Hosted at mcp.notion.com with OAuth; the open-source local server is no longer actively maintained.",
-          "source": "https://developers.notion.com/docs/get-started-with-mcp"
+          "note": "Hosted at mcp.notion.com with OAuth. On Business and Enterprise, workspace owners can also create tokens.",
+          "source": "https://developers.notion.com/guides/mcp/get-started-with-mcp"
         },
         "ai_permissions": {
           "value": "yes",
-          "note": "Notion AI acts with the user's own permissions; Custom Agents run on their own access and can expose content differently. No named confidentiality levels beyond page permissions.",
+          "note": "Notion AI acts with the user's own permissions; Custom Agents run on their own access and can expose content differently. No named confidentiality levels beyond page and property permissions.",
           "source": "https://www.notion.com/en-gb/help/custom-agents-sharing-and-permissions"
         },
         "connectors": {
           "value": "partial",
-          "note": "Enterprise Search across connected apps (for example Slack, GitHub) is on the Business and Enterprise plans.",
-          "source": "https://www.notion.com/help/enterprise-search"
+          "note": "AI connectors to other apps, such as Slack and GitHub, need the Business or Enterprise plan. Answers cite their sources.",
+          "source": "https://www.notion.com/help/notion-ai-connectors"
         },
         "ai": {
           "value": "paid add-on",
-          "note": "Included in Business with monthly credits; limited trial on Free and Plus; extra credits are purchased. Not bring-your-own-key.",
+          "note": "Included in Business with monthly credits; limited trial on Free and Plus; extra credits are purchased. Your own key only on Enterprise, in private alpha.",
           "source": "https://www.notion.com/pricing"
         },
         "public": {
@@ -107,7 +107,7 @@
           "source": "https://www.notion.com/pricing"
         }
       },
-      "fair_summary": "Notion is more polished, has far more integrations and templates, and a larger ecosystem. Syna differs by being self-hosted, AGPL-3.0, including team chat, and letting you bring your own or local AI model without credits."
+      "fair_summary": "Notion is more polished, has far more integrations and templates, and a larger ecosystem. Syna runs on your own server under the AGPL-3.0, includes team chat, and works with your own AI key or a local model, without credits."
     },
     {
       "name": "Slack",
@@ -130,8 +130,8 @@
         },
         "databases": {
           "value": "partial",
-          "note": "Slack Lists have typed fields and items (1,000 item cap on Pro/Business+); no relations or formulas documented in sources checked.",
-          "source": "https://slack.com/help/articles/27452748828179-Use-lists-in-Slack"
+          "note": "Slack Lists have typed columns, on paid plans; no relations or formulas documented in the sources checked.",
+          "source": "https://slack.com/help/articles/29269916669331-Discover-ways-to-use-lists-in-Slack"
         },
         "chat": {
           "value": "yes",
@@ -140,8 +140,8 @@
         },
         "mcp": {
           "value": "yes, remote",
-          "note": "https://mcp.slack.com/mcp, OAuth; usable only by Marketplace or internal apps, admin-approved.",
-          "source": "https://docs.slack.dev/ai/mcp-server"
+          "note": "https://mcp.slack.com/mcp, OAuth; usable only by Marketplace or internal apps. A workspace can require an admin to approve them.",
+          "source": "https://docs.slack.dev/ai/slack-mcp-server/"
         },
         "ai_permissions": {
           "value": "yes",
@@ -150,8 +150,8 @@
         },
         "connectors": {
           "value": "partial",
-          "note": "Enterprise search across connected apps is Enterprise+ only.",
-          "source": "https://slack.com/pricing"
+          "note": "Enterprise search across connected apps is on Enterprise+, and on Enterprise Grid with the older Slack AI add-on.",
+          "source": "https://slack.com/help/articles/38693462131219-Search-across-your-applications-with-enterprise-search/"
         },
         "ai": {
           "value": "paid add-on",
@@ -165,8 +165,8 @@
         },
         "free_limits": {
           "value": "n/a",
-          "note": "No self-hosting. Free cloud plan: 90-day search window, 10 apps, 1:1 huddles only.",
-          "source": "https://slack.com/pricing"
+          "note": "No self-hosting. Free cloud plan: access to 90 days of history, 10 apps, 1:1 huddles only.",
+          "source": "https://slack.com/help/articles/115003205446-Slack-plans-and-features-"
         }
       },
       "fair_summary": "Slack's chat, search and integration ecosystem are far more mature than Syna's. Syna differs by pairing chat with a wiki and databases in one self-hosted AGPL workspace you control."
@@ -191,9 +191,9 @@
           "source": "https://github.com/hcengineering/platform"
         },
         "databases": {
-          "value": "no",
-          "note": "README lists chat, project management, CRM, HRM, ATS; no generic user-defined databases mentioned.",
-          "source": "https://github.com/hcengineering/platform"
+          "value": "yes",
+          "note": "Cards with types you create, their properties, relations between types and table views.",
+          "source": "https://docs.huly.io/cards/relations/relations-overview/"
         },
         "chat": {
           "value": "yes",
@@ -216,9 +216,9 @@
           "source": "https://github.com/hcengineering/platform"
         },
         "ai": {
-          "value": "unknown",
-          "note": "README does not mention AI features.",
-          "source": "https://github.com/hcengineering/platform"
+          "value": "partial",
+          "note": "Optional assistant service for a self-hosted server, with your own OpenAI key.",
+          "source": "https://github.com/hcengineering/huly-selfhost"
         },
         "public": {
           "value": "unknown",
@@ -227,11 +227,11 @@
         },
         "free_limits": {
           "value": "none documented",
-          "note": "Self-host guide notes local installs cannot send email (no password recovery or notifications).",
-          "source": "https://github.com/hcengineering/platform"
+          "note": "No caps stated in the sources checked.",
+          "source": "https://github.com/hcengineering/huly-selfhost"
         }
       },
-      "fair_summary": "Huly bundles issue tracking, CRM and HR with chat, which Syna does not. Note the upstream repository is frozen. Syna is actively maintained, AGPL-3.0, and adds databases, MCP and cited AI."
+      "fair_summary": "Huly bundles issue tracking, CRM and HR with chat, which Syna does not. Its main repository is frozen and its hosted service has shut down. Syna is actively developed and adds an official MCP server, confidentiality levels and AI answers with sources."
     },
     {
       "name": "AFFiNE",
@@ -244,7 +244,7 @@
         },
         "license": {
           "value": "MIT",
-          "note": "Community Edition MIT; an Enterprise Edition (SSO, audit etc.) is described as not yet published. Open-core.",
+          "note": "Community Edition under MIT, with parts under MPL-2.0; the rest of the backend is under an enterprise licence. Open-core.",
           "source": "https://github.com/toeverything/AFFiNE"
         },
         "docs": {
@@ -264,12 +264,12 @@
         },
         "mcp": {
           "value": "yes, remote",
-          "note": "Built-in Streamable HTTP endpoint per workspace, also on self-host with AI enabled. Default tools are read-only (doc_search, read_document); bearer token, no OAuth.",
+          "note": "Built-in Streamable HTTP endpoint per workspace, also on self-host with AI enabled. Default tools are read-only (doc_search, read_document); writing is limited to development builds. Bearer credential, no OAuth.",
           "source": "https://affine.pro/mcp"
         },
         "ai_permissions": {
-          "value": "unknown",
-          "note": "",
+          "value": "partial",
+          "note": "MCP honours document permissions. Built-in answers not verified.",
           "source": "https://affine.pro/mcp"
         },
         "connectors": {
@@ -279,7 +279,7 @@
         },
         "ai": {
           "value": "yes, with own key",
-          "note": "Self-host AI via provider API key in config; docs say AI is not yet production-ready for self-host; tested with GPT, Claude and Gemini.",
+          "note": "On a self-hosted server, with your own OpenAI, Anthropic, Gemini or FAL key.",
           "source": "https://docs.affine.pro/self-host-affine/administer/ai"
         },
         "public": {
@@ -351,8 +351,8 @@
         },
         "free_limits": {
           "value": "1 seat + 3 guests",
-          "note": "Free self-hosted tier: one user seat per instance and up to three guest editors.",
-          "source": "https://raw.githubusercontent.com/AppFlowy-IO/AppFlowy-Cloud/main/README.md"
+          "note": "Free self-hosted tier: one user seat per instance and up to three guest editors, without the desktop and mobile apps.",
+          "source": "https://github.com/AppFlowy-IO/AppFlowy-SelfHost-Commercial"
         }
       },
       "fair_summary": "AppFlowy has native desktop and mobile apps and strong local AI via Ollama. Syna differs by having a fully open server with no seat cap or paid licence, plus team chat, an MCP server included for free, and permission-aware cited answers."
@@ -378,8 +378,8 @@
         },
         "databases": {
           "value": "yes",
-          "note": "Databases, kanban, calendar and custom Types/properties. Relation model is core; formulas/charts not verified.",
-          "source": "https://github.com/anyproto/anytype-ts"
+          "note": "Databases, kanban, calendar and custom types and properties. Relations are core. Totals at the foot of a column, no formulas of your own.",
+          "source": "https://doc.anytype.io/anytype/features/formulas.md"
         },
         "chat": {
           "value": "yes",
@@ -388,8 +388,8 @@
         },
         "mcp": {
           "value": "yes, local",
-          "note": "Official @anyproto/anytype-mcp (MIT), runs via npx against the local Anytype API; no hosted remote server documented.",
-          "source": "https://github.com/anyproto/anytype-mcp"
+          "note": "Official @anyproto/anytype-mcp (MIT), run with npx against the local API. Since version 0.58 the desktop app connects AI apps with nothing else to install. No hosted remote server documented.",
+          "source": "https://github.com/anyproto/anytype-ts/releases/tag/v0.58.0"
         },
         "ai_permissions": {
           "value": "no",
@@ -403,13 +403,13 @@
         },
         "ai": {
           "value": "no",
-          "note": "Optional AI was on the Feb 2026 roadmap; shipped status not confirmed.",
-          "source": "https://community.anytype.io/t/roadmap-update-2026-feb/30112"
+          "note": "No built-in AI answers found in the documentation; outside assistants can act on your data.",
+          "source": "https://doc.anytype.io/anytype/llms.txt"
         },
         "public": {
           "value": "yes",
-          "note": "Web publishing from desktop and mobile.",
-          "source": "https://www.apkmirror.com/apk/any-association/anytype-the-everything-app/anytype-the-everything-app-0-47-3-release/"
+          "note": "Objects can be published as web pages; the feature is still in development.",
+          "source": "https://doc.anytype.io/anytype/collaborate/publish.md"
         },
         "free_limits": {
           "value": "none documented",
@@ -430,7 +430,7 @@
         },
         "license": {
           "value": "BUSL-1.1",
-          "note": "Business Source License, not OSI open source; converts to Apache-2.0 on 2030-11-15; additional use grant forbids offering a Document Service.",
+          "note": "Business Source License, not OSI open source; version 1.14.1 converts to Apache-2.0 on 2030-12-22; additional use grant forbids offering a Document Service.",
           "source": "https://github.com/outline/outline/blob/main/LICENSE"
         },
         "docs": {
@@ -454,9 +454,9 @@
           "source": "https://docs.getoutline.com/s/guide/doc/mcp-6j9jtENNKL"
         },
         "ai_permissions": {
-          "value": "unknown",
-          "note": "Docs do not describe per-document permission handling for MCP/AI.",
-          "source": "https://docs.getoutline.com/s/guide/doc/mcp-6j9jtENNKL"
+          "value": "yes",
+          "note": "AI answers and MCP read only what the person can read. No confidentiality levels found.",
+          "source": "https://docs.getoutline.com/s/guide/doc/governance-8Lapyz6zDq"
         },
         "connectors": {
           "value": "unknown",
@@ -465,7 +465,7 @@
         },
         "ai": {
           "value": "paid add-on",
-          "note": "AI question answering in paid tiers (on-premises via OpenAI integration); not in Community Edition.",
+          "note": "AI answers are in Business and Enterprise, on your own server with your OpenAI or Azure key; not in the Community Edition.",
           "source": "https://www.getoutline.com/pricing"
         },
         "public": {
@@ -475,7 +475,7 @@
         },
         "free_limits": {
           "value": "Community Edition",
-          "note": "Free on-prem edition has limited features, no support, no AI; Business $4 and Enterprise $5 per user/month, annual.",
+          "note": "Free on-prem edition has limited features, no support, no AI; Business $4 (at least 10 users) and Enterprise $5 (at least 100) per user/month, billed annually.",
           "source": "https://www.getoutline.com/pricing"
         }
       },
@@ -501,9 +501,9 @@
           "source": "https://github.com/docmost/docmost"
         },
         "databases": {
-          "value": "partial",
-          "note": "'Bases' databases with table/kanban/calendar views are a paid edition feature; relations not verified.",
-          "source": "https://github.com/docmost/docmost"
+          "value": "paid add-on",
+          "note": "Bases, with relations and table, kanban and calendar views, need a Business or Enterprise licence.",
+          "source": "https://docmost.com/docs/user-guide/bases/relations"
         },
         "chat": {
           "value": "no",
@@ -516,9 +516,9 @@
           "source": "https://docmost.com/docs/user-guide/mcp"
         },
         "ai_permissions": {
-          "value": "partial",
-          "note": "MCP honours space and page permissions; page-level permissions are a paid feature. AI answers behaviour not verified.",
-          "source": "https://docmost.com/docs/user-guide/mcp"
+          "value": "yes",
+          "note": "AI answers and MCP reach only what the person can read. Permissions on single pages are a paid feature.",
+          "source": "https://docmost.com/docs/user-guide/ai"
         },
         "connectors": {
           "value": "partial",
@@ -537,7 +537,7 @@
         },
         "free_limits": {
           "value": "paid features",
-          "note": "Community is free; Business $6/seat/month (10 seat minimum) adds SSO, AI and MCP, page permissions.",
+          "note": "Community is free; Business, $6/seat/month billed annually (10 seat minimum), adds databases, SSO, AI and MCP, page permissions.",
           "source": "https://docmost.com/pricing"
         }
       },
@@ -574,8 +574,8 @@
         },
         "mcp": {
           "value": "yes, remote",
-          "note": "Built into the Agents plugin (v1.7.2+), streamable HTTP, OAuth or personal token; docs say all plans. Pricing page lists MCP under Enterprise, so verify tier.",
-          "source": "https://docs.mattermost.com/agents/mcpserver/README.html"
+          "note": "Its own agents use a built-in server on every plan. Opening it to outside clients such as Claude Code needs Enterprise, and so do tools that change things.",
+          "source": "https://docs.mattermost.com/agents/docs/mcp_integrations"
         },
         "ai_permissions": {
           "value": "partial",
@@ -589,8 +589,8 @@
         },
         "ai": {
           "value": "yes, with own key",
-          "note": "Agents plugin with bring-your-own LLM; some features Enterprise; Entry has an agent-query cap.",
-          "source": "https://mattermost.com/pricing/"
+          "note": "Agents plugin with bring-your-own LLM, on Professional and above; Entry has the features of the top plan, with limits.",
+          "source": "https://docs.mattermost.com/product-overview/editions-and-offerings"
         },
         "public": {
           "value": "no",
@@ -599,11 +599,11 @@
         },
         "free_limits": {
           "value": "Entry: 10,000 messages",
-          "note": "Entry edition best for under 50 users; older messages hidden from view and search beyond 10,000, 1,000 board cards, 250 agent queries/month; Team Edition aimed at under 250 users; Professional capped at 250 users.",
-          "source": "https://docs.mattermost.com/product-overview/editions-and-offerings.html"
+          "note": "Entry shows and searches only the latest 10,000 messages, and is meant for under 50 users; Team Edition is aimed at under 250 users; Professional is capped at 250.",
+          "source": "https://docs.mattermost.com/product-overview/editions-and-offerings"
         }
       },
-      "fair_summary": "Mattermost is the more established, enterprise-hardened chat platform with compliance and HA options. Syna differs by being one workspace with wiki, databases, AI and connectors, and without message-history caps."
+      "fair_summary": "Mattermost is the more established, enterprise-hardened chat platform with compliance and HA options. Syna is one workspace with wiki, databases, AI and connectors, without message-history caps and with its MCP server open to outside agents for free."
     }
   ],
   "syna": {

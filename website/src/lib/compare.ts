@@ -42,10 +42,10 @@ export const tone = (v = 'unknown') => {
 export const freeColumns = ['databases', 'chat', 'mcp', 'ai', 'free_limits'];
 const freeValues: Record<string, Record<string, string>> = {
   AFFiNE: { mcp: 'yes, reads only' },
-  AppFlowy: { mcp: 'paid' },
+  AppFlowy: { mcp: 'paid', ai: 'unknown' },
   Outline: { ai: 'paid' },
   Docmost: { databases: 'paid', mcp: 'paid', ai: 'paid' },
-  Mattermost: { mcp: 'unknown' },
+  Mattermost: { mcp: 'paid' },
 };
 export const freeProducts = [syna, ...products.filter((p) => p.cells.self_host.value !== 'no')];
 export const freeValue = (p: Product, key: string) => freeValues[p.name]?.[key] ?? p.cells[key]?.value ?? 'unknown';
