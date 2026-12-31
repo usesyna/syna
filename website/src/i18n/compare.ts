@@ -9,8 +9,8 @@ const en = {
     description:
       'Syna next to Notion, Slack, Huly, AFFiNE, AppFlowy, Anytype, Outline, Docmost and Mattermost: hosting, licence, chat, MCP and limits, with a source for each cell.',
   },
-  lines: ['Syna and the', 'tools you know.'],
-  lede: 'Nine tools teams pick for docs, chat or both. <strong>Every cell links to where it was checked.</strong> What we could not confirm says unknown.',
+  lines: ['Self-hosted alternatives', 'to Notion and Slack.'],
+  lede: 'Nine tools teams pick for docs, chat or both. <strong>Every cell links to where it was checked.</strong> A no means their official pages do not offer it. What we could not confirm says unknown.',
   asOf: (date: string) => `Checked in ${date}. Products change, so a cell may be out of date.`,
   diffLabel: 'Where Syna is different',
   diff:
@@ -34,8 +34,6 @@ const en = {
     title: (name: string) => `Syna vs ${name}`,
     lines: (name: string) => ['Syna vs', `${name}.`],
     metaTitle: (name: string) => `Syna vs ${name}: an open source, self-hosted alternative`,
-    metaDescription: (name: string, date: string) =>
-      `Syna and ${name} side by side: hosting, licence, docs, databases, chat, MCP server, AI and limits. Checked in ${date}, with a source for every cell.`,
     differ: (name: string) => `${name} or Syna?`,
     pick: (name: string) => `Pick ${name} if`,
     questions: 'Questions.',
@@ -57,8 +55,8 @@ const it: CompareCopy = {
     description:
       'Syna accanto a Notion, Slack, Huly, AFFiNE, AppFlowy, Anytype, Outline, Docmost e Mattermost: hosting, licenza, chat, MCP e limiti, con una fonte per ogni cella.',
   },
-  lines: ['Syna e gli strumenti', 'che conosci.'],
-  lede: 'Nove strumenti che i team scelgono per documenti, chat o entrambi. <strong>Ogni cella rimanda a dove è stata verificata.</strong> Quello che non abbiamo potuto confermare è segnato come non noto.',
+  lines: ['Alternative self-hosted', 'a Notion e Slack.'],
+  lede: 'Nove strumenti che i team scelgono per documenti, chat o entrambi. <strong>Ogni cella rimanda a dove è stata verificata.</strong> Un no vuol dire che le loro pagine ufficiali non lo offrono. Quello che non abbiamo potuto confermare è segnato come non noto.',
   asOf: (date: string) => `Verificato a ${date}. I prodotti cambiano, quindi qualche cella potrebbe non essere aggiornata.`,
   diffLabel: 'Dove Syna è diverso',
   diff:
@@ -82,8 +80,6 @@ const it: CompareCopy = {
     title: (name) => `Syna e ${name} a confronto`,
     lines: (name) => ['Syna e', `${name}.`],
     metaTitle: (name) => `Syna e ${name} a confronto: alternativa open source`,
-    metaDescription: (name, date) =>
-      `Syna e ${name} fianco a fianco: hosting, licenza, documenti, database, chat, server MCP, AI e limiti. Verificato a ${date}, con una fonte per ogni cella.`,
     differ: (name) => `${name} o Syna?`,
     pick: (name) => `Scegli ${name} se`,
     questions: 'Domande.',
@@ -140,11 +136,11 @@ const it: CompareCopy = {
   },
   summaries: {
     Notion:
-      'Notion è più rifinito, ha molte più integrazioni e modelli e un ecosistema più grande. Syna si distingue perché è self-hosted, AGPL-3.0, include la chat di team e ti lascia usare il tuo modello AI, anche locale, senza crediti.',
+      'Notion è più rifinito, ha molte più integrazioni e modelli e un ecosistema più grande. Syna gira sul tuo server con licenza AGPL-3.0, include la chat di team e funziona con la tua chiave AI o con un modello locale, senza crediti.',
     Slack:
       'La chat, la ricerca e l’ecosistema di integrazioni di Slack sono molto più maturi di quelli di Syna. Syna si distingue perché affianca alla chat una wiki e dei database, in un unico spazio AGPL self-hosted che controlli tu.',
     Huly:
-      'Huly mette insieme issue tracking, CRM e HR con la chat, cosa che Syna non fa. Il repository principale è congelato. Syna è sviluppato attivamente, è AGPL-3.0 e aggiunge database, MCP e AI con fonti citate.',
+      'Huly mette insieme issue tracking, CRM e HR con la chat, cosa che Syna non fa. Il suo repository principale è congelato e il servizio ospitato è stato chiuso. Syna è sviluppato attivamente e aggiunge un server MCP ufficiale, livelli di riservatezza e risposte AI con le fonti.',
     AFFiNE:
       'AFFiNE è più forte sulla tela local-first che unisce documenti e lavagna. Syna si distingue per la chat di team, la memoria alimentata dai connettori, le risposte AI con fonti che rispettano i permessi e l’assenza di limiti di posti.',
     AppFlowy:
@@ -156,7 +152,7 @@ const it: CompareCopy = {
     Docmost:
       'Docmost è una wiki pulita e collaudata, semplice da installare. Syna si distingue perché include AI, MCP, database e permessi sulle pagine nella versione AGPL gratuita, non dietro una licenza a pagamento.',
     Mattermost:
-      'Mattermost è la piattaforma di chat più affermata e solida per le aziende, con opzioni di compliance e alta disponibilità. Syna si distingue perché è un solo spazio con wiki, database, AI e connettori, senza limiti sulla cronologia dei messaggi.',
+      'Mattermost è la piattaforma di chat più affermata e solida per le aziende, con opzioni di compliance e alta disponibilità. Syna è un solo spazio con wiki, database, AI e connettori, senza limiti sulla cronologia dei messaggi e con il server MCP aperto gratis agli agenti esterni.',
   },
 };
 

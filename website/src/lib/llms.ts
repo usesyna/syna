@@ -1,10 +1,11 @@
 // The two plain text files assistants read: llms.txt, the map of the site, and llms-full.txt,
 // the whole documentation and the comparisons in one file. Built from the same sources as the pages.
+import { posix } from 'node:path';
 import { githubUrl, site } from '../config';
 import { landing } from '../i18n/landing';
 import { picks } from '../i18n/compare-picks';
 import { columns, freeColumns, freeProducts, freeValue, products, syna, versusPath, words } from './compare';
-import { loadDocs } from './docs';
+import { docUrl, loadDocs } from './docs';
 
 const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 const intro = () => `# Syna\n\n> ${text(landing.en.meta.description)}\n`;
@@ -60,7 +61,7 @@ export function llms(): string {
 /** The comparison as text: one table per tool, with what each cell was checked against. */
 function comparisons(): string[] {
   const { asOf, label } = words('en');
-  const cell = (c?: { value: string; note: string }) => [c?.value ?? 'unknown', c?.note].filter(Boolean).join('. ').replace(/\|/g, '\\|');
+  const cell = (c?: { value: string; note: string; source: string }) => [c?.value ?? 'unknown', c?.note.replace(/\.$/, ''), c?.source && `Source: ${c.source}`].filter(Boolean).join('. ').replace(/[\\|]/g, '\\$&');
   return products.map((p) => [
     `# Syna vs ${p.name}`, '', `Source: ${site}${versusPath(p.name)} (checked in ${asOf})`, '', p.fair_summary, '',
     `Pick ${p.name} if:`, '', ...picks.en[p.name].them.map((x) => `- ${x}`), '',
@@ -80,11 +81,19 @@ function freeEditions(): string {
   ].join('\n');
 }
 
+/** Links between the files of the documentation only work next to those files: here they become addresses. */
+const absolute = (markdown: string, slug: string) =>
+  markdown.replace(/\]\((?!(?:[a-z]+:|#))([^)\s]+)\)/gi, (_, link: string) => {
+    const [path, hash] = link.split('#');
+    const url = path.endsWith('.md') ? docUrl(posix.join(posix.dirname(slug), path).replace(/\.md$/, '')) : path;
+    return `](${new URL(url, site).href}${hash ? `#${hash}` : ''})`;
+  });
+
 export function llmsFull(): string {
   const { order, pages } = loadDocs();
   const parts = order.map((slug) => {
     const page = pages.get(slug)!;
-    return `# ${page.title}\n\nSource: ${site}${page.url}\n\n${page.description}\n\n${page.markdown.trim()}\n`;
+    return `# ${page.title}\n\nSource: ${site}${page.url}\n\n${page.description}\n\n${absolute(page.markdown.trim(), slug)}\n`;
   });
   return `${intro()}\n${[...parts, freeEditions(), ...comparisons()].join('\n---\n\n')}`;
 }

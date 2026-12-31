@@ -29,7 +29,7 @@ const schema = [
   ...(pick.questions ? [questions(pick.questions)] : []),
 ];
 ---
-<Base locale={locale} title={t.versus.metaTitle(name)} description={t.versus.metaDescription(name, asOf)} path={path} schema={schema}>
+<Base locale={locale} title={t.versus.metaTitle(name)} description={pick.description} path={path} schema={schema}>
   <main id="main">
     <section class="s-dark page-hero short" data-nav="dark">
       <div class="wrap center">

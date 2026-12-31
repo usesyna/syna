@@ -10,7 +10,7 @@ const files = `${githubUrl}/releases/latest/download`;
 const commands = [
   ['mkdir syna && cd syna &&', `curl -fsSLO ${files}/docker-compose.yml &&`, `curl -fsSL ${files}/example.env -o .env &&`, 'chmod 600 .env &&'],
   [`printf 'SYNA_SECRET_KEY=%s\\nPOSTGRES_PASSWORD=%s\\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env &&`],
-  ['docker compose up -d --wait'],
+  ['docker compose up -d --wait &&', 'docker compose exec api syna admin setup-token'],
 ];
 ---
 <section class="s-dark pad selfhost" id="self-host" data-nav="dark">
