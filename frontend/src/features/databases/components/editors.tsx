@@ -30,6 +30,7 @@ import { InvitedTag } from '@/features/people/invited'
 import { useDatabaseContext } from '../context'
 import { useMentionChoices } from '../mentions'
 import type { MentionChoice } from '../mentions'
+import { useMoves, useRuleNames } from '../moves'
 import {
   addDays,
   isDayString,
@@ -42,6 +43,7 @@ import {
   weekStartFor,
   addMonths,
 } from '../model/dates'
+import { moveOf, refusalText, rulesOf } from '../model/statusRules'
 import { optionsOf } from '../model/types'
 import type {
   DateValue,
@@ -368,7 +370,8 @@ function stringList(value: unknown): string[] {
 
 /**
  * Select, multi-select and status: pick an option, or type a new one and
- * press Enter to create it on the spot.
+ * press Enter to create it on the spot. A status with rules offers only where
+ * its rows may go, and says what a move still waits for.
  */
 export function OptionEditor({
   prop,
@@ -377,13 +380,36 @@ export function OptionEditor({
   initial,
   onChange,
   onClose,
-}: EditorProps) {
+  rows = [],
+}: EditorProps & {
+  /** The rows that change, as they are now. */
+  rows?: { id: string; value: unknown }[]
+}) {
   const { t } = useTranslation('databases')
-  const { actions, propertyById } = useDatabaseContext()
+  const { actions, propertyById, database } = useDatabaseContext()
   const live = propertyById(prop.id) ?? prop
-  const options = optionsOf(live)
+  // A template goes nowhere: the row made from it does, once it is there.
+  const ruled = rulesOf(live).length > 0 && rows.some((row) => row.id !== database.id)
+  const moves = useMoves(database.id, rows, ruled)
+  const names = useRuleNames(ruled ? live : undefined)
+  const outcomes = new Map(
+    (ruled ? optionsOf(live) : []).map((option) => [
+      option.id,
+      moveOf(live, rows, moves.data?.rows, option.id),
+    ]),
+  )
   const multi = live.type === 'multi_select'
-  const selected = multi ? stringList(value) : typeof value === 'string' ? [value] : []
+  const selected = multi
+    ? stringList(value)
+    : typeof value === 'string'
+      ? [value]
+      : // Many rows that all stand there already.
+        [...outcomes].filter(([, { total }]) => total === 0).map(([id]) => id)
+  const options = optionsOf(live).filter((option) => {
+    const outcome = outcomes.get(option.id)
+    if (!outcome || selected.includes(option.id)) return true
+    return !moves.isPending && (outcome.allowed > 0 || outcome.move !== undefined)
+  })
   const [search, setSearch] = useState(initial ?? '')
   const [seenInitial, setSeenInitial] = useState(initial)
   if (initial !== seenInitial) {
@@ -395,6 +421,7 @@ export function OptionEditor({
   const shown = options.filter((option) => option.name.toLocaleLowerCase().includes(query))
   const exact = options.some((option) => option.name.toLocaleLowerCase() === query)
   const canCreate = query.length > 0 && !exact && live.type !== 'status' && !search.includes(',')
+  const stuck = ruled && !moves.isPending && options.every(({ id }) => selected.includes(id))
 
   function pick(option: SelectOption) {
     if (multi) {
@@ -404,6 +431,10 @@ export function OptionEditor({
         : [...current, option.id]
       onChange(next)
       setSearch('')
+    } else if (ruled && selected.includes(option.id)) {
+      // Emptying a status is a move of its own, which its rules do not have.
+      if (moveOf(live, rows, moves.data?.rows, null).allowed) onChange(null, { close: true })
+      else onClose()
     } else {
       onChange(getCurrentValue() === option.id ? null : option.id, { close: true })
     }
@@ -436,8 +467,10 @@ export function OptionEditor({
   return (
     <PickerShell
       label={live.name}
+      placeholder={ruled ? t('moves.search') : undefined}
       search={search}
       onSearch={setSearch}
+      loading={ruled && moves.isPending}
       onKeyDown={(event) => {
         if (event.key === 'Backspace' && !search && multi) {
           const current = stringList(getCurrentValue())
@@ -472,25 +505,63 @@ export function OptionEditor({
             })
           : null
       }
+      footer={
+        ruled ? (
+          <p className="border-t border-border px-3 py-2 text-xs text-fg-subtle">
+            {t(moves.isPending ? 'moves.looking' : stuck ? 'moves.stuck' : 'moves.onlyAllowed')}
+          </p>
+        ) : null
+      }
     >
-      {options.length === 0 && !query ? <Hint>{t('picker.noOptions')}</Hint> : null}
+      {options.length === 0 && !query && !ruled ? <Hint>{t('picker.noOptions')}</Hint> : null}
       {groups.map((group) =>
-        group.items.length || (group.label && !query) ? (
+        group.items.length || (group.label && !query && !ruled) ? (
           <Command.Group key={group.key} heading={group.label} className={groupClasses}>
-            {group.items.map((option) => (
-              <Command.Item
-                key={option.id}
-                value={option.id}
-                onSelect={() => pick(option)}
-                className={itemClasses}
-              >
-                <OptionPill option={option} status={live.type === 'status'} />
-                <span className="flex-1" />
-                {selected.includes(option.id) ? (
-                  <Check aria-hidden className="size-3.5 text-secondary-text" />
-                ) : null}
-              </Command.Item>
-            ))}
+            {group.items.map((option) => {
+              const outcome = outcomes.get(option.id)
+              const here = selected.includes(option.id)
+              const refused = Boolean(outcome && !outcome.allowed && !here)
+              const rule = !here && outcome?.move?.rule
+              const note = refused
+                ? refusalText(outcome!.move, live, names, t)
+                : outcome && !here && outcome.allowed < outcome.total
+                  ? t('moves.some', { count: outcome.allowed, total: outcome.total })
+                  : null
+              return (
+                <Command.Item
+                  key={option.id}
+                  value={option.id}
+                  // Not `disabled`: the arrows would skip it, and with it the reason.
+                  data-refused={refused || undefined}
+                  onSelect={() => (refused ? undefined : pick(option))}
+                  className={cn(
+                    itemClasses,
+                    outcome && 'h-auto min-h-(--row-height) py-1',
+                    refused && 'cursor-not-allowed',
+                  )}
+                >
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <OptionPill
+                        option={option}
+                        status={live.type === 'status'}
+                        className={refused ? 'opacity-60' : undefined}
+                      />
+                      {rule && rule !== option.name ? (
+                        <span className="truncate text-xs font-normal text-fg-muted">{rule}</span>
+                      ) : null}
+                    </span>
+                    {note ? (
+                      <span className="text-xs font-normal text-fg-muted">
+                        {refused ? <span className="sr-only">{t('moves.notNow')} </span> : null}
+                        {note}
+                      </span>
+                    ) : null}
+                  </span>
+                  {here ? <Check aria-hidden className="size-3.5 text-secondary-text" /> : null}
+                </Command.Item>
+              )
+            })}
           </Command.Group>
         ) : null,
       )}

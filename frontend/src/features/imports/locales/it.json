@@ -34,6 +34,10 @@
       "step2": "Comprimi tutta la cartella: tasto destro e Comprimi su Mac, oppure Invia a, Cartella compressa su Windows.",
       "step3": "Le cartelle nascoste, come .obsidian, vengono escluse in automatico."
     },
+    "atlassian": {
+      "name": "Confluence o Jira",
+      "about": "Un intero Data Center, dal suo backup: i progetti, e chi legge cosa."
+    },
     "howTitle": "Come esportare da {{source}}",
     "dropTitle": "Trascina il file .zip",
     "drop": "Trascina qui il .zip, oppure scegli il file",
@@ -204,7 +208,8 @@
   },
   "palette": {
     "notion": "Importa da Notion in {{project}}",
-    "obsidian": "Importa da Obsidian in {{project}}"
+    "obsidian": "Importa da Obsidian in {{project}}",
+    "atlassian": "Importa da Confluence o Jira"
   },
   "entry": {
     "button": "Importa",

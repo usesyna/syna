@@ -34,6 +34,10 @@
       "step2": "Zip the whole folder: right-click it and choose Compress on a Mac, or Send to, Compressed folder on Windows.",
       "step3": "Hidden folders such as .obsidian are left out on their own."
     },
+    "atlassian": {
+      "name": "Confluence or Jira",
+      "about": "A whole Data Center, from its backup: the projects, and who reads what."
+    },
     "howTitle": "How to export from {{source}}",
     "dropTitle": "Drop the .zip file",
     "drop": "Drop the .zip here, or choose it",
@@ -204,7 +208,8 @@
   },
   "palette": {
     "notion": "Import from Notion into {{project}}",
-    "obsidian": "Import from Obsidian into {{project}}"
+    "obsidian": "Import from Obsidian into {{project}}",
+    "atlassian": "Import from Confluence or Jira"
   },
   "entry": {
     "button": "Import",

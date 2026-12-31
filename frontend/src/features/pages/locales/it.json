@@ -189,7 +189,8 @@
     "titleLabel": "Titolo",
     "edited": "Modificata {{time}}",
     "loading": "Caricamento della pagina",
-    "loadingEditor": "Caricamento dell'editor"
+    "loadingEditor": "Caricamento dell'editor",
+    "fromImport": "{{name}}, dall'importazione"
   },
   "presence": {
     "mixed": "{{editing}} modificano, {{viewing}} leggono"
@@ -327,7 +328,8 @@
     "agentLabel": "Scritta da un agente tramite MCP ({{name}})",
     "agentLabelNameless": "Scritta da un agente tramite MCP",
     "assistantLabel": "Scritta da Chiedi a Syna, con la conferma della persona",
-    "claudeCodeLabel": "Nota di sessione di Claude Code"
+    "claudeCodeLabel": "Nota di sessione di Claude Code",
+    "fromImport": "{{name}}, dall'importazione"
   },
   "trash": {
     "title": "Cestino",
@@ -679,7 +681,8 @@
     "only": "Solo tu vedi questa pagina",
     "private": "Privata",
     "mine": "Le mie private",
-    "new": "Nuova pagina privata"
+    "new": "Nuova pagina privata",
+    "source": "Da dove arriva era riservata a: {{names}}."
   },
   "rowChat": "Chat",
   "web": {

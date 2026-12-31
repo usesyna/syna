@@ -140,6 +140,7 @@
   "library": {
     "you": "Tu",
     "someone": "Qualcuno",
+    "fromImport": "{{name}}, dall'importazione",
     "agent": "Agente",
     "agentOf": "{{name}}, agente di {{owner}}",
     "agentOfShort": "agente di {{owner}}",

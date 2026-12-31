@@ -44,7 +44,7 @@ export function PageSections({ workspace, page }: { workspace: Workspace; page: 
  * A list under the text with its title, its count and a fold. The title folds the list away;
  * the lists of one page look and behave the same.
  */
-function FoldableSection({
+export function FoldableSection({
   title,
   count,
   collapsed,
@@ -52,7 +52,7 @@ function FoldableSection({
   children,
 }: {
   title: string
-  count: number
+  count?: number
   collapsed: boolean
   onCollapsedChange: (collapsed: boolean) => void
   children: ReactNode
@@ -79,7 +79,7 @@ function FoldableSection({
             )}
           />
           {title}
-          <span className="font-normal tabular-nums">{count}</span>
+          {count === undefined ? null : <span className="font-normal tabular-nums">{count}</span>}
         </button>
       </h2>
       <div id={`${id}-list`} hidden={collapsed}>

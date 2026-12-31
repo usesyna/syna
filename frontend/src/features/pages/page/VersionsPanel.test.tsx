@@ -21,6 +21,7 @@ function revision(changes: Partial<PageRevision>): PageRevision {
     created_by_id: 'u1',
     created_by_name: 'Giulia',
     restored_from_id: null,
+    origin: null,
     ...changes,
   }
 }
@@ -53,6 +54,12 @@ describe('who a version is attributed to', () => {
     await i18n.changeLanguage('en')
     row({ agent: 'mcp', created_by_id: null, created_by_name: null })
     expect(screen.getByText(/via an agent/)).toBeInTheDocument()
+  })
+
+  it('names who wrote it where the page was brought in from', async () => {
+    await i18n.changeLanguage('en')
+    row({ created_by_id: null, created_by_name: null, origin: { author: 'Charles B' } })
+    expect(screen.getByText(/Charles B, from the import/)).toBeVisible()
   })
 
   it('is translated', async () => {

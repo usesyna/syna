@@ -19,6 +19,7 @@ const source: PageRevision = {
   created_by_id: 'editor',
   created_by_name: 'Giulia',
   restored_from_id: null,
+  origin: null,
 }
 
 const comparison: PageRevisionComparison = {

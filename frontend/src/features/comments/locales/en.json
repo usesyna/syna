@@ -87,7 +87,8 @@
     "deleteThread": "Delete thread",
     "deleted": "Comment deleted",
     "more": "More actions",
-    "agentOf": "Agent of the workspace"
+    "agentOf": "Agent of the workspace",
+    "fromImport": "from the import"
   },
   "delete": {
     "done": "Comment deleted",

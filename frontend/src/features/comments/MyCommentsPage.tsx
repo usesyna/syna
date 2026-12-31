@@ -134,7 +134,7 @@ function ThreadList({ threads }: { threads: MyCommentThread[] }) {
                 {first ? (
                   <p className="mt-1 line-clamp-2 text-sm text-fg-muted">
                     <span className="font-medium text-fg">
-                      {first.author?.name ?? t('body.formerMember')}
+                      {first.author?.name ?? first.origin?.author ?? t('body.formerMember')}
                     </span>{' '}
                     {isBlocked(first.author?.id) ? tBlocks('comment') : plain(first.body, names)}
                   </p>

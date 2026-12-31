@@ -50,6 +50,11 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.writing_failed': 'writingFailed',
   'mention_group.invalid_name': 'mentionGroupInvalidName',
   'database_row.merge_confidential': 'mergeConfidential',
+  'database_row.move_not_allowed': 'moveNotAllowed',
+  'database_row.move_not_yours': 'moveNotYours',
+  'database_row.move_incomplete': 'moveIncomplete',
+  'database.property_in_rules': 'propertyInRules',
+  'database_form.status_not_allowed': 'formStatusNotAllowed',
   'mention_group.name_taken': 'mentionGroupNameTaken',
   'mention_group.changed': 'mentionGroupChanged',
   'poll.not_editable': 'pollNotEditable',
@@ -347,6 +352,11 @@ type ErrorKey =
   | 'pageLocked'
   | 'mentionGroupInvalidName'
   | 'mergeConfidential'
+  | 'moveNotAllowed'
+  | 'moveNotYours'
+  | 'moveIncomplete'
+  | 'propertyInRules'
+  | 'formStatusNotAllowed'
   | 'mentionGroupNameTaken'
   | 'mentionGroupChanged'
   | 'pollNotEditable'
@@ -544,8 +554,41 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
   if ((key === 'ambiguousPerson' || key === 'personChoiceChanged') && error instanceof ApiError) {
     return t(`errors.${key}`, { name: String(error.params.name ?? '') })
   }
+  if (key.startsWith('move') && error instanceof ApiError) {
+    const refused = refusedMove(key, error, t)
+    if (refused) return refused
+  }
+  if (key === 'propertyInRules' && error instanceof ApiError) {
+    return t('errors.propertyInRules', {
+      property: String(error.params.property ?? ''),
+      rules: listed(error.params.rules),
+    })
+  }
   if (key === 'withDetail' && error instanceof ApiError) {
     return t('errors.withDetail', { detail: error.detail ?? '' })
   }
   return t(`errors.${key}`)
+}
+
+function listed(names: unknown, type: 'conjunction' | 'disjunction' = 'conjunction'): string {
+  return new Intl.ListFormat(i18n.language, { type }).format(
+    Array.isArray(names) ? names.map(String) : [],
+  )
+}
+
+/** What keeps a row where its status is, and what to do about it. */
+function refusedMove(key: ErrorKey, { params }: ApiError, t: TFunction<'common'>): string | null {
+  const row = String(params.row || t('errors.mergeUntitled'))
+  const to = String(params.to ?? '')
+  if (key === 'moveNotYours') return t('errors.moveNotYours', { row, rule: String(params.rule) })
+  if (key === 'moveIncomplete') {
+    const missing = (params.missing as { name: string }[] | undefined) ?? []
+    return t('errors.moveIncomplete', { row, to, missing: listed(missing.map(({ name }) => name)) })
+  }
+  if (key !== 'moveNotAllowed') return null
+  const allowed = listed(params.allowed, 'disjunction')
+  if (!allowed) return t('errors.moveNowhere', { row })
+  return to
+    ? t('errors.moveNotAllowed', { row, to, allowed })
+    : t('errors.moveNotEmpty', { row, allowed, property: String(params.property ?? '') })
 }

@@ -189,7 +189,8 @@
     "titleLabel": "Title",
     "edited": "Edited {{time}}",
     "loading": "Loading the page",
-    "loadingEditor": "Loading the editor"
+    "loadingEditor": "Loading the editor",
+    "fromImport": "{{name}}, from the import"
   },
   "presence": {
     "mixed": "{{editing}} editing, {{viewing}} viewing"
@@ -327,7 +328,8 @@
     "agentLabel": "Written by an agent through MCP ({{name}})",
     "agentLabelNameless": "Written by an agent through MCP",
     "assistantLabel": "Written by Ask Syna, as confirmed by the person",
-    "claudeCodeLabel": "Claude Code session note"
+    "claudeCodeLabel": "Claude Code session note",
+    "fromImport": "{{name}}, from the import"
   },
   "trash": {
     "title": "Trash",
@@ -679,7 +681,8 @@
     "only": "Only you can see this page",
     "private": "Private",
     "mine": "My private pages",
-    "new": "New private page"
+    "new": "New private page",
+    "source": "Where it comes from it was kept for: {{names}}."
   },
   "rowChat": "Chat",
   "web": {

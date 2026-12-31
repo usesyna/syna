@@ -590,6 +590,7 @@
       "agentsLimit": "Monthly limit for each person's agents",
       "accessReview": "Review of who has access",
       "slack": "History of Slack",
+      "atlassian": "Confluence and Jira",
       "retention": "How long messages are kept",
       "legalHold": "Legal hold",
       "teams": "Groups of people",
@@ -1296,6 +1297,12 @@
       "last": "{{state}}, {{date}}",
       "import": "Import",
       "open": "Open"
+    },
+    "atlassian": {
+      "none": "Not imported",
+      "last": "{{state}}, {{date}}",
+      "import": "Import a backup",
+      "open": "Open the import"
     },
     "legalHold": {
       "on": "On: nothing can be deleted for good",

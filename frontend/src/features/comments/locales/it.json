@@ -87,7 +87,8 @@
     "deleteThread": "Elimina la discussione",
     "deleted": "Commento eliminato",
     "more": "Altre azioni",
-    "agentOf": "Agente dello spazio di lavoro"
+    "agentOf": "Agente dello spazio di lavoro",
+    "fromImport": "dall'importazione"
   },
   "delete": {
     "done": "Commento eliminato",

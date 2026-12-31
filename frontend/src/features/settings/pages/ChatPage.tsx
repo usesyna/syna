@@ -10,6 +10,7 @@ import { Choices } from '../lines/controls'
 import { Advanced, Line, Section, SwitchLine } from '../lines/Line'
 import { useLineName } from '../lines/names'
 import { SettingsPage } from '../lines/SettingsPage'
+import { AtlassianLine } from './chat/AtlassianLine'
 import { BotsLine } from './chat/BotsLine'
 import { CallHostsLine, CallLogLine, CallRoomsLine, CallsLine } from './chat/Calls'
 import type { CallMode } from './chat/Calls'
@@ -95,6 +96,7 @@ function ChatLines() {
         <RetentionLine />
         {failed ? null : <LegalHoldLine settings={settings} />}
         <SlackLine />
+        <AtlassianLine />
       </Section>
       <Advanced>
         {failed ? (

@@ -41,6 +41,7 @@ import type {
   SelectOption,
   StatusGroup,
 } from '../model/types'
+import { NO_STATUS, rulesOf, withoutRules } from '../model/statusRules'
 import { formatNumber } from '../model/values'
 import { FilterBuilder } from '../view/FilterBuilder'
 import { FormulaEditor } from './FormulaEditor'
@@ -125,7 +126,8 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
     if (existing) {
       const body: { name?: string; config?: Record<string, unknown> } = {}
       if (name.trim() !== existing.name) body.name = name.trim()
-      if (JSON.stringify(config) !== JSON.stringify(existing.config)) body.config = config
+      if (JSON.stringify(config) !== JSON.stringify(existing.config))
+        body.config = withoutRules(config)
       const saved = !(body.name || body.config) || (await actions.updateProperty(existing, body))
       setSaving(false)
       if (saved) onClose()
@@ -193,6 +195,9 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
                 options={optionsOf({ config } as Property)}
                 onChange={(options) => set({ options })}
               />
+            ) : null}
+            {existing && type === 'status' ? (
+              <MovesNote prop={existing} options={optionsOf({ config } as Property)} />
             ) : null}
             {type === 'date' ? <DateSettings config={config} set={set} /> : null}
             {type === 'relation' ? (
@@ -273,6 +278,27 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** How many moves the status allows, and those that go with an option taken out. */
+function MovesNote({ prop, options }: { prop: Property; options: SelectOption[] }) {
+  const { t } = useTranslation('databases')
+  const rules = rulesOf(prop)
+  if (!rules.length) return null
+  const here = new Set([NO_STATUS, ...options.map((option) => option.id)])
+  const gone = rules.filter(
+    (rule) => !here.has(rule.to) || (rule.from && !rule.from.some((id) => here.has(id))),
+  ).length
+  return (
+    <div className="grid gap-1 text-sm">
+      <p>{t('moves.settings', { count: rules.length })}</p>
+      {gone ? (
+        <p role="status" className="text-warning-text">
+          {t('moves.goneWith', { count: gone })}
+        </p>
+      ) : null}
+    </div>
   )
 }
 

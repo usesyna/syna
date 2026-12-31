@@ -14,6 +14,7 @@ import {
   Settings2,
   Sparkles,
   Trash2,
+  Waypoints,
   WrapText,
 } from 'lucide-react'
 import { DropdownMenu as MenuPrimitive } from 'radix-ui'
@@ -27,9 +28,11 @@ import {
   menuSurfaceClasses,
   useSubMenuOffset,
 } from '@/components/ui/DropdownMenu'
+import { isAdminRole } from '@/api/hooks'
 import { cn } from '@/lib/cn'
 import { TypeIcon } from '../components/look'
 import { useCanEditView, useDatabaseContext } from '../context'
+import { rulesOf } from '../model/statusRules'
 import { columnWrapLimit, GROUPABLE_TYPES, NOT_SORTABLE, WRAP_LIMITS } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
 import { useViewControls } from '../viewContext'
@@ -58,6 +61,8 @@ interface PropertyMenuProps {
   onAggregate: () => void
   onConvert: (type: PropertyType) => void
   onInstructions: () => void
+  /** The moves a status allows. */
+  onMoves?: () => void
   onInsert: (side: 'left' | 'right') => void
   align?: 'start' | 'end'
 }
@@ -69,12 +74,17 @@ export function PropertyMenu({
   onAggregate,
   onConvert,
   onInstructions,
+  onMoves,
   onInsert,
   align = 'start',
 }: PropertyMenuProps) {
   const { t } = useTranslation('databases')
   const offset = useSubMenuOffset(4)
-  const { canEdit, actions } = useDatabaseContext()
+  const { canEdit, actions, project } = useDatabaseContext()
+  const isAdmin = isAdminRole(project.role)
+  const moves = rulesOf(prop).length
+  // A status with moves is for the admins of the project to change.
+  const canChange = canEdit && (!moves || isAdmin)
   // Wrapping, hiding and moving a column change the view shown, the rest the database.
   const canEditView = useCanEditView()
   const controls = useViewControls()
@@ -138,9 +148,14 @@ export function PropertyMenu({
           {t(`types.${prop.type}`)}
         </div>
       )}
-      {canEdit && CONFIGURABLE.has(prop.type) ? (
+      {canChange && CONFIGURABLE.has(prop.type) ? (
         <DropdownMenuItem icon={<Settings2 aria-hidden />} onSelect={onEdit}>
           {t('property.edit')}
+        </DropdownMenuItem>
+      ) : null}
+      {onMoves && prop.type === 'status' && !prop.synced && ((canEdit && isAdmin) || moves) ? (
+        <DropdownMenuItem icon={<Waypoints aria-hidden />} onSelect={onMoves}>
+          {t(canChange ? 'moves.menu' : 'moves.see')}
         </DropdownMenuItem>
       ) : null}
       {canEdit && FILLABLE.has(prop.type) ? (
@@ -153,7 +168,7 @@ export function PropertyMenu({
           {t('property.aggregate')}
         </DropdownMenuItem>
       ) : null}
-      {canEdit && !isTitle && !prop.synced && CONVERTIBLE.includes(prop.type) ? (
+      {canChange && !isTitle && !prop.synced && CONVERTIBLE.includes(prop.type) ? (
         <MenuPrimitive.Sub>
           <MenuPrimitive.SubTrigger className={cn(menuItemClasses, 'data-[state=open]:bg-muted')}>
             <Repeat aria-hidden />
@@ -311,7 +326,7 @@ export function PropertyMenu({
           </DropdownMenuItem>
         </>
       ) : null}
-      {canEdit && !isTitle ? (
+      {canChange && !isTitle ? (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem

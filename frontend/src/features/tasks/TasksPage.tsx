@@ -25,6 +25,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { OptionPill } from '@/features/databases/components/look'
 import type { OptionColor } from '@/features/databases/model/types'
+import { useMoves } from '@/features/databases/moves'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { dueDay, localDay } from '@/features/home/feed'
 import { useShortcuts } from '@/features/memories/keys'
@@ -92,8 +93,23 @@ function TaskStatusMenu({
   onChange: (option: StatusOption) => void
 }) {
   const { t } = useTranslation('tasks')
+  const [open, setOpen] = useState(false)
   const status = row.status
+  // Where a status with rules may go is asked as the menu opens.
+  const moves = useMoves(
+    row.database_id,
+    [{ id: row.id, value: status?.value }],
+    open && Boolean(status?.editable && status.ruled),
+  )
   if (!status?.options.length) return null
+  // The moves are of every status of the database with rules: only its own say where it goes.
+  const own = moves.data?.rows?.[row.id]?.filter((move) => move.property_id === status.property_id)
+  const goes = (option: StatusOption) =>
+    option.id === status.value ||
+    !status.ruled ||
+    // Without an answer the server judges the change as it is made.
+    !own ||
+    own.some((move) => move.option_id === option.id && move.state === 'allowed')
   const current = status.options.find((option) => option.id === status.value)
   const label = current?.name ?? t('noStatus')
   const pill = (
@@ -104,7 +120,7 @@ function TaskStatusMenu({
   )
   if (!status.editable) return pill
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           size="xs"
@@ -126,7 +142,7 @@ function TaskStatusMenu({
               key={option.id}
               value={option.id}
               textValue={option.name}
-              disabled={pending}
+              disabled={pending || !goes(option)}
               onSelect={() => onChange(option)}
             >
               <OptionPill option={{ ...option, color: option.color as OptionColor }} />

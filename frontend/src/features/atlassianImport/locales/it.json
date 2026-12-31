@@ -1,0 +1,468 @@
+{
+  "title": "Importa da Confluence e Jira",
+  "lead": "Porta un intero Confluence o Jira Data Center in questo spazio di lavoro, dal suo backup.",
+  "back": "Importa",
+  "backToSettings": "Impostazioni della chat",
+  "nothingYet": "Ancora non si scrive nulla. Prima vedi cosa arriva e cosa no, poi scegli.",
+  "notZip": "“{{name}}” non è uno zip. Scegli il backup così come lo crea il prodotto.",
+  "tooLarge": "“{{name}}” supera i {{mb}} MB che questo server accetta. Chiedi a chi lo gestisce di mettere il backup nella cartella delle importazioni.",
+  "again": "Importa un altro backup",
+  "more": "Mostra altro",
+  "closed": {
+    "title": "Solo gli amministratori dello spazio di lavoro importano da Confluence e Jira",
+    "body": "Chiedi a uno di loro se ti serve qualcosa da lì."
+  },
+  "product": {
+    "confluence": "Confluence",
+    "jira": "Jira"
+  },
+  "kinds": {
+    "space": "Spazi",
+    "page": "Pagine",
+    "blog": "Post del blog",
+    "version": "Versioni",
+    "comment": "Commenti",
+    "attachment": "File",
+    "link": "Link",
+    "label": "Etichette",
+    "macro": "Macro",
+    "restriction": "Restrizioni",
+    "template": "Modelli",
+    "person": "Persone",
+    "group": "Gruppi",
+    "project": "Progetti",
+    "issue": "Issue",
+    "field": "Campi",
+    "value": "Valori dei campi",
+    "issue_comment": "Commenti delle issue",
+    "worklog": "Ore registrate",
+    "change": "Modifiche nella cronologia",
+    "issue_link": "Collegamenti tra issue",
+    "transition": "Transizioni",
+    "rule": "Regole dei flussi",
+    "sprint": "Sprint",
+    "board": "Bacheche",
+    "filter": "Filtri salvati",
+    "database": "Database",
+    "automation_rule": "Regole di Automation for Jira",
+    "script": "Script di ScriptRunner"
+  },
+  "on": {
+    "version": "Versione di {{title}}",
+    "comment": "Commento su {{title}}",
+    "attachment": "File su {{title}}",
+    "link": "Link in {{title}}",
+    "macro": "Macro in {{title}}",
+    "restriction": "Restrizione di {{title}}",
+    "label": "Etichetta di {{title}}",
+    "field": "Campo di {{title}}",
+    "value": "Valore di un campo di {{title}}",
+    "issue_comment": "Commento su {{title}}",
+    "worklog": "Ore registrate su {{title}}",
+    "change": "Modifica a {{title}}",
+    "issue_link": "Collegamento a una issue in {{title}}",
+    "transition": "Transizione di {{title}}",
+    "rule": "Regola del flusso di {{title}}"
+  },
+  "unnamed": {
+    "person": "Una persona della fonte",
+    "automation_rule": "Una regola di Automation",
+    "script": "Uno script"
+  },
+  "madeAgain": "Apri le automazioni",
+  "how": {
+    "title": "Come fare il backup",
+    "confluence": {
+      "step1": "Apri l'amministrazione di Confluence e scegli “Backup and restore”.",
+      "step2": "Fai un backup dell'intero sito, con gli allegati.",
+      "step3": "Prendi lo zip così com'è, senza aprirlo."
+    },
+    "jira": {
+      "step1": "Apri l'amministrazione di Jira, poi “System” e “Backup system”.",
+      "step2": "Prendi lo zip che lascia nella cartella “export” della sua home.",
+      "step3": "Copia anche la cartella “data/attachments”: nel backup i file non ci sono."
+    },
+    "whole": "Un backup dell'intero sito dice chi fa parte di ogni gruppo. L'esportazione di un solo spazio no, quindi se ne può aprire di meno alle persone."
+  },
+  "reading": {
+    "title": "Cosa il backup può non dire",
+    "timezone": "Fuso orario del vecchio server",
+    "timezoneHelp": "Un backup non sempre lo dice. Con quello sbagliato le date sono spostate di qualche ora.",
+    "asBackup": "Come dice il backup",
+    "nested": "Gruppi dentro altri gruppi",
+    "nestedHelp": "Cambia chi legge cosa. Nel dubbio lascia così: leggono meno persone.",
+    "nestedYes": "Le loro persone contavano nel gruppo esterno",
+    "nestedNo": "Le loro persone non contavano",
+    "again": "Rileggi il backup",
+    "againHelp": "Ci vuole quanto la prima volta. Quello che hai scelto resta."
+  },
+  "drop": {
+    "title": "Carica il backup"
+  },
+  "server": {
+    "title": "Oppure prendilo dal server",
+    "none": "Per un backup troppo grande da caricare, o per i file di Jira, chi gestisce questo server può indicare una cartella da cui prenderli.",
+    "empty": "Per un backup troppo grande da caricare, o per i file di Jira. Chi gestisce questo server lo mette nella cartella di questo spazio di lavoro, che si chiama {{name}}, dentro quella dei backup. Syna la vede qui, e deve poterla leggere:",
+    "then": "Poi riapri questa pagina.",
+    "help": "Questi sono in {{folder}}. Vengono solo letti e restano dove sono.",
+    "backup": "Backup",
+    "choose": "Scegli un backup",
+    "unpacked": "{{name}} (cartella)",
+    "files": "I suoi allegati",
+    "filesHelp": "Per Jira: la cartella che hai copiato accanto al backup.",
+    "noFiles": "Nel backup, o nessuno",
+    "read": "Leggi questo backup"
+  },
+  "past": {
+    "title": "Importazioni fatte",
+    "by": "Di {{name}}, {{date}}",
+    "you": "te",
+    "someone": "una persona che non c'è più",
+    "open": "Apri"
+  },
+  "state": {
+    "analyzing": "In lettura",
+    "analyzed": "In attesa delle tue scelte",
+    "running": "In arrivo",
+    "done": "Importata",
+    "failed": "Ferma",
+    "removing": "In rimozione",
+    "removed": "Rimossa",
+    "cancelled": "Scartata",
+    "remove_failed": "Rimozione ferma"
+  },
+  "run": {
+    "analyzing": "Leggo il backup",
+    "analyzed": "Scegli cosa arriva",
+    "running": "Sta arrivando",
+    "done": "L'importazione è finita",
+    "whole": "È tutto qui",
+    "failed": "L'importazione si è fermata",
+    "removing": "Rimuovo quello che era arrivato",
+    "removed": "Questa importazione è stata rimossa",
+    "cancelled": "Questa importazione è stata scartata",
+    "remove_failed": "La rimozione si è fermata",
+    "readingHelp": "Un backup grande richiede un po' di tempo. Puoi lasciare questa pagina e tornare.",
+    "removingHelp": "Quello che l'importazione aveva portato viene eliminato. Quello che le persone hanno cambiato dopo resta.",
+    "starting": "Mi preparo",
+    "count": {
+      "confluence": "{{done}} pagine su {{total}}",
+      "jira": "{{done}} issue su {{total}}"
+    },
+    "leave": {
+      "confluence": "Puoi lasciare questa pagina: l'importazione va avanti da sola. Ogni spazio si apre alle sue persone quando è arrivato tutto, e nessuno riceve notifiche.",
+      "jira": "Puoi lasciare questa pagina: l'importazione va avanti da sola. Ogni progetto si apre alle sue persone quando è arrivato tutto, e nessuno riceve notifiche."
+    },
+    "places": {
+      "confluence_one": "È arrivato {{count}} spazio su {{total}}.",
+      "confluence_other": "Sono arrivati {{count}} spazi su {{total}}.",
+      "jira_one": "È arrivato {{count}} progetto su {{total}}.",
+      "jira_other": "Sono arrivati {{count}} progetti su {{total}}."
+    },
+    "place": {
+      "waiting": "In attesa",
+      "running": "In arrivo",
+      "skipped": "Escluso: il suo progetto qui è nel cestino"
+    },
+    "last": {
+      "confluence": "Le pagine ci sono tutte. Ora ogni spazio viene messo in ordine e aperto alle sue persone.",
+      "jira": "Le issue ci sono tutte. Ora ogni progetto viene messo in ordine e aperto alle sue persone."
+    }
+  },
+  "done": {
+    "later": "Chi non ha ancora un account entra il giorno in cui si iscrive, con lo stesso indirizzo. I link al vecchio sito che portano a qualcosa che è arrivato lo aprono qui."
+  },
+  "removed": {
+    "all": "Tutto quello che aveva portato non c'è più.",
+    "kept": "Quello che le persone avevano cambiato è ancora qui: {{kept}}."
+  },
+  "failed": {
+    "kept": "Quello che è arrivato finora resta. Riprendendo si continua da lì e nulla si scrive due volte.",
+    "resume": "Riprendi",
+    "discard": "Scarta",
+    "removal": "Qualcosa è andato storto durante la rimozione. Quello che non c'è più non torna: rimuovila di nuovo per continuare da lì."
+  },
+  "remove": {
+    "button": "Rimuovi l'importazione",
+    "title": "Rimuovere quello che questa importazione ha portato?",
+    "confirm": "Rimuovi per sempre",
+    "body": "Le sue pagine, issue, commenti e file vengono eliminati per sempre, per tutti. Non si può annullare.",
+    "kept": "Quello che le persone hanno cambiato o commentato dopo resta, con le pagine che lo contengono.",
+    "looking": "Cerco cosa hanno cambiato le persone…",
+    "changed": "Le persone ne hanno cambiato o commentato una parte. Quella resta, con le pagine che la contengono: {{kept}}.",
+    "nothingChanged": "Nessuno ha cambiato nulla da allora, quindi va via tutto."
+  },
+  "review": {
+    "lead": "Da {{file}}. Non si scrive nulla finché non confermi.",
+    "quiet": "Nessuno riceve notifiche e non parte nessuna automazione. Date e autori restano.",
+    "confirm": {
+      "confluence_one": "Importa {{formatted}} pagina",
+      "confluence_other": "Importa {{formatted}} pagine",
+      "jira_one": "Importa {{formatted}} issue",
+      "jira_other": "Importa {{formatted}} issue"
+    },
+    "choose": {
+      "confluence": "Scegli almeno uno spazio",
+      "jira": "Scegli almeno un progetto"
+    },
+    "cancel": "Scarta",
+    "facts": {
+      "title": "Cosa arriva",
+      "chosen": "Questo è l'intero backup: qui sotto ne sono scelti {{count}} su {{total}}.",
+      "how": "Testi, versioni, commenti e file tengono autori e date.",
+      "taken": "Il backup è del {{date}}."
+    },
+    "losses": {
+      "title": "Cosa non arriva com'era",
+      "help": "Per tutto il backup, anche quello che non scegli qui sotto. Il rapporto finale lo dice per ogni singola cosa.",
+      "part": {
+        "confluence": "Questo backup è grande: quello che cambia dentro il testo è stato cercato in {{converted}} pagine su {{texts}}, prese da ogni spazio. In tutto il backup può essercene di più.",
+        "jira": "Questo backup è grande: quello che cambia dentro il testo è stato cercato in {{converted}} issue su {{texts}}, prese da ogni progetto. In tutto il backup può essercene di più."
+      },
+      "missing": "Resta fuori",
+      "changed": "C'è, in altra forma",
+      "none": "Non è emerso nulla che resti fuori o cambi forma. Il rapporto finale dice cosa ne è stato di ogni cosa.",
+      "all_one": "Mostra {{count}} motivo",
+      "all_other": "Mostra tutti i {{count}} motivi",
+      "nobody": {
+        "confluence": "Pagine che qui nessuno potrebbe aprire: chi poteva leggerle non c'è più, o il backup non dice chi è. Per portarle, dai loro un lettore in Confluence e rifai il backup.",
+        "jira": "Issue che qui nessuno potrebbe aprire: chi poteva leggerle non c'è più, o il backup non dice chi è. Per portarle, dai loro un lettore in Jira e rifai il backup."
+      },
+      "untold": {
+        "confluence": "Spazi che hai scelto e che restano fuori: il backup non dice chi li leggeva. Abbina uno dei loro gruppi qui sotto, o di' che li leggevano tutti.",
+        "jira": "Progetti che hai scelto e che restano fuori: il backup non dice chi li leggeva. Abbina uno dei loro gruppi qui sotto, o di' che li leggevano tutti."
+      },
+      "unsaid": {
+        "confluence": "Spazi che hai scelto e che restano fuori: il backup non dice chi poteva ancora leggerli. Di' qui sotto chi poteva ancora accedere, abbina uno dei loro gruppi, o di' che li leggevano tutti.",
+        "jira": "Progetti che hai scelto e che restano fuori: il backup non dice chi poteva ancora leggerli. Di' qui sotto chi poteva ancora accedere, abbina uno dei loro gruppi, o di' che li leggevano tutti."
+      }
+    },
+    "places": {
+      "title": {
+        "confluence": "Spazi",
+        "jira": "Progetti"
+      },
+      "help": {
+        "confluence": "Ogni spazio diventa un progetto. Quelli personali e archiviati aspettano che li scelga tu.",
+        "jira": "Ogni progetto diventa un progetto qui, con le issue in un database. Quelli archiviati aspettano che li scelga tu."
+      },
+      "rule": "Nessuno legge qui quello che lì non poteva leggere, nemmeno tu, a meno che tu non lo apra a tutto lo spazio di lavoro.",
+      "find": {
+        "confluence": "Trova uno spazio",
+        "jira": "Trova un progetto"
+      },
+      "show": "Quali mostrare",
+      "shows": {
+        "all": "Tutti ({{count}})",
+        "chosen": "Scelti ({{count}})",
+        "out": "Non scelti ({{count}})",
+        "look": "Da guardare ({{count}})"
+      },
+      "all_one": "L'unico",
+      "all_other": "Tutti e {{count}}",
+      "allFound_one": "Quello trovato",
+      "allFound_other": "Tutti i {{count}} trovati",
+      "nothing": "Nessuno così.",
+      "more_one": "Mostrane ancora {{count}}",
+      "more_other": "Mostrane altri {{count}}",
+      "elements": {
+        "confluence_one": "{{formatted}} pagina",
+        "confluence_other": "{{formatted}} pagine",
+        "jira_one": "{{formatted}} issue",
+        "jira_other": "{{formatted}} issue"
+      },
+      "restricted_one": "{{formatted}} solo per alcune persone",
+      "restricted_other": "{{formatted}} solo per alcune persone",
+      "personal": "personale",
+      "archived": "archiviato",
+      "untold": "Il backup non dice chi lo leggeva, quindi resta fuori.",
+      "sayOpen": "Lì lo leggevano tutti: aprilo a tutto lo spazio di lavoro",
+      "readers_one": "Qui lo leggerà {{formatted}} persona.",
+      "readers_other": "Qui lo leggeranno {{formatted}} persone.",
+      "without_one": "Ancora {{formatted}} non ha un account.",
+      "without_other": "Altre {{formatted}} non hanno ancora un account.",
+      "nobody": {
+        "confluence_one": "{{formatted}} pagina non si aprirebbe a nessuno e resta fuori.",
+        "confluence_other": "{{formatted}} pagine non si aprirebbero a nessuno e restano fuori.",
+        "jira_one": "{{formatted}} issue non si aprirebbe a nessuno e resta fuori.",
+        "jira_other": "{{formatted}} issue non si aprirebbero a nessuno e restano fuori."
+      },
+      "goesOn": "C'è già: quello che è nuovo continua in {{name}}, per le persone che ha ora.",
+      "goesOnHidden": "C'è già: quello che è nuovo continua nello stesso progetto, per le persone che ha ora.",
+      "trashed": "Il suo progetto qui è nel cestino, quindi resta fuori. Ripristina il progetto per continuare lì.",
+      "level": "Livello di {{name}}",
+      "who": "Chi legge {{name}}",
+      "whoOpen": "Tutto lo spazio di lavoro",
+      "whoKnown": {
+        "confluence": "Solo chi lo leggeva in Confluence",
+        "jira": "Solo chi lo leggeva in Jira"
+      },
+      "wouldRead_one": "Così com'è non lo legge nessuno. Aperto, lo leggerebbe {{formatted}} persona.",
+      "wouldRead_other": "Così com'è non lo legge nessuno. Aperto, lo leggerebbero {{formatted}} persone.",
+      "levelAll_one": "Livello di tutti e {{count}}",
+      "levelAll_other": "Livello di tutti e {{count}}",
+      "levels": "Più livelli",
+      "allAt": "Tutti: {{level}}",
+      "below_one": "Lì lo leggeva ancora {{formatted}}, ma è sopra il suo livello.",
+      "below_other": "Lì lo leggevano altre {{formatted}}, ma è sopra il loro livello.",
+      "some_one": "Ancora {{formatted}} legge solo alcune issue: quelle che ha aperto, che ha in carico o in cui è indicata.",
+      "some_other": "Altre {{formatted}} leggono solo alcune issue: quelle che hanno aperto, che hanno in carico o in cui sono indicate.",
+      "everybody_one": "Lo leggerà tutto lo spazio di lavoro: {{formatted}} persona a questo livello.",
+      "everybody_other": "Lo leggerà tutto lo spazio di lavoro: {{formatted}} persone a questo livello.",
+      "extra_one": "{{formatted}} di loro lì non lo leggeva, per quanto dice il backup.",
+      "extra_other": "{{formatted}} di loro lì non lo leggevano, per quanto dice il backup.",
+      "counting": "Conto chi lo leggerà…"
+    },
+    "accept": "So che alcune pagine potrebbero essere lette da più persone che lì, e le importo lo stesso.",
+    "sayWho": "Prima di' chi legge quello che hai scelto",
+    "opened": {
+      "confluence_one": "{{formatted}} spazio si apre a tutto lo spazio di lavoro, anche a chi lì non lo leggeva.",
+      "confluence_other": "{{formatted}} spazi si aprono a tutto lo spazio di lavoro, anche a chi lì non li leggeva.",
+      "jira_one": "{{formatted}} progetto si apre a tutto lo spazio di lavoro, anche a chi lì non lo leggeva.",
+      "jira_other": "{{formatted}} progetti si aprono a tutto lo spazio di lavoro, anche a chi lì non li leggeva."
+    },
+    "unread": {
+      "confluence_one": "{{formatted}} degli spazi che hai scelto arriva senza nessuno che qui lo legga, per ora.",
+      "confluence_other": "{{formatted}} degli spazi che hai scelto arrivano senza nessuno che qui li legga, per ora.",
+      "jira_one": "{{formatted}} dei progetti che hai scelto arriva senza nessuno che qui lo legga per intero, per ora.",
+      "jira_other": "{{formatted}} dei progetti che hai scelto arrivano senza nessuno che qui li legga per intero, per ora."
+    }
+  },
+  "readers": {
+    "title": "Chi legge {{name}}",
+    "help": "Come lo dice la fonte. Singole pagine possono essere per meno persone. Chi non ha un account entra il giorno in cui si iscrive, con lo stesso indirizzo.",
+    "without": "Ancora senza account",
+    "below": "Sopra il suo livello"
+  },
+  "active": {
+    "title": "Chi poteva ancora accedere",
+    "help_one": "Questo backup nomina {{formatted}} persona e non dice se lì poteva ancora accedere.",
+    "help_other": "Questo backup nomina {{formatted}} persone e non dice chi di loro lì poteva ancora accedere.",
+    "known_zero": "Nessuna ha un account qui.",
+    "known_one": "{{formatted}} ha un account qui.",
+    "known_other": "{{formatted}} hanno un account qui.",
+    "all": "Potevano ancora accedere tutte",
+    "off": "Finché non lo dici, nessuna di loro entra con il suo indirizzo, né ora né quando si iscrive. I gruppi che abbini e ciò che apri a tutto lo spazio di lavoro funzionano lo stesso.",
+    "on": "Chi ha un account con lo stesso indirizzo legge qui quello che leggeva lì, ora o quando si iscrive. Se qualcuno era andato via, torna indietro e abbina i gruppi a mano."
+  },
+  "people": {
+    "title": "Chi è chi",
+    "matched_one": "{{formatted}} su {{total}} è abbinata a un membro, dall'indirizzo.",
+    "matched_other": "{{formatted}} su {{total}} sono abbinate a un membro, quasi tutte dall'indirizzo.",
+    "without_one": "{{formatted}} non ha ancora un account qui.",
+    "without_other": "{{formatted}} non hanno ancora un account qui.",
+    "help": {
+      "confluence": "Abbinare una persona a mano mette il suo nome su ciò che ha scritto e non le apre nulla. Nessuno riceve un invito: gli altri restano come nome.",
+      "jira": "Abbinare una persona a mano mette il suo nome su ciò che ha scritto e non le apre nulla. Nessuno riceve un invito: gli altri restano come nome."
+    },
+    "find": "Trova una persona",
+    "show": "Quali persone mostrare",
+    "filters": {
+      "all": "Tutte ({{formatted}})",
+      "without_account": "Senza un account ({{formatted}})",
+      "matched": "Abbinate ({{formatted}})",
+      "by_hand": "Abbinate a mano ({{formatted}})",
+      "inactive": "Lì non ci sono più o non potevano accedere ({{formatted}})"
+    },
+    "found_one": "{{count}} persona",
+    "found_other": "{{count}} persone",
+    "nobody": "Nessuno con quel nome o indirizzo.",
+    "status": {
+      "address": "stesso indirizzo qui",
+      "hand": "abbinata a mano",
+      "waiting": "ancora senza account qui",
+      "noAddress": "nessun indirizzo nel backup",
+      "inactive": "lì non c'è più o non poteva accedere"
+    },
+    "who": "Chi è {{name}} qui",
+    "member": "Un membro",
+    "nameOnly": "Tieni solo il nome",
+    "findMember": "Trova un membro",
+    "typeMore_one": "Ancora {{count}}: scrivi un nome.",
+    "typeMore_other": "Altri {{count}}: scrivi un nome."
+  },
+  "report": {
+    "counts": "L'esito in cifre",
+    "lead": "{{same}} cose su {{total}} sono qui uguali.",
+    "kind": "Cosa",
+    "states": {
+      "same": "Uguale",
+      "changed": "In altra forma",
+      "missing": "Fuori"
+    },
+    "title": "Una per una",
+    "byState": "Com'è finita",
+    "anyState": "Comunque sia finita",
+    "byKind": "Tipo",
+    "anyKind": "Ogni tipo",
+    "byCode": "Motivo",
+    "anyCode": "Ogni motivo",
+    "find": "Cerca per titolo o id",
+    "none": "Nulla di simile nel rapporto.",
+    "found_one": "{{count}} trovata",
+    "found_other": "{{count}} trovate",
+    "foundMore_one": "{{count}} mostrata, e ce ne sono altre",
+    "foundMore_other": "{{count}} mostrate, e ce ne sono altre",
+    "shown": "{{shown}} su {{total}}",
+    "untitled": "Senza titolo",
+    "changed_one": "{{formatted}} è qui in altra forma.",
+    "changed_other": "{{formatted}} sono qui in altra forma.",
+    "missing_one": "{{formatted}} è rimasta fuori.",
+    "missing_other": "{{formatted}} sono rimaste fuori.",
+    "off": "lì era spenta"
+  },
+  "reasons": {
+    "not_a_backup": "Questo non è un backup di Confluence o di Jira.",
+    "not_jira": "Questo non è un backup di Jira: non contiene nessun progetto.",
+    "not_confluence": "Questo non è un backup di Confluence in XML.",
+    "csv_backup": "Questo è un backup di Confluence Cloud, in CSV. Si può leggere solo il backup in XML di Confluence Server o Data Center.",
+    "no_room": "Sul disco del server non c'è abbastanza spazio per quello che il backup contiene. Chiedi a chi lo gestisce di fare spazio, poi riprova: nulla arriva due volte.",
+    "xml_broken": "Il backup è danneggiato o incompleto, quindi non si può leggere. Fanne un altro.",
+    "xml_entities": "L'XML del backup contiene dichiarazioni che nessun backup ha, quindi non è stato letto. Dai il backup così come lo crea il prodotto.",
+    "xml_too_complex": "Un elemento del backup contiene troppo per essere letto, quindi il backup non è stato letto.",
+    "archive_incomplete": "Manca un pezzo del backup: lo zip è incompleto, o è uno di più parti. Dai lo zip intero.",
+    "archive_not_zip": "Questo file non è uno zip. Dai il backup così come lo crea il prodotto.",
+    "archive_too_many_files": "Il backup contiene più file di quanti questo server ne accetti. Chi lo gestisce può alzare il limite.",
+    "archive_index_too_large": "L'elenco dei file nello zip è troppo grande per i file che contiene, quindi non è stato aperto. Fai un altro backup.",
+    "archive_too_large": "Una volta estratto, il backup è più grande di quanto questo server accetti. Chi lo gestisce può alzare il limite.",
+    "archive_suspicious": "Lo zip è compresso in un modo che nessun backup usa, quindi non è stato aperto. Fai un altro backup.",
+    "archive_gone": "Il backup non è più qui. Dallo di nuovo: nulla arriva due volte.",
+    "files_gone": "La cartella degli allegati non è più sul server. Rimettila per riprendere.",
+    "file_not_found": "Questo backup non è più nella cartella del server.",
+    "timezone_unknown": "Questo server non conosce quel fuso orario. Scegline un altro.",
+    "not_allowed": "Chi ha avviato l'importazione non può più creare progetti a quei livelli.",
+    "unexpected": "Qualcosa è andato storto. Prova a riprendere: continua da dove si era fermata.",
+    "unexpected_unread": "Qualcosa è andato storto e il backup non è stato letto. Prova a darlo di nuovo: se si ferma ancora, chiedi a chi gestisce il server di guardare il registro.",
+    "gave_up": "Il backup ha fermato il server tre volte, quindi non si riprova. Chiedi a chi gestisce il server di guardarne il log.",
+    "not_waiting": "Questa importazione era già partita.",
+    "nothing_chosen": "Prima scegli cosa importare.",
+    "cannot_cancel": "Questa importazione è già partita: rimuovila.",
+    "cannot_remove": "Di questa importazione non c'è nulla da rimuovere.",
+    "member_not_found": "Una delle persone che hai scelto non è più membro dello spazio di lavoro.",
+    "not_found": "Questa importazione non c'è più.",
+    "not_accepted": "Prima conferma di sapere cosa il backup non dice di alcune restrizioni.",
+    "group_not_found": "Uno dei gruppi che hai scelto non c'è più."
+  },
+  "groups": {
+    "title": "Gruppi che il backup non spiega",
+    "help": "Il backup nomina questi gruppi e non dice chi ne faceva parte, quindi non fanno entrare nessuno. Se uno è un gruppo di qui, di' quale: chi ne fa parte quando confermi legge quello che il gruppo leggeva lì.",
+    "none": "Qui non ci sono ancora gruppi: creane uno tra le persone dello spazio di lavoro, poi torna.",
+    "find": "Trova un gruppo",
+    "nothing": "Nessun gruppo con quel nome.",
+    "which": "Quale gruppo di qui è {{name}}",
+    "unmatched": "Nessuno di qui",
+    "nobody": "Non fa entrare nessuno.",
+    "suggested": "Non fa entrare nessuno. Qui un gruppo ha lo stesso nome, {{name}}: sceglilo solo se le persone sono le stesse.",
+    "reads_one": "{{formatted}} persona che ne fa parte ora leggerà quello che leggeva lì.",
+    "reads_other": "{{formatted}} persone che ne fanno parte ora leggeranno quello che leggeva lì."
+  },
+  "parity": {
+    "title": "Il documento di parità",
+    "help": "Conta di nuovo, uno per uno, cosa c'era nel backup e cosa c'è qui. È firmato e si può controllare senza Syna. Puoi scaricarlo solo tu.",
+    "choice": "Alla fine, crea il documento che dimostra cosa è arrivato. Con un backup grande ci vuole un po'.",
+    "download": "Scarica il documento",
+    "making": "In preparazione. Puoi lasciare questa pagina.",
+    "failed": "Non è stato possibile creare il documento. Quello che è arrivato è tutto qui.",
+    "again": "Crealo di nuovo"
+  }
+}

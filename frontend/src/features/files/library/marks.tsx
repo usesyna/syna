@@ -10,6 +10,9 @@ import { formatBytes } from '@/lib/format'
 import type { FileUploader, ProjectFile } from './api'
 import { middleTruncate } from './grouping'
 
+const isFromImport = (uploader: FileUploader) =>
+  uploader.kind === 'person' && Boolean(uploader.name) && !uploader.user_id
+
 /** Who uploaded, in a few letters: the person's avatar, or the mark of an agent. */
 export function UploaderMark({
   uploader,
@@ -33,6 +36,19 @@ export function UploaderMark({
       >
         <Bot aria-hidden className={size === 'md' ? 'size-3.75' : 'size-3.25'} />
       </span>
+    )
+  }
+  // A name of the product the file was brought in from, and no member.
+  if (isFromImport(uploader)) {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          'inline-block shrink-0 rounded-full bg-muted',
+          size === 'md' ? 'size-6.5' : 'size-5',
+          className,
+        )}
+      />
     )
   }
   return (
@@ -87,6 +103,7 @@ export function useUploaderName() {
   const me = useMe().data?.user.id
   return (uploader: FileUploader, long = false): string => {
     if (uploader.kind === 'agent') return agentName(uploader, long, t)
+    if (isFromImport(uploader)) return t('library.fromImport', { name: uploader.name })
     const name = uploader.name ?? t('library.someone')
     return !long && me && uploader.user_id === me ? t('library.you') : name
   }

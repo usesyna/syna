@@ -78,6 +78,8 @@ const initialRow: RowDetail = {
   role: 'editor',
   users: [],
   history_revision: 'before',
+  moves: null,
+  has_changes: false,
 }
 
 const spec = { filter: null, sorts: [], group_by: null, search: '' }

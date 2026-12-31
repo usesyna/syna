@@ -45,7 +45,9 @@ import type {
 import { EDITABLE_TYPES, optionsOf } from './model/types'
 import { clearRedoOffers, offerTime, offerUndo, settleOffer, takeOffer } from './undoOffer'
 import type { ReplayAction } from './undoOffer'
+import { moveOf, rulesOf, withoutRules } from './model/statusRules'
 import { cellValue, sameCellValue } from './model/values'
+import { fetchMoves } from './moves'
 import { cellKey } from './model/spreadsheet'
 import {
   databaseHistory,
@@ -86,6 +88,11 @@ export function useFilterSavePending(databaseId: string, viewId: string): boolea
 
 function canRetryRestore(error: unknown): boolean {
   return !isApiError(error) || [0, 408, 409, 429].includes(error.status) || error.status >= 500
+}
+
+/** The rules of a status do not allow the change, for this row and person. */
+function refusedMove(error: unknown): boolean {
+  return isApiError(error) && Boolean(error.code?.startsWith('database_row.move_'))
 }
 
 /** The server refused the undo receipt of a row: unlike other conflicts, retrying cannot help. */
@@ -246,7 +253,11 @@ export function useDatabaseActions(database: Database) {
       setProperty({
         ...prop,
         name: body.name ?? prop.name,
-        config: body.config && settled ? body.config : prop.config,
+        // The rules of a status stay as they are unless they are what changes.
+        config:
+          body.config && settled
+            ? { ...('rules' in prop.config && { rules: prop.config.rules }), ...body.config }
+            : prop.config,
         on_page: body.on_page ?? prop.on_page,
       })
       try {
@@ -283,7 +294,9 @@ export function useDatabaseActions(database: Database) {
           color: colors[(existing.length + index) % colors.length]!,
         })),
       ]
-      const saved = await updateProperty(prop, { config: { ...prop.config, options } })
+      const saved = await updateProperty(prop, {
+        config: { ...withoutRules(prop.config), options },
+      })
       if (!saved) return null
       const ids = new Map(
         optionsOf(saved).map((option) => [option.name.toLocaleLowerCase(), option.id]),
@@ -292,7 +305,7 @@ export function useDatabaseActions(database: Database) {
     }
 
     async function setOptions(prop: Property, options: SelectOption[]) {
-      return updateProperty(prop, { config: { ...prop.config, options } })
+      return updateProperty(prop, { config: { ...withoutRules(prop.config), options } })
     }
 
     async function moveProperty(prop: Property, beforeId: string | null) {
@@ -732,11 +745,15 @@ export function useDatabaseActions(database: Database) {
               const typed = typedIn(value) ?? (alone ? value : '')
               void keepText(row_id, { typed, whole: value }, false).catch(() => {})
             }
-        if (
-          isCurrent() &&
-          (isApiError(error, 404) || isApiError(error, 409)) &&
-          body.cells.some((cell) => cell.expected_history_revision)
-        )
+        const replayed = body.cells.some((cell) => cell.expected_history_revision)
+        if (isCurrent() && refusedMove(error)) {
+          notify({ tone: 'error', title: t('moves.refused'), description: errorMessage(error) })
+          // Asking again would be refused again: a change to undo is let go of.
+          return replayed
+            ? { updated: [], created: [], skipped: body.cells.map((_, i) => i), refused: true }
+            : null
+        }
+        if (isCurrent() && (isApiError(error, 404) || isApiError(error, 409)) && replayed)
           return { updated: [], created: [], skipped: body.cells.map((_, i) => i) }
         if (isCurrent())
           notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
@@ -1147,14 +1164,43 @@ export function useDatabaseActions(database: Database) {
       return { trashed, retry }
     }
 
+    /** Rows that the rules of a status keep where they are are left out, and counted. */
     async function bulkUpdate(rows: Row[], prop: Property, display: unknown) {
-      const result = await editCells(rows.map((row) => ({ row, prop, display })))
+      const going = rulesOf(prop).length ? await ableToMove(rows, prop, display) : rows
+      const stayed = rows.length - going.length
+      const kept = stayed ? t('moves.stayed', { count: stayed }) : undefined
+      if (!going.length) {
+        notify({ tone: 'error', title: t('moves.refused'), description: kept })
+        return
+      }
+      const result = await editCells(going.map((row) => ({ row, prop, display })))
       if (result.entries.length) {
         notify({
           title: t('rows.updated', {
             count: new Set(result.entries.map(({ row }) => row.id)).size,
           }),
+          description: kept,
         })
+      }
+    }
+
+    async function ableToMove(rows: Row[], prop: Property, display: unknown) {
+      try {
+        const ids = rows.map((row) => row.id)
+        const moves = (await fetchMoves(queryClient, id, ids)).rows
+        const to = typeof display === 'string' ? display : null
+        return rows.filter((row) => {
+          const { allowed, total } = moveOf(
+            prop,
+            [{ id: row.id, value: currentCellValue(row, prop) }],
+            moves,
+            to,
+          )
+          return allowed === total
+        })
+      } catch {
+        // The server judges them all when it cannot say beforehand.
+        return rows
       }
     }
 
@@ -1267,7 +1313,7 @@ export function useDatabaseActions(database: Database) {
         if (!isCurrent()) return
         const changes = planHistory(step, currentRows, direction)
         const [
-          { entries, revisions, failed, placement, undoTokens },
+          { entries, revisions, failed, refused, placement, undoTokens },
           { moved: created, retry: retryCreated },
         ] = await Promise.all([
           writeHistoryCells(writeCells, changes, {
@@ -1319,7 +1365,7 @@ export function useDatabaseActions(database: Database) {
           })
         }
         if (skipped) {
-          historyConflict()
+          if (!refused) historyConflict()
           void invalidateRows(queryClient, id)
           for (const rowId of ids)
             void queryClient.invalidateQueries({ queryKey: databaseKeys.row(rowId) })

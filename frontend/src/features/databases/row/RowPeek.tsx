@@ -46,6 +46,7 @@ import { databaseKeys, invalidateRows, useRow } from '../api'
 import { databaseUndoScope, useDatabaseContext } from '../context'
 import { CarryOverDialog, CarryOverItem } from './CarryOverItem'
 import { SaveAsTemplateItem } from '../templates/SaveAsTemplateItem'
+import { RowPast } from './RowPast'
 import { RowProperties } from './RowProperties'
 
 import { RowNavigation } from './RowNavigation'
@@ -409,6 +410,9 @@ export default function RowPeek({
                 uploadFile={uploadFile}
               />
               <PageSections workspace={workspace} page={page.data} />
+              <div className="mt-6 empty:hidden">
+                <RowPast workspace={workspace} rowId={rowId} />
+              </div>
             </>
           )}
         </article>

@@ -528,6 +528,241 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/atlassian-imports/{import_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Atlassian Import
+     * @description What is in the backup, the choices, the progress and what came in.
+     */
+    get: operations['get_atlassian_import']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Update Atlassian Import
+     * @description Match people to members and choose the spaces or projects; what is not named stays as
+     *     it is. A match by hand gives what they wrote an author, and opens nothing to them.
+     */
+    patch: operations['update_atlassian_import']
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Cancel Atlassian Import
+     * @description Drop an import that brought nothing in, with its backup.
+     */
+    post: operations['cancel_atlassian_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/changed-here': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Count Atlassian Changes
+     * @description What somebody changed or commented here since, by kind: removing the import leaves it,
+     *     with the pages that hold it.
+     */
+    get: operations['count_atlassian_changes']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/confirm': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Confirm Atlassian Import
+     * @description Bring in what was chosen, in the background. One that failed goes on from there.
+     */
+    post: operations['confirm_atlassian_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/parity': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Download Atlassian Parity
+     * @description The document of parity: a page to read, the same as data, signed, with a line for each
+     *     element of the source, and the program that checks it without Syna.
+     */
+    get: operations['download_atlassian_parity']
+    put?: never
+    /**
+     * Make Atlassian Parity
+     * @description Make the document again after it failed, while the backup is still there.
+     */
+    post: operations['make_atlassian_parity']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/people': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Atlassian People
+     * @description The people of the backup, by name, with the member each one is matched to.
+     */
+    get: operations['list_atlassian_people']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/places/{place_id}/readers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Atlassian Readers
+     * @description Who read a space or a project, and who of them has an account here. Of one that is open
+     *     to everyone, everybody of the source.
+     */
+    get: operations['list_atlassian_readers']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/read-again': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Read Atlassian Import Again
+     * @description Read the backup again (`analyzing`) with another time zone, or counting its groups in
+     *     another way. What was chosen stays.
+     */
+    post: operations['read_atlassian_import_again']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Remove Atlassian Import
+     * @description Delete for good what the import brought in and nobody changed, in the background. Any
+     *     admin may.
+     */
+    post: operations['remove_atlassian_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/report': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Atlassian Outcomes
+     * @description What became of each element of the source. ``q``: the start of its id there, or words of
+     *     the title of a page the caller may read.
+     */
+    get: operations['list_atlassian_outcomes']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/atlassian-imports/{import_id}/report/totals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Atlassian Totals
+     * @description The outcomes counted by kind, state and code.
+     */
+    get: operations['list_atlassian_totals']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/attachments/{attachment_id}': {
     parameters: {
       query?: never
@@ -4145,6 +4380,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/database-rows/{row_id}/changes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Database Row Changes
+     * @description What was changed in an imported row before it was here, the latest first. ``before``:
+     *     ``next_before`` of the page read last.
+     */
+    get: operations['list_database_row_changes']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/database-rows/{row_id}/duplicate': {
     parameters: {
       query?: never
@@ -4871,6 +5127,28 @@ export interface paths {
      * @description Merge duplicates into the row kept: values, links and text. The others are trashed.
      */
     post: operations['merge_database_rows']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/rows/moves': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * List Status Moves
+     * @description Where the caller may take the statuses with rules, in up to 500 rows: for a board, which
+     *     offers only the columns a card can go to and a new one can start in. Rows the caller cannot
+     *     read are left out.
+     */
+    post: operations['list_status_moves']
     delete?: never
     options?: never
     head?: never
@@ -12501,6 +12779,72 @@ export interface paths {
     patch: operations['review_ask_unanswered']
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/atlassian-imports': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Atlassian Imports
+     * @description The imports of the workspace, newest first. What is in one is only for who started it.
+     */
+    get: operations['list_atlassian_imports']
+    put?: never
+    /**
+     * Create Atlassian Import
+     * @description Upload a backup of Confluence or Jira. A job reads it (`analyzing`, then `analyzed`):
+     *     nothing is written until it is confirmed.
+     */
+    post: operations['create_atlassian_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/atlassian-imports/from-server': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create Atlassian Import From Server
+     * @description As an upload, of a file or a folder the operator left on the server. It is only read.
+     */
+    post: operations['create_atlassian_import_from_server']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/atlassian-imports/start': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Start Atlassian Import
+     * @description Where a backup may come from: how large an upload may be, and what the operator of the
+     *     server left for this workspace.
+     */
+    get: operations['start_atlassian_import']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/audit': {
     parameters: {
       query?: never
@@ -16781,6 +17125,652 @@ export interface components {
        */
       workspace_id: string
     }
+    /** AtlassianAnalysis */
+    AtlassianAnalysis: {
+      /** Base Url */
+      base_url: string | null
+      /** Counts */
+      counts: {
+        [key: string]: number
+      }
+      /**
+       * Groups
+       * @description The groups to match by hand. Empty once the import is confirmed.
+       */
+      groups: components['schemas']['AtlassianGroup'][]
+      /** @description Set when the backup was too large to convert every text before the choices: the losses inside the texts are then counted on a part of them, and may be more. */
+      looked_at: components['schemas']['AtlassianLookedAt'] | null
+      /**
+       * Losses
+       * @description What does not come across as it was: what the backup leaves out, and what an import of all of it would lose or change.
+       */
+      losses: components['schemas']['AtlassianLoss'][]
+      /** @description Null once the import is confirmed. */
+      people_counts: components['schemas']['AtlassianPeopleCounts'] | null
+      /** Places */
+      places: components['schemas']['AtlassianPlace'][]
+      /** Product Version */
+      product_version: string | null
+      /**
+       * Scope
+       * @description `site`, or `space` for the export of one space.
+       */
+      scope: string
+      /** Taken At */
+      taken_at: string | null
+      /**
+       * To Accept
+       * @description Codes of losses that may open something to more people than there: the import can be confirmed once each is accepted.
+       */
+      to_accept: string[]
+      /** @description A question for the admin, when the backup does not say who could still log in, as that of one space. Null when it says it, and once the import is confirmed. */
+      unsaid_people: components['schemas']['AtlassianUnsaidPeople'] | null
+    }
+    /** AtlassianBackupFile */
+    AtlassianBackupFile: {
+      /**
+       * Modified At
+       * Format: date-time
+       */
+      modified_at: string
+      /** Name */
+      name: string
+      /** Size Bytes */
+      size_bytes: number
+    }
+    /** AtlassianChoices */
+    AtlassianChoices: {
+      /**
+       * Accept
+       * @description What of `to_accept` the caller knows and accepts.
+       */
+      accept?: 'restriction.unknown_page'[]
+      /**
+       * Groups
+       * @description By name in the source, of `analysis.groups`: a group of the workspace.
+       */
+      groups?: {
+        [key: string]: string | null
+      }
+      /**
+       * Parity
+       * @description Whether to make the document of parity after the import.
+       */
+      parity?: boolean | null
+      /**
+       * People
+       * @description By id in the source; null leaves a name.
+       */
+      people?: {
+        [key: string]: string | null
+      }
+      /**
+       * People Active
+       * @description Of a backup with `unsaid_people`: that all of them could still log in there. Until it is said none of them comes in, neither now nor when they join.
+       */
+      people_active?: boolean | null
+      /**
+       * Places
+       * @description By id in the source; null leaves it out.
+       */
+      places?: {
+        [key: string]: components['schemas']['AtlassianPlaceChoiceInput'] | null
+      }
+    }
+    /** AtlassianEarlierProject */
+    AtlassianEarlierProject: {
+      /**
+       * Name
+       * @description Null when the caller does not see it.
+       */
+      name: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Trashed
+       * @description In the trash: this space or project is left out.
+       */
+      trashed: boolean
+    }
+    /** AtlassianFromServer */
+    AtlassianFromServer: {
+      /**
+       * Files
+       * @description The folder or ZIP with the attachments, when they are not in the backup.
+       */
+      files?: string | null
+      /** Name */
+      name: string
+      /**
+       * Nested Groups
+       * @description Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.
+       */
+      nested_groups?: boolean | null
+      /**
+       * Timezone
+       * @description The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.
+       */
+      timezone?: string | null
+    }
+    /**
+     * AtlassianGroup
+     * @description A group the backup names without saying who is in it.
+     */
+    AtlassianGroup: {
+      /**
+       * Group Id
+       * @description The group of here the admin said it is: who is in it when the import is confirmed reads what the group read there. Null: it lets nobody in.
+       */
+      group_id: string | null
+      /** Name */
+      name: string
+      /** @description A group of here with the same name. Nothing says that they are the same people: it counts for nothing until it is chosen. */
+      suggested: components['schemas']['AtlassianGroupSuggestion'] | null
+    }
+    /** AtlassianGroupSuggestion */
+    AtlassianGroupSuggestion: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** AtlassianImportOut */
+    AtlassianImportOut: {
+      /** @description Null while the backup is read. */
+      analysis: components['schemas']['AtlassianAnalysis'] | null
+      /** Can Remove */
+      can_remove: boolean
+      /** Can Resume */
+      can_resume: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Created By Name */
+      created_by_name: string | null
+      /**
+       * Error
+       * @description Why it stopped, as a code.
+       */
+      error: string | null
+      /** File Name */
+      file_name: string
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kept
+       * @description Once it is removed, what stayed because somebody had changed it, by kind.
+       */
+      kept: {
+        [key: string]: number
+      }
+      /**
+       * Mine
+       * @description Whether the caller started it, and can open it.
+       */
+      mine: boolean
+      /**
+       * Parity
+       * @description The signed document that counts again what came in, made after the import.
+       * @enum {string}
+       */
+      parity: 'none' | 'making' | 'ready' | 'failed'
+      product: components['schemas']['Product'] | null
+      progress: components['schemas']['AtlassianProgress'] | null
+      reading: components['schemas']['AtlassianReading']
+      /**
+       * Report
+       * @description Once it is done, the elements of the source by kind and what became of them.
+       */
+      report: {
+        [key: string]: {
+          [key: string]: number
+        }
+      }
+      /** Size Bytes */
+      size_bytes: number
+      state: components['schemas']['AtlassianImportState']
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * AtlassianImportState
+     * @description As those of an import of Slack (``syna.slack_import.models``).
+     * @enum {string}
+     */
+    AtlassianImportState:
+      | 'analyzing'
+      | 'analyzed'
+      | 'running'
+      | 'done'
+      | 'failed'
+      | 'removing'
+      | 'removed'
+      | 'remove_failed'
+      | 'cancelled'
+    /**
+     * AtlassianImportSummary
+     * @description What every admin of the workspace sees of an import.
+     */
+    AtlassianImportSummary: {
+      /** Can Remove */
+      can_remove: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Created By Name */
+      created_by_name: string | null
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Mine
+       * @description Whether the caller started it, and can open it.
+       */
+      mine: boolean
+      product: components['schemas']['Product'] | null
+      state: components['schemas']['AtlassianImportState']
+    }
+    /** AtlassianLookedAt */
+    AtlassianLookedAt: {
+      /**
+       * Converted
+       * @description The pages or issues converted, taken from all the places.
+       */
+      converted: number
+      /**
+       * Texts
+       * @description The pages or issues of the whole backup.
+       */
+      texts: number
+    }
+    /** AtlassianLoss */
+    AtlassianLoss: {
+      /** Code */
+      code: string
+      /** Count */
+      count: number
+      state: components['schemas']['OutcomeState']
+      /**
+       * Text
+       * @description What it means, in the language of the request.
+       */
+      text: string
+    }
+    /** AtlassianOnPage */
+    AtlassianOnPage: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
+    }
+    /** AtlassianOutcomeOut */
+    AtlassianOutcomeOut: {
+      /** Code */
+      code: string | null
+      /** Detail */
+      detail: {
+        [key: string]: unknown
+      }
+      /** Kind */
+      kind: string
+      /**
+       * Name
+       * @description Of a file, a field, a person or a space, as it is called here, when the caller may know it. A space that was left out has the name it had in the source.
+       */
+      name: string | null
+      /** @description Of what is not a page: the one it is on, or the database a field is of, when the caller may read it. */
+      on_page: components['schemas']['AtlassianOnPage'] | null
+      /**
+       * Page Id
+       * @description The page it is, when the caller may read it.
+       */
+      page_id: string | null
+      /** Place */
+      place: string | null
+      /** Source Id */
+      source_id: string
+      state: components['schemas']['OutcomeState']
+      /** Text */
+      text: string
+      /** Title */
+      title: string | null
+    }
+    /** AtlassianPeopleCounts */
+    AtlassianPeopleCounts: {
+      /** By Hand */
+      by_hand: number
+      /** Inactive */
+      inactive: number
+      /** Matched */
+      matched: number
+      /** Total */
+      total: number
+      /** Without Account */
+      without_account: number
+    }
+    /** AtlassianPeoplePage */
+    AtlassianPeoplePage: {
+      /** Items */
+      items: components['schemas']['AtlassianPerson'][]
+      /** Total */
+      total: number
+    }
+    /** AtlassianPerson */
+    AtlassianPerson: {
+      /** Active */
+      active: boolean
+      /** Email */
+      email: string | null
+      /** Id */
+      id: string
+      /** Matched By */
+      matched_by: ('address' | 'hand') | null
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * @description The member what they wrote is attributed to. Null: it keeps their name.
+       */
+      user_id: string | null
+      /** Username */
+      username: string
+    }
+    /**
+     * AtlassianPlace
+     * @description A space of Confluence or a project of Jira.
+     */
+    AtlassianPlace: {
+      /** Archived */
+      archived: boolean
+      /** @description Null: it is left out. */
+      choice: components['schemas']['AtlassianPlaceChoice'] | null
+      /**
+       * Counts
+       * @description What is in it, by kind.
+       */
+      counts: {
+        [key: string]: number
+      }
+      /** @description The project an earlier import made for it: this one adds what is new. */
+      earlier: components['schemas']['AtlassianEarlierProject'] | null
+      /**
+       * Elements
+       * @description Pages or issues.
+       */
+      elements: number
+      /**
+       * Everyone
+       * @description Everybody with an account read it.
+       */
+      everyone: boolean
+      /**
+       * Extra If Open
+       * @description Of `readers_if_open`, how many the backup does not say that read it there.
+       */
+      extra_if_open: number | null
+      /**
+       * Id
+       * @description Its id in the source.
+       */
+      id: string
+      /** Key */
+      key: string
+      /** Name */
+      name: string
+      /**
+       * Nobody
+       * @description Pages or issues nobody could ever open here: left out.
+       */
+      nobody: number
+      /** Personal */
+      personal: boolean
+      /** @description Who read it. Null once the import is confirmed. */
+      readers: components['schemas']['AtlassianReaderCount'] | null
+      /**
+       * Readers If Open
+       * @description How many members would read it if it were `open`, at the level chosen: to be told before they are let in. Null when it cannot be opened, or once the import is confirmed.
+       */
+      readers_if_open: number | null
+      /**
+       * Restricted
+       * @description Pages or issues kept for some of its readers.
+       */
+      restricted: number
+      /** @description Where it goes, once confirmed. */
+      target: components['schemas']['AtlassianTarget'] | null
+      /**
+       * Untold
+       * @description The backup does not say who read it. It is left out, unless the choice says that it was `open`, or one of its groups is matched to one of here.
+       */
+      untold: boolean
+    }
+    /** AtlassianPlaceChoice */
+    AtlassianPlaceChoice: {
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /**
+       * Open
+       * @description Open it to everybody in the workspace, also who had no account in the source. Only for one that `everyone` read there, which otherwise is for those who had an account there and have one here, and for one the backup does not tell who read (`untold`), which otherwise is left out. Of any other it changes nothing.
+       */
+      open: boolean | null
+    }
+    /** AtlassianPlaceChoice */
+    AtlassianPlaceChoiceInput: {
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /**
+       * Open
+       * @description Open it to everybody in the workspace, also who had no account in the source. Only for one that `everyone` read there, which otherwise is for those who had an account there and have one here, and for one the backup does not tell who read (`untold`), which otherwise is left out. Of any other it changes nothing.
+       */
+      open?: boolean | null
+    }
+    /** AtlassianProgress */
+    AtlassianProgress: {
+      /** Done */
+      done: number
+      /** Phase */
+      phase: string | null
+      /**
+       * Place
+       * @description The id of the space or project it is in.
+       */
+      place: string | null
+      /** Total */
+      total: number
+    }
+    /** AtlassianReaderCount */
+    AtlassianReaderCount: {
+      /**
+       * Below Level
+       * @description Of `with_account`, those whose clearance is under the level chosen for it: they will not read it here.
+       */
+      below_level: number
+      /**
+       * Some
+       * @description Not in `total`: who does not read the whole project and reads some issues of it, those they reported, have in charge or are named in.
+       * @default 0
+       */
+      some: number
+      /** Total */
+      total: number
+      /** With Account */
+      with_account: number
+      /**
+       * Without Account
+       * @description They get in the day they join, by their address.
+       */
+      without_account: number
+    }
+    /** AtlassianReaderOut */
+    AtlassianReaderOut: {
+      /**
+       * Below Level
+       * @description Their clearance is under the level chosen for the place: they will not read it here.
+       */
+      below_level: boolean
+      /** Id */
+      id: string
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * @description Null: they have no account here yet.
+       */
+      user_id: string | null
+    }
+    /** AtlassianReadersPage */
+    AtlassianReadersPage: {
+      /** Items */
+      items: components['schemas']['AtlassianReaderOut'][]
+      /** Total */
+      total: number
+    }
+    /**
+     * AtlassianReading
+     * @description What only the admin knows of how to read a backup.
+     */
+    AtlassianReading: {
+      /**
+       * Nested Groups
+       * @description Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.
+       */
+      nested_groups: boolean | null
+      /**
+       * Timezone
+       * @description The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.
+       */
+      timezone: string | null
+    }
+    /**
+     * AtlassianReading
+     * @description What only the admin knows of how to read a backup.
+     */
+    AtlassianReadingInput: {
+      /**
+       * Nested Groups
+       * @description Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.
+       */
+      nested_groups?: boolean | null
+      /**
+       * Timezone
+       * @description The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.
+       */
+      timezone?: string | null
+    }
+    /** AtlassianReportPage */
+    AtlassianReportPage: {
+      /** Items */
+      items: components['schemas']['AtlassianOutcomeOut'][]
+      /**
+       * Next
+       * @description Pass it as `after` for what follows.
+       */
+      next: string | null
+    }
+    /** AtlassianStart */
+    AtlassianStart: {
+      /**
+       * Backups
+       * @description The files in it now.
+       */
+      backups: components['schemas']['AtlassianBackupFile'][]
+      /**
+       * Folder
+       * @description Where the operator of the server leaves the backups of this workspace. Null when they named no folder.
+       */
+      folder: string | null
+      /**
+       * Folders
+       * @description The folders in it: a backup that was unpacked, or its attachments.
+       */
+      folders: string[]
+      /**
+       * Max Mb
+       * @description How large an upload may be.
+       */
+      max_mb: number
+    }
+    /** AtlassianTarget */
+    AtlassianTarget: {
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Skipped
+       * @description Why it is left out: `trashed`.
+       */
+      skipped: string | null
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'waiting' | 'running' | 'done' | 'skipped'
+    }
+    /** AtlassianTotal */
+    AtlassianTotal: {
+      /** Code */
+      code: string | null
+      /** Count */
+      count: number
+      /** Kind */
+      kind: string
+      state: components['schemas']['OutcomeState']
+      /** Text */
+      text: string
+    }
+    /**
+     * AtlassianUnsaidPeople
+     * @description The people a backup names without saying who of them had left or could log in.
+     */
+    AtlassianUnsaidPeople: {
+      /**
+       * Active
+       * @description Whether the admin said that they all could still log in (`people_active`). Until then none of them comes in by address.
+       */
+      active: boolean
+      /** Total */
+      total: number
+      /**
+       * With Account
+       * @description Those who have an account here with the same address.
+       */
+      with_account: number
+    }
     /** AttachmentOut */
     AttachmentOut: {
       /** Content Type */
@@ -17850,6 +18840,24 @@ export interface components {
        * @description The words that find it.
        */
       name: string
+    }
+    /** Body_create_atlassian_import */
+    Body_create_atlassian_import: {
+      /**
+       * File
+       * Format: binary
+       */
+      file: string
+      /**
+       * Nested Groups
+       * @description Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.
+       */
+      nested_groups?: boolean | null
+      /**
+       * Timezone
+       * @description The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.
+       */
+      timezone?: string | null
     }
     /** Body_create_import */
     Body_create_import: {
@@ -19067,6 +20075,11 @@ export interface components {
        */
       type: 'link'
     }
+    /** CommentOrigin */
+    CommentOrigin: {
+      /** Author */
+      author: string
+    }
     /** CommentOut */
     CommentOut: {
       /** @description Set when an agent wrote the text, or its last edit, for its author: `mcp` through MCP, `token` through the API with an access token, `assistant` the assistant once its author confirmed it. */
@@ -19112,6 +20125,8 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** @description Of a comment brought in from another product, who wrote it there, when they have no account here: a name to show as text. */
+      origin: components['schemas']['CommentOrigin'] | null
       /** Reactions */
       reactions: components['schemas']['CommentReactionCount'][]
       /**
@@ -21008,6 +22023,26 @@ export interface components {
        */
       row_ids: string[]
     }
+    /** DatabaseMoves */
+    DatabaseMoves: {
+      /**
+       * Rows
+       * @description By row; a row the caller cannot read is left out. Null when no status of the database has rules: every change is allowed.
+       */
+      rows: {
+        [key: string]: components['schemas']['DatabaseStatusMove'][]
+      } | null
+      /**
+       * Start
+       * @description Where a new row, with nothing else filled in, may start when the caller adds it. Null when no status of the database has rules.
+       */
+      start: components['schemas']['DatabaseStatusMove'][] | null
+    }
+    /** DatabaseMovesQuery */
+    DatabaseMovesQuery: {
+      /** Row Ids */
+      row_ids?: string[]
+    }
     /** DatabaseOut */
     DatabaseOut: {
       /** Breadcrumbs */
@@ -21249,6 +22284,18 @@ export interface components {
      *     opened_option_id, merged_option_id}`` to move a status when one opens or merges; the
      *     others: ``{}``.
      *
+     *     A ``status`` may also have ``rules``, which say the only changes allowed of it:
+     *     ``[{id, name, from, to, when, who, required, set}]``. ``from``: option ids, or null for
+     *     any; ``none`` among them is a row without a status, so the rule says where new rows start.
+     *     ``to``: an option id. ``when``: null, or ``{property_id, option_ids}`` of another select,
+     *     for the rows with one of these. ``who``: any of ``{kind: user | group, id}``, ``{kind:
+     *     admins | creator}``, ``{kind: person, property_id}`` and ``{kind: all, of: [...]}``; empty
+     *     for everyone who edits. ``required``: ids of the properties to fill in. ``set``: ``[{
+     *     property_id, value}]``, or ``{property_id, source}`` with ``mover``, ``creator``, ``now``,
+     *     ``today`` or a property id. Only admins of the project change a status with rules. A
+     *     person the caller may not know of is ``{kind: user, id: null, hidden: true}``, and is kept
+     *     when sent back.
+     *
      *     A rollup's optional filter uses the view filter tree (and/or groups and
      *     property/operator/value conditions) with property ids of the related database.
      *     Functions are count, count_values, count_unique, count_empty, count_not_empty,
@@ -21428,6 +22475,55 @@ export interface components {
        */
       client_name: string | null
     }
+    /** DatabaseRowChangeItem */
+    DatabaseRowChangeItem: {
+      /**
+       * Field
+       * @description As the product the row comes from calls it.
+       */
+      field: string
+      /** New */
+      new: string | null
+      /** Old */
+      old: string | null
+      /**
+       * Property Id
+       * @description The property it is here, if any.
+       */
+      property_id: string | null
+    }
+    /** DatabaseRowChangeOut */
+    DatabaseRowChangeOut: {
+      /** Author Id */
+      author_id: string | null
+      /**
+       * Author Name
+       * @description Of who has no account here.
+       */
+      author_name: string | null
+      /**
+       * Changed At
+       * Format: date-time
+       */
+      changed_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Items */
+      items: components['schemas']['DatabaseRowChangeItem'][]
+    }
+    /** DatabaseRowChanges */
+    DatabaseRowChanges: {
+      /**
+       * Changes
+       * @description The latest first.
+       */
+      changes: components['schemas']['DatabaseRowChangeOut'][]
+      /** Next Before */
+      next_before: string | null
+    }
     /** DatabaseRowCreate */
     DatabaseRowCreate: {
       /**
@@ -21483,6 +22579,12 @@ export interface components {
        * Format: uuid
        */
       database_id: string
+      /**
+       * Has Changes
+       * @description Whether it came with a history: `/database-rows/{row_id}/changes` reads it.
+       * @default false
+       */
+      has_changes: boolean
       /** History Revision */
       history_revision: string
       /** Icon */
@@ -21494,6 +22596,11 @@ export interface components {
       id: string
       /** Level Rank */
       level_rank: number
+      /**
+       * Moves
+       * @description Where the caller may take each status with rules from here, or null when no status has any.
+       */
+      moves: components['schemas']['DatabaseStatusMove'][] | null
       /** Number */
       number: number | null
       /** Position */
@@ -21724,6 +22831,12 @@ export interface components {
        * Format: uuid
        */
       database_id: string
+      /**
+       * Has Changes
+       * @description Whether it came with a history: `/database-rows/{row_id}/changes` reads it.
+       * @default false
+       */
+      has_changes: boolean
       /** History Revision */
       history_revision: string
       /** Icon */
@@ -21735,6 +22848,11 @@ export interface components {
       id: string
       /** Level Rank */
       level_rank: number
+      /**
+       * Moves
+       * @description Where the caller may take each status with rules from here, or null when no status has any.
+       */
+      moves: components['schemas']['DatabaseStatusMove'][] | null
       /** Number */
       number: number | null
       /** Position */
@@ -21821,6 +22939,36 @@ export interface components {
        * @description Null until the first sync ends.
        */
       synced_at: string | null
+    }
+    /**
+     * DatabaseStatusMove
+     * @description A change of a status that has rules (`config.rules` of the property).
+     */
+    DatabaseStatusMove: {
+      /**
+       * Missing
+       * @description Ids of the properties to fill in.
+       */
+      missing: string[]
+      /**
+       * Option Id
+       * @description The option it leads to.
+       */
+      option_id: string
+      /** Property Id */
+      property_id: string
+      /**
+       * Rule
+       * @description The name of the rule.
+       */
+      rule: string | null
+      /**
+       * Rule Id
+       * @description Null for the option new rows start in.
+       */
+      rule_id: string | null
+      /** @description `allowed` for the caller now, `incomplete` until the `missing` properties are filled in (they may be sent with the change), `not_yours` when it is for other people. An option that no rule leads to from here is not listed. */
+      state: components['schemas']['MoveState']
     }
     /** DatabaseSummary */
     DatabaseSummary: {
@@ -28227,6 +29375,11 @@ export interface components {
       target_project_id: string
     }
     /**
+     * MoveState
+     * @enum {string}
+     */
+    MoveState: 'allowed' | 'incomplete' | 'not_yours' | 'no_rule'
+    /**
      * MyCommentThread
      * @description A thread the caller started, replied to or was mentioned in, on something they can
      *     read now.
@@ -28735,6 +29888,11 @@ export interface components {
       origin: components['schemas']['FileOrigin']
     }
     /**
+     * OutcomeState
+     * @enum {string}
+     */
+    OutcomeState: 'same' | 'changed' | 'missing'
+    /**
      * PageAccessList
      * @description Who can see a page and why.
      */
@@ -29112,6 +30270,8 @@ export interface components {
        * @constant
        */
       node: 'page'
+      /** @description Set when the page was brought in from another product. */
+      origin: components['schemas']['PageOrigin'] | null
       /** @description Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages. */
       page_layout: components['schemas']['RowPageLayout'] | null
       /** Parent Id */
@@ -29402,6 +30562,8 @@ export interface components {
        * @constant
        */
       node: 'page'
+      /** @description Set when the page was brought in from another product. */
+      origin: components['schemas']['PageOrigin'] | null
       /** @description Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages. */
       page_layout: components['schemas']['RowPageLayout'] | null
       /** Parent Id */
@@ -29511,6 +30673,20 @@ export interface components {
        */
       updated_at: string
     }
+    /**
+     * PageOrigin
+     * @description Who wrote a page in the product it comes from, by name, where they have no account
+     *     here: text to show, that somebody wrote there.
+     */
+    PageOrigin: {
+      /** Author */
+      author: string | null
+      /**
+       * Editor
+       * @description Who changed it last.
+       */
+      editor: string | null
+    }
     /** PageOut */
     PageOut: {
       /**
@@ -29565,6 +30741,8 @@ export interface components {
        * @constant
        */
       node: 'page'
+      /** @description Set when the page was brought in from another product. */
+      origin: components['schemas']['PageOrigin'] | null
       /** @description Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages. */
       page_layout: components['schemas']['RowPageLayout'] | null
       /** Parent Id */
@@ -29634,6 +30812,8 @@ export interface components {
     }
     /** PagePrivacy */
     PagePrivacy: {
+      /** @description Of a page brought in from another product, who it was kept for there. Names to show and nothing else: `people` says who reads it. Gone once somebody chooses here. */
+      origin: components['schemas']['PagePrivacyOrigin'] | null
       /** Owner Id */
       owner_id: string | null
       /** People */
@@ -29652,6 +30832,22 @@ export interface components {
       mode: 'author' | 'self' | 'project' | 'members'
       /** Preview Token */
       preview_token?: string | null
+    }
+    /**
+     * PagePrivacyOrigin
+     * @description Who a page that came from another product was kept for there, by name.
+     */
+    PagePrivacyOrigin: {
+      /**
+       * Groups
+       * @default []
+       */
+      groups: string[]
+      /**
+       * People
+       * @default []
+       */
+      people: string[]
     }
     /** PagePrivacyPreview */
     PagePrivacyPreview: {
@@ -29791,6 +30987,8 @@ export interface components {
       kind: components['schemas']['PageRevisionKind']
       /** Label */
       label: string | null
+      /** @description Of a version brought in from another product, who wrote it there, when they have no account here. */
+      origin: components['schemas']['PageRevisionOrigin'] | null
       /** Restored From Id */
       restored_from_id: string | null
       /** Text */
@@ -29806,6 +31004,11 @@ export interface components {
      * @enum {string}
      */
     PageRevisionKind: 'auto' | 'manual' | 'restore'
+    /** PageRevisionOrigin */
+    PageRevisionOrigin: {
+      /** Author */
+      author: string
+    }
     /** PageRevisionOut */
     PageRevisionOut: {
       /** @description Set when an agent wrote the version for its author, null for their own hand. */
@@ -29837,6 +31040,8 @@ export interface components {
       kind: components['schemas']['PageRevisionKind']
       /** Label */
       label: string | null
+      /** @description Of a version brought in from another product, who wrote it there, when they have no account here. */
+      origin: components['schemas']['PageRevisionOrigin'] | null
       /** Restored From Id */
       restored_from_id: string | null
       /**
@@ -30157,6 +31362,8 @@ export interface components {
        */
       user_id: string
     }
+    /** @enum {string} */
+    PersonFilter: 'matched' | 'by_hand' | 'without_account' | 'inactive'
     /** PersonWithAccess */
     PersonWithAccess: {
       /** Avatar Url */
@@ -30463,6 +31670,11 @@ export interface components {
       | 'secrets_unreadable'
       | 'invalid_input'
       | 'internal_error'
+    /**
+     * Product
+     * @enum {string}
+     */
+    Product: 'confluence' | 'jira'
     /**
      * ProfileUpdate
      * @description Fields left out keep their value.
@@ -37534,6 +38746,11 @@ export interface components {
       options: components['schemas']['TaskStatusOption'][]
       /** Property Id */
       property_id: string
+      /**
+       * Ruled
+       * @description Whether this status has rules: it then goes only where one of its own moves leads (`POST /databases/{database_id}/rows/moves`), also when none is listed. Without rules it goes anywhere, whatever the other statuses of the database do.
+       */
+      ruled: boolean
       /** Value */
       value: string | null
     }
@@ -41443,6 +42660,860 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_atlassian_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_atlassian_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AtlassianChoices']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  cancel_atlassian_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  count_atlassian_changes: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            [key: string]: number
+          }
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  confirm_atlassian_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  download_atlassian_parity: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description A ZIP. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/zip': unknown
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  make_atlassian_parity: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_atlassian_people: {
+    parameters: {
+      query?: {
+        q?: string | null
+        only?: components['schemas']['PersonFilter'] | null
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianPeoplePage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_atlassian_readers: {
+    parameters: {
+      query?: {
+        q?: string | null
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        place_id: string
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianReadersPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  read_atlassian_import_again: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AtlassianReadingInput']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_atlassian_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportSummary']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_atlassian_outcomes: {
+    parameters: {
+      query?: {
+        kind?: string | null
+        state?: components['schemas']['OutcomeState'] | null
+        code?: string | null
+        place?: string | null
+        q?: string | null
+        after?: string | null
+        limit?: number
+      }
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianReportPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_atlassian_totals: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianTotal'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -53284,6 +55355,49 @@ export interface operations {
       }
     }
   }
+  list_database_row_changes: {
+    parameters: {
+      query?: {
+        before?: string | null
+        limit?: number
+      }
+      header?: never
+      path: {
+        row_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseRowChanges']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   duplicate_database_row: {
     parameters: {
       query?: never
@@ -55671,6 +57785,59 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabaseBulkOutcome']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_status_moves: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseMovesQuery']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseMoves']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -81394,6 +83561,255 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AskUnansweredOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_atlassian_imports: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportSummary'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_atlassian_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_create_atlassian_import']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_atlassian_import_from_server: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AtlassianFromServer']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  start_atlassian_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AtlassianStart']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

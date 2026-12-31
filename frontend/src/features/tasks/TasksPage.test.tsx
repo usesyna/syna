@@ -141,6 +141,63 @@ it('filters readable rows by source and status, opens their editor, and complete
   )
 })
 
+it.each([
+  // Only another status of the database has rules: this one goes anywhere.
+  { ruled: false, moves: [['approval', 'wait']], open: ['In attesa', 'Fatto'] },
+  {
+    ruled: true,
+    moves: [
+      ['approval', 'wait'],
+      ['stage', 'done'],
+    ],
+    open: ['Fatto'],
+  },
+  // None of its rules leads on from here.
+  { ruled: true, moves: [['approval', 'wait']], open: [] },
+])('offers the changes the rules of this very status allow: %o', async ({ ruled, moves, open }) => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  const options = [
+    { id: 'todo', name: 'Da fare', color: 'default', completes_task: false },
+    { id: 'wait', name: 'In attesa', color: 'blue', completes_task: false },
+    { id: 'done', name: 'Fatto', color: 'green', completes_task: true },
+  ]
+  const task = taskRow({
+    status_name: 'Da fare',
+    status: { property_id: 'stage', value: 'todo', options, editable: true, ruled },
+  })
+  let asked = 0
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const { pathname } = new URL(req.url)
+    if (pathname === '/api/v1/databases/tracker/rows/moves') {
+      asked += 1
+      const own = moves.map(([property_id, option_id]) => ({
+        property_id,
+        option_id,
+        state: 'allowed',
+        rule_id: 'r',
+        rule: 'Go on',
+        missing: [],
+      }))
+      return Response.json({ rows: { [task.id]: own }, start: [] })
+    }
+    if (pathname === '/api/v1/me/tasks/counts')
+      return Response.json([{ ...task, bucket: 'undated', count: 1 }])
+    return Response.json({ tasks: [task], revision: '1', next_cursor: null })
+  })
+  renderTasks()
+  await user.click(
+    await screen.findByRole('button', { name: 'Change status for Book venue (Da fare)' }),
+  )
+  await act(() => new Promise((done) => setTimeout(done, 50)))
+  const free = screen
+    .getAllByRole('menuitemradio')
+    .filter((item) => item.getAttribute('aria-disabled') !== 'true')
+  expect(free.map((item) => item.textContent)).toEqual(['Da fare', ...open])
+  // Nothing to ask of a status without rules.
+  expect(asked).toBe(ruled ? 1 : 0)
+})
+
 it('changes a select status by keyboard, rolls back a failed change, and undoes completion', async () => {
   await i18n.changeLanguage('en')
   const user = userEvent.setup()
@@ -152,7 +209,7 @@ it('changes a select status by keyboard, rolls back a failed change, and undoes 
   ]
   let task = taskRow({
     status_name: 'Da fare',
-    status: { property_id: 'stage', value: 'todo', options, editable: true },
+    status: { property_id: 'stage', value: 'todo', options, editable: true, ruled: false },
     status_property: 'stage',
     complete_status: 'done',
     previous_status: 'todo',

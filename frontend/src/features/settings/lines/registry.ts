@@ -572,6 +572,13 @@ export const LINES = [
       'importa storia canali messaggi archivio esportazione history channels archive export',
   },
   {
+    id: 'ws.atlassian',
+    page: 'calls',
+    company: true,
+    keywords:
+      'confluence jira atlassian data center server importa migra pagine issue backup import migrate pages issues',
+  },
+  {
     id: 'ws.bots',
     page: 'calls',
     advanced: true,

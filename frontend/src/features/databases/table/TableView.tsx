@@ -102,6 +102,7 @@ import { ConvertDialog } from '../properties/ConvertDialog'
 import { AiPropertyDialog } from '../properties/AiPropertyDialog'
 import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyMenu } from '../properties/PropertyMenu'
+import { StatusRulesDialog } from '../properties/StatusRulesDialog'
 import { useDefaultTemplate } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
@@ -1476,6 +1477,7 @@ export function TableView({
 
   const [editing, setEditing] = useState<Property | null>(null)
   const [instructing, setInstructing] = useState<Property | null>(null)
+  const [moving, setMoving] = useState<Property | null>(null)
   const [converting, setConverting] = useState<{ prop: Property; type: PropertyType } | null>(null)
   const [adding, setAdding] = useState<{
     beforeId: string | null
@@ -1717,6 +1719,7 @@ export function TableView({
                           }
                           onConvert={(type) => setConverting({ prop: column.prop, type })}
                           onInstructions={() => setInstructing(column.prop)}
+                          onMoves={() => setMoving(column.prop)}
                           onInsert={(side) => insert(column.prop, side)}
                         />
                       </DropdownMenu>
@@ -2036,6 +2039,7 @@ export function TableView({
       {instructing ? (
         <AiPropertyDialog prop={instructing} onClose={() => setInstructing(null)} />
       ) : null}
+      {moving ? <StatusRulesDialog prop={moving} onClose={() => setMoving(null)} /> : null}
       {converting ? (
         <ConvertDialog
           prop={converting.prop}

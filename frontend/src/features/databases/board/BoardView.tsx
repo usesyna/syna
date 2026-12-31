@@ -27,6 +27,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
 import { flattenRows, relocateRow, useRows } from '../api'
 import { useAnnounce } from '../components/Announcer'
 import { GroupLabel, groupName } from '../components/GroupLabel'
@@ -38,6 +39,8 @@ import { datesByOf, groupValue, newRowInGroup } from '../model/groups'
 import { GROUPABLE_TYPES } from '../model/types'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
+import { moveOf, refusalText, rulesOf } from '../model/statusRules'
+import { movesQuery, useMoves, useRuleNames, useStarts } from '../moves'
 import { useNewRow } from '../useNewRow'
 import { BoardCalculationButton, BoardCalculationLine } from './BoardCalculation'
 import { RetryRows } from '../components/RowPaging'
@@ -221,6 +224,7 @@ function Board({
   const { config, spec, saved } = controls
   const queryClient = useQueryClient()
   const announce = useAnnounce()
+  const notify = useToast()
   const groupProp = database.properties.find((prop) => prop.id === config.group_by)
   // A card moves by changing its group, which a synced column does not allow.
   const canEdit = canEditRows && !groupProp?.synced
@@ -258,6 +262,13 @@ function Board({
     [controls.visible, config.group_by],
   )
 
+  const held = useMemo<Dragging | null>(() => {
+    if (dragging?.target.lane) return { ...dragging, target: { key: ELSEWHERE, index: -1 } }
+    return dragging ?? (visiting ? { ...visiting, fromKey: ELSEWHERE } : null)
+  }, [dragging, visiting])
+  const refusals = useRefusals(held?.row, groupProp, groups, visiting ? lane : null)
+  const refusalNow = useMoveCheck(groupProp, lane?.prop)
+
   const nameOf = useCallback(
     (key: GroupKey) => {
       const group = groups.find((item) => item.key === key)
@@ -276,7 +287,7 @@ function Board({
     )
   }, [])
 
-  const drop = useCallback(
+  const place = useCallback(
     (state: Dragging) => {
       if (!groupProp) return
       const { row, fromKey, target } = state
@@ -368,6 +379,28 @@ function Board({
     ],
   )
 
+  /** A status with rules takes the card only where a move leads: otherwise it stays, and the
+   * person hears why. */
+  const drop = useCallback(
+    (state: Dragging) => {
+      const { row, fromKey, target } = state
+      const changes: [Property, GroupKey][] = []
+      if (groupProp && fromKey !== target.key) changes.push([groupProp, target.key])
+      if (lane && target.lane) changes.push([lane.prop, target.lane.key])
+      if (!changes.some(([prop]) => rulesOf(prop).length)) return place(state)
+      void refusalNow(row, changes).then((reason) => {
+        if (reason === null) return place(state)
+        const title = t('moves.stays', {
+          title: row.title || t('untitled'),
+          group: nameOf(target.key),
+        })
+        notify({ tone: 'error', title, description: reason })
+        announce(`${title}. ${reason}`)
+      })
+    },
+    [groupProp, lane, place, refusalNow, notify, announce, nameOf, t],
+  )
+
   // --- Pointer dragging ---------------------------------------------------------
 
   const targetAt = useCallback(
@@ -416,7 +449,7 @@ function Board({
       let last = { x: event.clientX, y: event.clientY }
       let frame = 0
 
-      const place = () => {
+      const follow = () => {
         const overlay = overlayRef.current
         if (overlay)
           overlay.style.transform = `translate3d(${last.x - offset.x}px, ${last.y - offset.y}px, 0) rotate(1.5deg)`
@@ -440,7 +473,7 @@ function Board({
           setDragging(first)
           frame = requestAnimationFrame(scroll)
         }
-        place()
+        follow()
         const target = targetAt(move.clientX, move.clientY, row.id)
         const current = draggingRef.current
         if (
@@ -486,7 +519,7 @@ function Board({
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
       window.addEventListener('keydown', onKey, true)
-      requestAnimationFrame(place)
+      requestAnimationFrame(follow)
     },
     [canEdit, targetAt, drop, announce, t, visitLane],
   )
@@ -542,13 +575,13 @@ function Board({
         return
       }
       setDragging({ ...current, target: next })
-      announce(
-        t('board.over', {
-          group: nameOf(next.key),
-          position: next.index + 1,
-          count: cardsOf(next.key, row.id).length + 1,
-        }),
-      )
+      const over = t('board.over', {
+        group: nameOf(next.key),
+        position: next.index + 1,
+        count: cardsOf(next.key, row.id).length + 1,
+      })
+      const refusal = next.key === current.fromKey ? undefined : refusals.get(next.key)
+      announce(refusal ? `${over}. ${t('moves.notNow')} ${refusal}` : over)
       return
     }
     switch (event.key) {
@@ -601,11 +634,6 @@ function Board({
     })
   }
 
-  const held = useMemo<Dragging | null>(() => {
-    if (dragging?.target.lane) return { ...dragging, target: { key: ELSEWHERE, index: -1 } }
-    return dragging ?? (visiting ? { ...visiting, fromKey: ELSEWHERE } : null)
-  }, [dragging, visiting])
-
   if (!usable)
     return (
       <>
@@ -642,6 +670,7 @@ function Board({
               width={width}
               properties={properties}
               dragging={held}
+              refusal={held && held.fromKey !== group.key ? refusals.get(group.key) : undefined}
               canArrangeGroups={canArrangeGroups}
               first={index === 0}
               last={index === shown.length - 1}
@@ -710,6 +739,71 @@ function Board({
   )
 }
 
+/** The check of a move as it is made: what the columns show may not be here yet. */
+function useMoveCheck(groupProp: Property | undefined, laneProp: Property | undefined) {
+  const { t } = useTranslation('databases')
+  const { database, actions } = useDatabaseContext()
+  const queryClient = useQueryClient()
+  const names = useRuleNames(groupProp)
+  const laneNames = useRuleNames(laneProp)
+  return useCallback(
+    async (row: Row, changes: [Property, GroupKey][]): Promise<string | null> => {
+      const status = changes.find(([prop]) => rulesOf(prop).length)![0]
+      const value = actions.currentCellValue(row, status)
+      const query = movesQuery(queryClient, database.id, [{ id: row.id, value }])
+      // Without an answer the server judges the move as it is written.
+      const moves = await queryClient.fetchQuery(query).catch(() => null)
+      for (const [prop, key] of changes) {
+        if (!rulesOf(prop).length) continue
+        const current = actions.currentCellValue(row, prop)
+        const { allowed, total, move } = moveOf(
+          prop,
+          [{ id: row.id, value: current }],
+          moves?.rows,
+          key,
+        )
+        if (allowed === total) continue
+        return key === null
+          ? t('moves.notEmpty')
+          : refusalText(move, prop, prop.id === groupProp?.id ? names : laneNames, t)
+      }
+      return null
+    },
+    [actions, queryClient, database.id, groupProp?.id, names, laneNames, t],
+  )
+}
+
+/** Why the card held cannot come to each column, as the rules of its status say. */
+function useRefusals(
+  row: Row | undefined,
+  groupProp: Property | undefined,
+  groups: QueryGroup[],
+  lane: LaneState | null,
+): Map<GroupKey, string> {
+  const { t } = useTranslation('databases')
+  const { database, actions } = useDatabaseContext()
+  const ruled = [groupProp, lane?.prop].find((prop) => rulesOf(prop).length)
+  const held = row && ruled ? [{ id: row.id, value: actions.currentCellValue(row, ruled) }] : []
+  const moves = useMoves(database.id, held, held.length > 0).data
+  const names = useRuleNames(groupProp)
+  const laneNames = useRuleNames(lane?.prop)
+  const refusals = new Map<GroupKey, string>()
+  if (!row || !moves?.rows || !groupProp) return refusals
+  const say = (prop: Property, key: GroupKey, known: typeof names) => {
+    if (!rulesOf(prop).length) return undefined
+    const value = actions.currentCellValue(row, prop)
+    const { allowed, total, move } = moveOf(prop, [{ id: row.id, value }], moves.rows, key)
+    if (allowed === total) return undefined
+    return key === null ? t('moves.notEmpty') : refusalText(move, prop, known, t)
+  }
+  const whole = lane ? say(lane.prop, lane.group.key, laneNames) : undefined
+  for (const { key } of groups) {
+    const reason = whole ?? say(groupProp, key, names)
+    if (reason) refusals.set(key, reason)
+  }
+  return refusals
+}
+
 interface ColumnProps {
   order: number
   group: QueryGroup
@@ -719,6 +813,8 @@ interface ColumnProps {
   /** See `RowsOptions`. */
   emptyAt?: number
   dragging: Dragging | null
+  /** Why the card held cannot come here. */
+  refusal?: string
   canArrangeGroups: boolean
   first: boolean
   last: boolean
@@ -736,6 +832,7 @@ const BoardColumn = memo(function BoardColumn({
   width,
   properties,
   dragging,
+  refusal,
   canArrangeGroups,
   first,
   last,
@@ -753,7 +850,18 @@ const BoardColumn = memo(function BoardColumn({
     learnUsers,
     openRow,
   } = useDatabaseContext()
-  const canAddRows = useCanAddRows()
+  const starts = useStarts(database.id, rulesOf(groupProp).length > 0).data
+  const canAddRows =
+    useCanAddRows() &&
+    // Where a new row cannot start, one is added elsewhere and moved here.
+    (!starts ||
+      group.key === null ||
+      starts.some(
+        (move) =>
+          move.property_id === groupProp.id &&
+          move.option_id === group.key &&
+          move.state === 'allowed',
+      ))
   const canEdit = canEditRows && !groupProp.synced
   const canEditView = useCanEditView()
   const { spec, config } = useViewControls()
@@ -798,7 +906,10 @@ const BoardColumn = memo(function BoardColumn({
       className={cn(
         // No fill of its own: the cards carry the border, the column only its header.
         'flex shrink-0 snap-start flex-col rounded-lg p-1.5 transition-colors duration-(--duration-fast)',
-        target !== null && dragging?.fromKey !== group.key && 'bg-secondary-soft/50',
+        target !== null &&
+          dragging?.fromKey !== group.key &&
+          (refusal ? 'bg-subtle' : 'bg-secondary-soft/50'),
+        refusal && target === null && 'opacity-50',
       )}
       style={{ width }}
     >
@@ -849,6 +960,11 @@ const BoardColumn = memo(function BoardColumn({
         ) : null}
       </header>
       <BoardCalculationLine groupKey={group.key} />
+      {refusal && target !== null ? (
+        <p aria-hidden className="mb-1.5 rounded-md bg-warning-soft px-2 py-1.5 text-xs">
+          {refusal}
+        </p>
+      ) : null}
       <ol className="grid min-h-12 gap-1.5 pb-1">
         {query.isPending ? (
           <li>
@@ -856,7 +972,7 @@ const BoardColumn = memo(function BoardColumn({
           </li>
         ) : null}
         {placed.map(({ row, moving: isMoving, position }) => {
-          const showLine = target !== null && !isMoving && position === target
+          const showLine = target !== null && !refusal && !isMoving && position === target
           return (
             <li key={row.id} className="relative">
               {showLine ? <DropLine /> : null}

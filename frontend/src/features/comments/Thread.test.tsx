@@ -37,6 +37,7 @@ const comment = (id: string, fields: Partial<Comment>): Comment => ({
   agent_client: null,
   can_edit: false,
   can_delete: false,
+  origin: null,
   ...fields,
 })
 
@@ -98,6 +99,36 @@ it('marks what an agent wrote for its author, and only that', () => {
     'title',
     'Written by an agent through the API, with the access token “Nightly sync”',
   )
+})
+
+it('names who wrote a comment where it was brought in from, and never as a member', () => {
+  const queries = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false, enabled: false } },
+  })
+  const { container } = render(
+    <QueryClientProvider client={queries}>
+      <TooltipProvider>
+        <Toaster>
+          <ThreadView
+            variant="panel"
+            active
+            thread={thread([
+              comment('c1', { author: null, origin: { author: 'Charles B' } }),
+              comment('c2', { author: null }),
+            ])}
+          />
+        </Toaster>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+  const [there, gone] = screen.getAllByRole('article')
+  expect(there).toHaveAccessibleName('Comment by Charles B')
+  expect(within(there!).getByText('from the import')).toBeVisible()
+  // Neither a picture nor the initials a member has.
+  expect(there).not.toHaveTextContent('CB')
+  expect(gone).toHaveTextContent('Former member')
+  expect(gone).not.toHaveTextContent('from the import')
+  expect(container.querySelector('a')).toBeNull()
 })
 
 it.each([

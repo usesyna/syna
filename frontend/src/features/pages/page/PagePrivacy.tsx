@@ -74,6 +74,8 @@ export function PagePrivacy({
     : page.created_by_id === userId || ['admin', 'owner'].includes(page.role)
   const author = people.find((p) => p.user_id === page.created_by_id)
   const readOnly = !canManage || page.role === 'viewer'
+  // Names of the product it was brought in from: who it was kept for there.
+  const there = [...(details.data?.origin?.people ?? []), ...(details.data?.origin?.groups ?? [])]
   return (
     <Dialog
       open
@@ -86,6 +88,11 @@ export function PagePrivacy({
         <DialogBody className="max-h-[60dvh] space-y-3 overflow-y-auto">
           {details.isError || change.isError ? (
             <p role="alert">{errorMessage(details.error ?? change.error)}</p>
+          ) : null}
+          {there.length && !preview ? (
+            <p className="text-sm text-fg-muted">
+              {t('privacy.source', { names: there.join(', ') })}
+            </p>
           ) : null}
           {preview ? (
             <>

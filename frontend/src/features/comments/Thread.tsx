@@ -205,7 +205,9 @@ function CommentItem({
   const [unfolded, setUnfolded] = useState(false)
   const [reporting, setReporting] = useState(false)
   const menu = useRef<HTMLButtonElement>(null)
-  const name = comment.author?.name ?? t('body.formerMember')
+  // Of a comment brought in from another product, a name of there: text, never a member.
+  const source = comment.author ? null : comment.origin?.author
+  const name = comment.author?.name ?? source ?? t('body.formerMember')
   const bots = useBots(comments.workspace.id).data
   // An agent of the workspace signs what it writes.
   const agent = bots?.find((bot) => bot.is_agent && bot.user_id === comment.author?.id)
@@ -237,6 +239,8 @@ function CommentItem({
           author={{ kind: 'bot', name, icon: agent.avatar, userId: agent.user_id }}
           size="md"
         />
+      ) : source ? (
+        <span aria-hidden className="mt-px inline-block size-6 shrink-0 rounded-full bg-muted" />
       ) : (
         <Avatar name={name} userId={comment.author?.id} size="md" decorative className="mt-px" />
       )}
@@ -248,6 +252,9 @@ function CommentItem({
           )}
         >
           <span className="truncate font-semibold text-fg">{name}</span>
+          {source ? (
+            <span className="shrink-0 text-xs text-fg-subtle">{t('comment.fromImport')}</span>
+          ) : null}
           {agent ? (
             <AuthorTag author={{ kind: 'bot', agent: true }} />
           ) : comment.agent ? (

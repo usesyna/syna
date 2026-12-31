@@ -33,7 +33,10 @@ export interface HistoryStep {
 
 type RowRevision = Schemas['DatabaseRowRevision'] & { history_revision: string }
 export type SpreadsheetResult = Schemas['SpreadsheetResult'] &
-  Partial<Schemas['SpreadsheetHistoryResult']>
+  Partial<Schemas['SpreadsheetHistoryResult']> & {
+    /** The rules of a status do not allow it: the person was told why. */
+    refused?: boolean
+  }
 export type HistoryChange = CellChange & { expectedValue?: unknown; expectedRevision?: string }
 export type RowTransition = { before: RowRevision; after: RowRevision }
 
@@ -313,6 +316,7 @@ export async function writeHistoryCells(
   }
   return {
     failed: requested.length > 0 && !result,
+    refused: Boolean(result?.refused),
     entries,
     revisions,
     skipped: result?.skipped ?? requested.map((_, index) => index),

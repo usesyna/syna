@@ -1,9 +1,13 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { ArrowRight } from 'lucide-react'
+import { Link, useNavigate } from 'react-router'
 import { isAbort } from '@/api/upload'
+import { isAdminRole } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
+import { atlassianPaths } from '@/features/atlassianImport/paths'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useCreateImport } from './api'
 import { ArchiveDrop } from './ArchiveDrop'
 import type { Upload } from './ArchiveDrop'
@@ -33,6 +37,7 @@ export function SourceStep({
 }: SourceStepProps) {
   const { t } = useTranslation('imports')
   const navigate = useNavigate()
+  const workspace = useCurrentWorkspace()
   const create = useCreateImport()
   const controller = useRef<AbortController | null>(null)
   const [source, setSource] = useState<ImportFormat>(initialSource)
@@ -101,6 +106,9 @@ export function SourceStep({
           description: t(`source.${format}.about`),
         }))}
       />
+      {isAdminRole(workspace.role) && workspace.kind !== 'personal' ? (
+        <WholeSite to={atlassianPaths.start(workspaceSlug, project.slug)} />
+      ) : null}
 
       <section aria-labelledby="how-to-export" className="grid gap-2">
         <h2 id="how-to-export" className="text-sm font-semibold">
@@ -134,5 +142,22 @@ export function SourceStep({
         />
       </section>
     </div>
+  )
+}
+
+/** Confluence and Jira come in whole, with their projects and who reads them: a page of its own. */
+function WholeSite({ to }: { to: string }) {
+  const { t } = useTranslation('imports')
+  return (
+    <Link
+      to={to}
+      className="-mt-5 flex items-center gap-3 rounded-md border border-border px-4 py-3 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{t('source.atlassian.name')}</span>
+        <span className="block text-sm text-fg-muted">{t('source.atlassian.about')}</span>
+      </span>
+      <ArrowRight aria-hidden className="size-4 shrink-0 text-fg-subtle" />
+    </Link>
   )
 }

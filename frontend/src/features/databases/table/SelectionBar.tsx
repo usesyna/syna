@@ -21,6 +21,7 @@ import {
 import { TypeIcon } from '../components/look'
 import { useCanAddRows, useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
+import { cellValue } from '../model/values'
 import { MAX_MERGE, MergeDialog } from './MergeDialog'
 
 const BULK_TYPES = new Set([
@@ -107,6 +108,7 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
           {prop ? (
             <BulkEditor
               prop={prop}
+              rows={rows}
               value={value}
               onChange={(next, close) => {
                 setValue(next)
@@ -146,11 +148,13 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
 
 function BulkEditor({
   prop,
+  rows,
   value,
   onChange,
   onApply,
 }: {
   prop: Property
+  rows: Row[]
   value: unknown
   onChange: (value: unknown, close?: boolean) => void
   onApply: () => void
@@ -173,7 +177,12 @@ function BulkEditor({
   switch (prop.type) {
     case 'select':
     case 'status':
-      return <OptionEditor {...editorProps} />
+      return (
+        <OptionEditor
+          {...editorProps}
+          rows={rows.map((row) => ({ id: row.id, value: cellValue(row, prop) }))}
+        />
+      )
     case 'multi_select':
       return (
         <div>

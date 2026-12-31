@@ -75,7 +75,14 @@ export function CellEditor(props: CellEditorProps) {
     case 'select':
     case 'multi_select':
     case 'status':
-      editor = <OptionEditor prop={prop} onClose={onClose} {...rest} />
+      editor = (
+        <OptionEditor
+          prop={prop}
+          onClose={onClose}
+          rows={[{ id: pageId, value: rest.value }]}
+          {...rest}
+        />
+      )
       break
     case 'date':
       editor = <DateEditor prop={prop} onClose={onClose} {...rest} />

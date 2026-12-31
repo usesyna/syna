@@ -34,7 +34,7 @@ import type { PageRevision } from '../api'
 import { fullDate, timeAgo } from '../time'
 import { RevisionComparison } from './RevisionComparison'
 import type { ComparisonSelection } from './RevisionComparison'
-import { attribution, revisionWriter, versionName } from './versionLabels'
+import { writtenBy, revisionWriter, versionName } from './versionLabels'
 
 const RevisionDocument = lazyWithRecovery(() => import('../editor/RevisionDocument'))
 
@@ -249,7 +249,7 @@ export function VersionRow({
 }) {
   const { t, i18n } = useTranslation('pages')
   const name = versionName(revision, t)
-  const by = attribution(revision.created_by_name, revision.agent, t)
+  const by = writtenBy(revision, t)
   return (
     <button
       type="button"
@@ -336,7 +336,7 @@ function VersionPreview({
   const detail = useRevision(pageId, revision.id)
   const restore = useRestoreRevision(pageId)
   const when = fullDate(revision.created_at, i18n.language)
-  const by = attribution(revision.created_by_name, revision.agent, t)
+  const by = writtenBy(revision, t)
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -344,7 +344,7 @@ function VersionPreview({
         <DialogHeader title={versionName(revision, t)} />
         <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
           <p className="text-sm text-fg-subtle">
-            {revision.agent && by
+            {(revision.agent || revision.origin) && by
               ? t('versions.keptAttributed', { when, by })
               : revision.created_by_name
                 ? t('versions.keptBy', { when, name: revision.created_by_name })

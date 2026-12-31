@@ -338,6 +338,8 @@ describe('table edits during a refresh or another write', () => {
         role: 'editor',
         users: [],
         history_revision: 'after',
+        moves: null,
+        has_changes: false,
       }
       await act(async () =>
         write.resolve({
@@ -521,6 +523,8 @@ describe('table edits during a refresh or another write', () => {
             role: 'editor',
             users: [],
             history_revision: 'after',
+            moves: null,
+            has_changes: false,
           },
           previous: first,
           previous_history_revision: 'before',

@@ -7,6 +7,7 @@ import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { Select } from '@/components/ui/Input'
 import { databaseKeys, useDatabase, useRow } from '@/features/databases/api'
+import { moveOf, rulesOf } from '@/features/databases/model/statusRules'
 import { optionsOf } from '@/features/databases/model/types'
 import { canEdit } from '@/features/pages/roles'
 import { useToast } from '@/lib/toast'
@@ -36,6 +37,11 @@ function LiveRow({ rowId }: { rowId: string }) {
     database.properties.find((prop) => prop.type === 'status') ??
     database.properties.find((prop) => prop.type === 'select')
   const value = status ? row.values[status.id] : undefined
+  // A status with rules goes only where one leads this person.
+  const ruled = rulesOf(status).length > 0
+  const goes = (optionId: string | null) =>
+    !status ||
+    moveOf(status, [{ id: row.id, value }], { [row.id]: row.moves ?? [] }, optionId).allowed > 0
 
   async function change(next: string) {
     if (!row || !status) return
@@ -78,9 +84,15 @@ function LiveRow({ rowId }: { rowId: string }) {
           onChange={(event) => void change(event.target.value)}
           className="w-36 shrink-0 [&_select]:h-(--control-sm) [&_select]:text-sm"
         >
-          <option value="">{t('rows.noStatus')}</option>
+          <option value="" disabled={ruled && Boolean(value) && !goes(null)}>
+            {t('rows.noStatus')}
+          </option>
           {optionsOf(status).map((option) => (
-            <option key={option.id} value={option.id}>
+            <option
+              key={option.id}
+              value={option.id}
+              disabled={ruled && option.id !== value && !goes(option.id)}
+            >
               {option.name}
             </option>
           ))}

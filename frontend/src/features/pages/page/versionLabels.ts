@@ -36,6 +36,12 @@ export function attribution(
   return name
 }
 
+/** Who wrote a version: a member, or a name of the product the page was brought in from. */
+export const writtenBy = (revision: PageRevision, t: TFunction<'pages'>) =>
+  revision.origin
+    ? t('versions.fromImport', { name: revision.origin.author })
+    : attribution(revision.created_by_name, revision.agent, t)
+
 // The label as the server writes it, cut to 120 characters: a long client name loses its
 // closing parenthesis.
 const AGENT_LABEL_CUT = /^Written by an agent through MCP \((.+?)\)?$/

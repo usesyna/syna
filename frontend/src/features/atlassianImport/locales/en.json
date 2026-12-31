@@ -1,0 +1,468 @@
+{
+  "title": "Import from Confluence and Jira",
+  "lead": "Bring a whole Confluence or Jira Data Center into this workspace, from its backup.",
+  "back": "Import",
+  "backToSettings": "Chat settings",
+  "nothingYet": "Nothing is written yet. First you see what comes across and what does not, then you choose.",
+  "notZip": "“{{name}}” is not a zip. Choose the backup as the product makes it.",
+  "tooLarge": "“{{name}}” is larger than the {{mb}} MB this server takes. Ask who runs it to put the backup in the folder of the imports.",
+  "again": "Import another backup",
+  "more": "Show more",
+  "closed": {
+    "title": "Only the admins of the workspace import from Confluence and Jira",
+    "body": "Ask one of them if you need something from there."
+  },
+  "product": {
+    "confluence": "Confluence",
+    "jira": "Jira"
+  },
+  "kinds": {
+    "space": "Spaces",
+    "page": "Pages",
+    "blog": "Blog posts",
+    "version": "Versions",
+    "comment": "Comments",
+    "attachment": "Files",
+    "link": "Links",
+    "label": "Labels",
+    "macro": "Macros",
+    "restriction": "Restrictions",
+    "template": "Templates",
+    "person": "People",
+    "group": "Groups",
+    "project": "Projects",
+    "issue": "Issues",
+    "field": "Fields",
+    "value": "Values of fields",
+    "issue_comment": "Issue comments",
+    "worklog": "Work logged",
+    "change": "Changes in the history",
+    "issue_link": "Links between issues",
+    "transition": "Transitions",
+    "rule": "Workflow rules",
+    "sprint": "Sprints",
+    "board": "Boards",
+    "filter": "Saved filters",
+    "database": "Databases",
+    "automation_rule": "Rules of Automation for Jira",
+    "script": "Scripts of ScriptRunner"
+  },
+  "on": {
+    "version": "Version of {{title}}",
+    "comment": "Comment on {{title}}",
+    "attachment": "File on {{title}}",
+    "link": "Link on {{title}}",
+    "macro": "Macro on {{title}}",
+    "restriction": "Restriction of {{title}}",
+    "label": "Label of {{title}}",
+    "field": "Field of {{title}}",
+    "value": "Value of a field of {{title}}",
+    "issue_comment": "Comment on {{title}}",
+    "worklog": "Work logged on {{title}}",
+    "change": "Change to {{title}}",
+    "issue_link": "Link to an issue on {{title}}",
+    "transition": "Transition of {{title}}",
+    "rule": "Workflow rule of {{title}}"
+  },
+  "unnamed": {
+    "person": "Someone of the source",
+    "automation_rule": "A rule of Automation",
+    "script": "A script"
+  },
+  "madeAgain": "Open the automations",
+  "how": {
+    "title": "How to make the backup",
+    "confluence": {
+      "step1": "Open the administration of Confluence and choose “Backup and restore”.",
+      "step2": "Make a backup of the whole site, with its attachments.",
+      "step3": "Take the zip as it is, without opening it."
+    },
+    "jira": {
+      "step1": "Open the administration of Jira, then “System” and “Backup system”.",
+      "step2": "Take the zip it leaves in the “export” folder of its home.",
+      "step3": "Copy the “data/attachments” folder too: the backup does not have the files."
+    },
+    "whole": "A backup of the whole site says who is in each group. The export of one space does not, so less of it can be opened to people."
+  },
+  "reading": {
+    "title": "What the backup may not say",
+    "timezone": "Time zone of the old server",
+    "timezoneHelp": "A backup does not always say it. With the wrong one, dates are some hours off.",
+    "asBackup": "As the backup says",
+    "nested": "Groups inside other groups",
+    "nestedHelp": "It changes who reads what. When in doubt, leave it: fewer people read.",
+    "nestedYes": "Their people counted in the outer group",
+    "nestedNo": "Their people did not count",
+    "again": "Read the backup again",
+    "againHelp": "It takes as long as the first time. What you chose stays."
+  },
+  "drop": {
+    "title": "Upload the backup"
+  },
+  "server": {
+    "title": "Or take one from the server",
+    "none": "For a backup too large to upload, or for the files of Jira, who runs this server can name a folder to take them from.",
+    "empty": "For a backup too large to upload, or for the files of Jira. Who runs this server puts it in the folder of this workspace, named {{name}}, inside the one for backups. Syna sees it here, and must be able to read it:",
+    "then": "Then open this page again.",
+    "help": "These are in {{folder}}. They are only read, and stay where they are.",
+    "backup": "Backup",
+    "choose": "Choose a backup",
+    "unpacked": "{{name}} (folder)",
+    "files": "Its attachments",
+    "filesHelp": "For Jira: the folder you copied beside the backup.",
+    "noFiles": "In the backup, or none",
+    "read": "Read this backup"
+  },
+  "past": {
+    "title": "Imports made",
+    "by": "By {{name}}, {{date}}",
+    "you": "you",
+    "someone": "someone who left",
+    "open": "Open"
+  },
+  "state": {
+    "analyzing": "Being read",
+    "analyzed": "Waiting for your choices",
+    "running": "Coming in",
+    "done": "Imported",
+    "failed": "Stopped",
+    "removing": "Being removed",
+    "removed": "Removed",
+    "cancelled": "Discarded",
+    "remove_failed": "Removal stopped"
+  },
+  "run": {
+    "analyzing": "Reading the backup",
+    "analyzed": "Choose what comes in",
+    "running": "Bringing it in",
+    "done": "The import is finished",
+    "whole": "Everything is here",
+    "failed": "The import stopped",
+    "removing": "Removing what was imported",
+    "removed": "This import was removed",
+    "cancelled": "This import was discarded",
+    "remove_failed": "The removal stopped",
+    "readingHelp": "A large backup takes a while. You can leave this page and come back.",
+    "removingHelp": "What the import brought in is being deleted. What people changed since stays.",
+    "starting": "Getting ready",
+    "count": {
+      "confluence": "{{done}} of {{total}} pages",
+      "jira": "{{done}} of {{total}} issues"
+    },
+    "leave": {
+      "confluence": "You can leave this page: the import goes on by itself. Each space opens to its people once all of it is in, and nobody gets a notification.",
+      "jira": "You can leave this page: the import goes on by itself. Each project opens to its people once all of it is in, and nobody gets a notification."
+    },
+    "places": {
+      "confluence_one": "{{count}} of {{total}} spaces is in.",
+      "confluence_other": "{{count}} of {{total}} spaces are in.",
+      "jira_one": "{{count}} of {{total}} projects is in.",
+      "jira_other": "{{count}} of {{total}} projects are in."
+    },
+    "place": {
+      "waiting": "Waiting",
+      "running": "Coming in",
+      "skipped": "Left out: its project here is in the trash"
+    },
+    "last": {
+      "confluence": "All the pages are in. Now each space is being put in order and opened to its people.",
+      "jira": "All the issues are in. Now each project is being put in order and opened to its people."
+    }
+  },
+  "done": {
+    "later": "Who has no account yet gets in the day they join, with the same address. Links to the old site that lead to something brought in open it here."
+  },
+  "removed": {
+    "all": "Everything it brought in is gone.",
+    "kept": "What people had changed since is still here: {{kept}}."
+  },
+  "failed": {
+    "kept": "What came in so far is kept. Resuming goes on from there and writes nothing twice.",
+    "resume": "Resume",
+    "discard": "Discard",
+    "removal": "Something went wrong while the import was being removed. What is gone stays gone: remove it again to go on from there."
+  },
+  "remove": {
+    "button": "Remove the import",
+    "title": "Remove what this import brought in?",
+    "confirm": "Remove for good",
+    "body": "Its pages, issues, comments and files are deleted for good, for everybody. This cannot be undone.",
+    "kept": "What people changed or commented since stays, with the pages that hold it.",
+    "looking": "Looking for what people changed since…",
+    "changed": "People changed or commented some of it since. That stays, with the pages that hold it: {{kept}}.",
+    "nothingChanged": "Nobody changed any of it since, so all of it goes."
+  },
+  "review": {
+    "lead": "From {{file}}. Nothing is written until you confirm.",
+    "quiet": "Nobody gets a notification and no automation starts. Dates and authors are kept.",
+    "confirm": {
+      "confluence_one": "Import {{formatted}} page",
+      "confluence_other": "Import {{formatted}} pages",
+      "jira_one": "Import {{formatted}} issue",
+      "jira_other": "Import {{formatted}} issues"
+    },
+    "choose": {
+      "confluence": "Choose at least one space",
+      "jira": "Choose at least one project"
+    },
+    "cancel": "Discard",
+    "facts": {
+      "title": "What comes across",
+      "chosen": "This is the whole backup: {{count}} of {{total}} are chosen below.",
+      "how": "Texts, versions, comments and files keep their authors and dates.",
+      "taken": "The backup is of {{date}}."
+    },
+    "losses": {
+      "title": "What does not come across as it was",
+      "help": "For the whole backup, also what you do not choose below. The report at the end says it for each single thing.",
+      "part": {
+        "confluence": "This backup is large: what changes inside the text was looked for in {{converted}} of {{texts}} pages, taken from every space. In the whole backup there may be more.",
+        "jira": "This backup is large: what changes inside the text was looked for in {{converted}} of {{texts}} issues, taken from every project. In the whole backup there may be more."
+      },
+      "missing": "Left out",
+      "changed": "There, in another form",
+      "none": "Nothing was found that stays out or changes form. The report at the end says what became of each thing.",
+      "all_one": "Show {{count}} reason",
+      "all_other": "Show all {{count}} reasons",
+      "nobody": {
+        "confluence": "Pages nobody could open here: who could read them has left, or the backup does not say who they are. To bring them, give them a reader in Confluence and make the backup again.",
+        "jira": "Issues nobody could open here: who could read them has left, or the backup does not say who they are. To bring them, give them a reader in Jira and make the backup again."
+      },
+      "untold": {
+        "confluence": "Spaces you chose that stay out: the backup does not say who read them. Match one of their groups below, or say that everybody read them.",
+        "jira": "Projects you chose that stay out: the backup does not say who read them. Match one of their groups below, or say that everybody read them."
+      },
+      "unsaid": {
+        "confluence": "Spaces you chose that stay out: the backup does not say who could still read them. Say below who could still log in, match one of their groups, or say that everybody read them.",
+        "jira": "Projects you chose that stay out: the backup does not say who could still read them. Say below who could still log in, match one of their groups, or say that everybody read them."
+      }
+    },
+    "places": {
+      "title": {
+        "confluence": "Spaces",
+        "jira": "Projects"
+      },
+      "help": {
+        "confluence": "Each space becomes a project. Personal and archived ones wait for you to choose them.",
+        "jira": "Each project becomes a project here, with its issues in a database. Archived ones wait for you to choose them."
+      },
+      "rule": "Nobody reads here what they could not read there, not even you, unless you open it to the whole workspace.",
+      "find": {
+        "confluence": "Find a space",
+        "jira": "Find a project"
+      },
+      "show": "Which ones to show",
+      "shows": {
+        "all": "All ({{count}})",
+        "chosen": "Chosen ({{count}})",
+        "out": "Not chosen ({{count}})",
+        "look": "To look at ({{count}})"
+      },
+      "all_one": "The only one",
+      "all_other": "All {{count}}",
+      "allFound_one": "The one found",
+      "allFound_other": "All {{count}} found",
+      "nothing": "None like that.",
+      "more_one": "Show {{count}} more",
+      "more_other": "Show {{count}} more",
+      "elements": {
+        "confluence_one": "{{formatted}} page",
+        "confluence_other": "{{formatted}} pages",
+        "jira_one": "{{formatted}} issue",
+        "jira_other": "{{formatted}} issues"
+      },
+      "restricted_one": "{{formatted}} kept for some people",
+      "restricted_other": "{{formatted}} kept for some people",
+      "personal": "personal",
+      "archived": "archived",
+      "untold": "The backup does not say who read it, so it stays out.",
+      "sayOpen": "Everybody could read it there: open it to the whole workspace",
+      "readers_one": "{{formatted}} person here will read it.",
+      "readers_other": "{{formatted}} people here will read it.",
+      "without_one": "{{formatted}} more has no account yet.",
+      "without_other": "{{formatted}} more have no account yet.",
+      "nobody": {
+        "confluence_one": "{{formatted}} page would open for nobody, and stays out.",
+        "confluence_other": "{{formatted}} pages would open for nobody, and stay out.",
+        "jira_one": "{{formatted}} issue would open for nobody, and stays out.",
+        "jira_other": "{{formatted}} issues would open for nobody, and stay out."
+      },
+      "goesOn": "Already here: what is new goes on in {{name}}, for the people it has now.",
+      "goesOnHidden": "Already here: what is new goes on in the same project, for the people it has now.",
+      "trashed": "Its project here is in the trash, so it is left out. Restore the project to go on in it.",
+      "level": "Level of {{name}}",
+      "who": "Who reads {{name}}",
+      "whoOpen": "The whole workspace",
+      "whoKnown": {
+        "confluence": "Only who read it in Confluence",
+        "jira": "Only who read it in Jira"
+      },
+      "wouldRead_one": "As it is, nobody reads it. Opened, {{formatted}} person would.",
+      "wouldRead_other": "As it is, nobody reads it. Opened, {{formatted}} people would.",
+      "levelAll_one": "Level of all {{count}}",
+      "levelAll_other": "Level of all {{count}}",
+      "levels": "Several levels",
+      "allAt": "All: {{level}}",
+      "below_one": "{{formatted}} more read it there, and it is above their level.",
+      "below_other": "{{formatted}} more read it there, and it is above their level.",
+      "some_one": "{{formatted}} more reads only some issues: those they reported, have in charge or are named in.",
+      "some_other": "{{formatted}} more read only some issues: those they reported, have in charge or are named in.",
+      "everybody_one": "The whole workspace will read it: {{formatted}} person at this level.",
+      "everybody_other": "The whole workspace will read it: {{formatted}} people at this level.",
+      "extra_one": "{{formatted}} of them did not read it there, as far as the backup says.",
+      "extra_other": "{{formatted}} of them did not read it there, as far as the backup says.",
+      "counting": "Counting who will read it…"
+    },
+    "accept": "I know that some pages may be read by more people than there, and I import them all the same.",
+    "sayWho": "Say first who reads what you chose",
+    "opened": {
+      "confluence_one": "{{formatted}} space opens to the whole workspace, also to who did not read it there.",
+      "confluence_other": "{{formatted}} spaces open to the whole workspace, also to who did not read them there.",
+      "jira_one": "{{formatted}} project opens to the whole workspace, also to who did not read it there.",
+      "jira_other": "{{formatted}} projects open to the whole workspace, also to who did not read them there."
+    },
+    "unread": {
+      "confluence_one": "{{formatted}} of the spaces you chose comes in with nobody here who reads it yet.",
+      "confluence_other": "{{formatted}} of the spaces you chose come in with nobody here who reads them yet.",
+      "jira_one": "{{formatted}} of the projects you chose comes in with nobody here who reads all of it yet.",
+      "jira_other": "{{formatted}} of the projects you chose come in with nobody here who reads all of them yet."
+    }
+  },
+  "readers": {
+    "title": "Who reads {{name}}",
+    "help": "As the source says it. Single pages can be kept for fewer people. Who has no account gets in the day they join, with the same address.",
+    "without": "No account yet",
+    "below": "Above their level"
+  },
+  "active": {
+    "title": "Who could still log in",
+    "help_one": "This backup names {{formatted}} person and does not say whether they could still log in there.",
+    "help_other": "This backup names {{formatted}} people and does not say who of them could still log in there.",
+    "known_zero": "None of them has an account here.",
+    "known_one": "{{formatted}} of them has an account here.",
+    "known_other": "{{formatted}} of them have an account here.",
+    "all": "All of them could still log in",
+    "off": "Until you say so, none of them comes in by their address, now or when they join. The groups you match and what you open to the whole workspace still work.",
+    "on": "Whoever has an account with the same address reads here what they read there, now or when they join. If someone had left, take this back and match the groups by hand."
+  },
+  "people": {
+    "title": "Who is who",
+    "matched_one": "{{formatted}} of {{total}} is matched to a member, by address.",
+    "matched_other": "{{formatted}} of {{total}} are matched to a member, most by address.",
+    "without_one": "{{formatted}} has no account here yet.",
+    "without_other": "{{formatted}} have no account here yet.",
+    "help": {
+      "confluence": "Matching someone by hand puts their name on what they wrote and opens nothing to them. Nobody is invited: the others stay as a name.",
+      "jira": "Matching someone by hand puts their name on what they wrote and opens nothing to them. Nobody is invited: the others stay as a name."
+    },
+    "find": "Find a person",
+    "show": "Which people to show",
+    "filters": {
+      "all": "Everybody ({{formatted}})",
+      "without_account": "Without an account ({{formatted}})",
+      "matched": "Matched ({{formatted}})",
+      "by_hand": "Matched by hand ({{formatted}})",
+      "inactive": "No longer there, or could not log in ({{formatted}})"
+    },
+    "found_one": "{{count}} person",
+    "found_other": "{{count}} people",
+    "nobody": "Nobody with that name or address.",
+    "status": {
+      "address": "same address here",
+      "hand": "matched by hand",
+      "waiting": "no account here yet",
+      "noAddress": "no address in the backup",
+      "inactive": "no longer there, or could not log in"
+    },
+    "who": "Who {{name}} is here",
+    "member": "A member",
+    "nameOnly": "Keep only the name",
+    "findMember": "Find a member",
+    "typeMore_one": "{{count}} more: type a name.",
+    "typeMore_other": "{{count}} more: type a name."
+  },
+  "report": {
+    "counts": "The outcome in figures",
+    "lead": "{{same}} of {{total}} things are here the same.",
+    "kind": "What",
+    "states": {
+      "same": "The same",
+      "changed": "In another form",
+      "missing": "Left out"
+    },
+    "title": "One by one",
+    "byState": "How it ended",
+    "anyState": "However it ended",
+    "byKind": "Kind",
+    "anyKind": "Every kind",
+    "byCode": "Reason",
+    "anyCode": "Every reason",
+    "find": "Find by title or id",
+    "none": "Nothing like that in the report.",
+    "found_one": "{{count}} found",
+    "found_other": "{{count}} found",
+    "foundMore_one": "{{count}} shown, and there are more",
+    "foundMore_other": "{{count}} shown, and there are more",
+    "shown": "{{shown}} of {{total}}",
+    "untitled": "Untitled",
+    "changed_one": "{{formatted}} is here in another form.",
+    "changed_other": "{{formatted}} are here in another form.",
+    "missing_one": "{{formatted}} was left out.",
+    "missing_other": "{{formatted}} were left out.",
+    "off": "turned off there"
+  },
+  "reasons": {
+    "not_a_backup": "This is not a backup of Confluence or Jira.",
+    "not_jira": "This is not a backup of Jira: there is no project in it.",
+    "not_confluence": "This is not an XML backup of Confluence.",
+    "csv_backup": "This is a backup of Confluence Cloud, in CSV. Only the XML backup of Confluence Server or Data Center can be read.",
+    "no_room": "There is not enough room on the disk of the server for what the backup holds. Ask who runs it to make room, then try again: nothing comes in twice.",
+    "xml_broken": "The backup is damaged or was cut, so it cannot be read. Make it again.",
+    "xml_entities": "The XML of the backup has declarations that no backup has, so it was not read. Give the backup as the product makes it.",
+    "xml_too_complex": "One element of the backup holds too much to be read, so the backup was not read.",
+    "archive_incomplete": "A piece of the backup is missing: the zip was cut, or is one of several parts. Give the whole zip.",
+    "archive_not_zip": "This file is not a zip. Give the backup as the product makes it.",
+    "archive_too_many_files": "The backup holds more files than this server takes. Who runs it can raise the limit.",
+    "archive_index_too_large": "The list of files in the zip is too large for the files it has, so it was not opened. Make the backup again.",
+    "archive_too_large": "Once unpacked, the backup is larger than this server takes. Who runs it can raise the limit.",
+    "archive_suspicious": "The zip is compressed in a way no backup is, so it was not opened. Make the backup again.",
+    "archive_gone": "The backup is no longer here. Give it again: nothing comes in twice.",
+    "files_gone": "The folder of the attachments is no longer on the server. Put it back to resume.",
+    "file_not_found": "This backup is no longer in the folder of the server.",
+    "timezone_unknown": "This server does not know that time zone. Choose another one.",
+    "not_allowed": "Who started the import can no longer create projects at those levels.",
+    "unexpected": "Something went wrong. Try to resume: it goes on from where it stopped.",
+    "unexpected_unread": "Something went wrong and the backup was not read. Give it again; if it stops again, ask who runs the server to look at its log.",
+    "gave_up": "The backup stopped the server three times, so it is not tried again. Ask who runs the server to look at its log.",
+    "not_waiting": "This import was already started.",
+    "nothing_chosen": "Choose what to import first.",
+    "cannot_cancel": "This import already started: remove it instead.",
+    "cannot_remove": "There is nothing of this import to remove.",
+    "member_not_found": "One of the people you chose is no longer a member of the workspace.",
+    "not_found": "This import is not there any more.",
+    "not_accepted": "Say first that you know what the backup does not say of some restrictions.",
+    "group_not_found": "One of the groups you chose is not there any more."
+  },
+  "groups": {
+    "title": "Groups the backup does not explain",
+    "help": "The backup names these groups and does not say who was in them, so they let nobody in. If one is a group of here, say which: whoever is in it when you confirm reads what the group read there.",
+    "none": "There are no groups here yet: make one among the people of the workspace, then come back.",
+    "find": "Find a group",
+    "nothing": "No group with that name.",
+    "which": "Which group of here {{name}} is",
+    "unmatched": "None of here",
+    "nobody": "Lets nobody in.",
+    "suggested": "Lets nobody in. A group here has the same name, {{name}}: choose it only if the people are the same.",
+    "reads_one": "{{formatted}} person in it now will read what it read there.",
+    "reads_other": "{{formatted}} people in it now will read what it read there."
+  },
+  "parity": {
+    "title": "The document of parity",
+    "help": "It counts again, one by one, what was in the backup and what is here. It is signed, and can be checked without Syna. Only you can download it.",
+    "choice": "At the end, make the document that proves what came across. It takes a while on a large backup.",
+    "download": "Download the document",
+    "making": "Being made. You can leave this page.",
+    "failed": "The document could not be made. What came in is all here.",
+    "again": "Make it again"
+  }
+}

@@ -44,6 +44,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { CarryOverDialog, CarryOverItem } from '@/features/databases/row/CarryOverItem'
+import { RowPast } from '@/features/databases/row/RowPast'
 import { SaveAsTemplateItem } from '@/features/databases/templates/SaveAsTemplateItem'
 import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
@@ -397,8 +398,11 @@ function PageView({
       (deleted?.includes(id) ? tChat('people.deletedAccount') : null)
     )
   }
-  const editedBy = nameOf(page.updated_by_id)
-  const createdBy = nameOf(page.created_by_id)
+  // Who wrote it in the product it was brought in from, and has no account here.
+  const nameThere = (name: string | null | undefined) =>
+    name ? t('page.fromImport', { name }) : null
+  const editedBy = nameOf(page.updated_by_id) ?? nameThere(page.origin?.editor)
+  const createdBy = nameOf(page.created_by_id) ?? nameThere(page.origin?.author)
   const editors = people.filter((person) => person.canEdit)
   const presenceLabel =
     editors.length === people.length
@@ -886,6 +890,11 @@ function PageView({
           {!isHtml && <EmbeddedList workspace={workspace} pageId={page.id} />}
           <div className="print:hidden">
             <PageSections workspace={workspace} page={page} />
+            {page.kind === 'row' ? (
+              <div className="mt-6 empty:hidden">
+                <RowPast workspace={workspace} rowId={page.id} />
+              </div>
+            ) : null}
           </div>
           <CommentRail />
         </CommentsColumn>
