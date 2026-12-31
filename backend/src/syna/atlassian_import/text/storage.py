@@ -19,9 +19,9 @@ from syna.atlassian_import.text import Converted, File, Json, Links, Loss, Outgo
 from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN, Marks, with_mark
 from syna.atlassian_import.text.macros import hides
-from syna.atlassian_import.text.markup import Node, clean, parse
+from syna.atlassian_import.text.markup import MAX_LENGTH, Node, clean, parse
 from syna.atlassian_import.text.sites import Address, read_address
-from syna.atlassian_import.text.tables import Cell, table_node
+from syna.atlassian_import.text.tables import MAX_PLACES, Cell, lay_out
 from syna.atlassian_import.text.words import EMOTICONS, phrase, raised, sign_of
 from syna.pages.document import anchor_key
 
@@ -115,18 +115,16 @@ _SECTION_WIDTHS = {
     "three_left_sidebars": (0.75, 0.75, 1.5),
     "three_right_sidebars": (1.5, 0.75, 0.75),
 }
-_SITE_ICON = re.compile(
-    r"(?P<site>^|/(?:confluence|wiki|jira)|/_)?/images/icons/(?P<folder>[\w./-]*/)?"
-    r"(?P<name>[\w-]+)\.\w+(?:[?#]|$)"
-)
+_ICONS = "/images/icons/"
+_SITES = ("/confluence", "/wiki", "/jira", "/_")
+_NOT_IN_ICONS = re.compile(r"[^\w./-]")
+_ICON_FILE = re.compile(r"(?P<folder>(?:[\w.-]*+/)*+)(?P<name>[\w-]++)\.\w++")
 # What the editor drew in the place of a macro or of a file that was not there.
 _PLACEHOLDER = "/plugins/servlet/confluence/placeholder/"
 # The folders whose icons say something the text around them does not.
 _TELLING = re.compile(r"\b(?:emoticons|priorities|statuses|issuetypes)/$")
 # The pictures of emojis are named by their characters.
-_EMOJI = re.compile(
-    r"(?i)emoji[^?#]*/(?P<codes>[0-9a-f]{4,6}(?:-[0-9a-f]{2,6})*)\.(?:png|svg|gif)(?:[?#]|$)"
-)
+_EMOJI = re.compile(r"(?P<codes>[0-9a-f]{4,6}(?:-[0-9a-f]{2,6})*+)\.(?:png|svg|gif)", re.IGNORECASE)
 # Elements that show something and hold no words.
 _DRAWN = frozenset(
     {
@@ -146,6 +144,8 @@ _DRAWN = frozenset(
 # How deep pages may include each other, and how many a page may hold in all.
 MAX_INCLUDES = 5
 MAX_INCLUDED = 200
+# And how much text in all: a short page can ask for a long one many times.
+MAX_INCLUDED_LENGTH = 4 * MAX_LENGTH
 
 
 class Flow:
@@ -201,6 +201,9 @@ class Converter:
     # What is being included, to stop at a page that includes itself.
     including: list[tuple[str | None, str, str | None]] = field(default_factory=list)
     included_count: int = 0
+    included_length: int = 0
+    # How many places the tables of the page may still take.
+    room: int = MAX_PLACES
     # The page has places where not everything may go.
     in_columns: bool = False
     in_heading: bool = False
@@ -241,9 +244,11 @@ class Converter:
         return self.blocks(self.read(text))
 
     def tree(self, text: Text, *, confluence: bool = False) -> Node:
+        source = clean(text.text)
+        self._measure(source)
         if text.format == "wiki":
-            return wiki.parse(text.text, self, confluence=confluence)
-        tree = parse(clean(text.text))
+            return wiki.parse(source, self, confluence=confluence)
+        tree = parse(source)
         if "ac:adf-extension" in text.text:
             _shut_extensions(tree)
         return tree
@@ -260,9 +265,16 @@ class Converter:
     def has_issue(self, key: str) -> bool:
         return self.links.issue(key) is not None
 
+    def _measure(self, source: str) -> None:
+        """No text is read past its first million characters: the readers stop there."""
+        if len(source) > MAX_LENGTH:
+            self.lose("text.too_long", "missing")
+
     def plain(self, source: str) -> list[Json]:
         out = []
-        for part in re.split(r"\n[ \t]*\n", clean(source)):
+        source = clean(source)
+        self._measure(source)
+        for part in re.split(r"\n[ \t]*\n", source[:MAX_LENGTH]):
             flow = Flow()
             for index, line in enumerate(part.strip("\n").split("\n")):
                 if index:
@@ -422,7 +434,8 @@ class Converter:
         self.add(flow, self.block({"type": "divider"}))
 
     def _raised(self, node: Node, marks: Marks, flow: Flow) -> None:
-        """Superscript and subscript: as the characters that look so, where they exist."""
+        """Superscript and subscript: as the characters that look so, where they exist. In wiki
+        markup the others keep the signs they were written with: "10^ab^" is not "10ab"."""
         text = node.text()
         found = raised(text, below=node.tag == "sub")
         if found is not None and not any(True for _ in node.nodes()):
@@ -430,7 +443,10 @@ class Converter:
             return
         if text.strip():
             self.lose("style.script")
+        sign = node.get("sign")
+        self._text(sign, marks, flow)
         self.visit_all(node.children, marks, flow)
+        self._text(sign, marks, flow)
 
     def _pre(self, node: Node, marks: Marks, flow: Flow) -> None:
         anchors = {key: attrs for key, attrs in marks.items() if key.startswith("commentAnchor")}
@@ -630,13 +646,17 @@ class Converter:
         rows = list(table_rows(node))
         for caption in (child for child in node.nodes() if child.tag == "caption"):
             flow.blocks.extend(self.blocks(caption.children, with_mark(marks, "bold")))
-        read = [[(cell, self._cell_blocks(cell, marks)) for cell in row] for row in rows]
-        filled = [row for row in read if row]
+        filled = [row for row in rows if row]
         if not filled:
             return
-        if self._is_layout(filled):
+
+        def read(row: list[Node]) -> list[tuple[Node, list[Json]]]:
+            return [(cell, self._cell_blocks(cell, marks)) for cell in row]
+
+        only = read(filled[0]) if len(filled) == 1 else None
+        if only and self._is_layout(only):
             self.lose("table.as_layout")
-            cells = [blocks for _, blocks in filled[0]]
+            cells = [blocks for _, blocks in only]
             if len(cells) == 1:
                 flow.blocks.extend(cells[0])
             else:
@@ -644,13 +664,25 @@ class Converter:
             return
         after: list[Json] = []
         kinds: set[str] = set()
-        grid = [[self._cell(cell, blocks, after, kinds) for cell, blocks in row] for row in read]
-        table = table_node(grid, _column_widths(node))
-        if table is not None:
-            flow.blocks.append(self.block(table))
+        # A row at a time: the blocks of all cells of a long table would take far more memory.
+        grid = [
+            [self._cell(cell, blocks, after, kinds) for cell, blocks in (row and only) or read(row)]
+            for row in rows
+        ]
+        flow.blocks.extend(self.table(grid, _column_widths(node)))
         flow.blocks.extend(after)
         for kind in sorted(kinds):
             self.lose("table.nested" if kind == "table" else "table.cell_block", block=kind)
+
+    def table(self, rows: list[list[Cell]], widths: list[int | None] | None = None) -> list[Json]:
+        """A table as a block, if any cell is left. Past what one page has room for, a row is one
+        cell with all its words."""
+        node, places = lay_out(rows, widths, self.room)
+        if places is None:
+            self.lose("table.too_large")
+        else:
+            self.room -= places
+        return [self.block(node)] if node is not None else []
 
     def _cell_blocks(self, node: Node, marks: Marks) -> list[Json]:
         style = b.style_of(node.get("style"))
@@ -661,16 +693,16 @@ class Converter:
         self.in_columns = columns
         return blocks
 
-    def _is_layout(self, rows: list[list[tuple[Node, list[Json]]]]) -> bool:
+    def _is_layout(self, row: list[tuple[Node, list[Json]]]) -> bool:
         """Whether a table of one row was there to put things side by side, or in a box, before
         Confluence had layouts: it holds what no cell can."""
-        if len(rows) != 1 or len(rows[0]) > 5 or any(cell.tag == "th" for cell, _ in rows[0]):
+        if len(row) > 5 or any(cell.tag == "th" for cell, _ in row):
             return False
-        if len(rows[0]) > 1 and self.in_columns:
+        if len(row) > 1 and self.in_columns:
             return False
         return any(
             b.own(block)["type"] not in ("paragraph", "heading")
-            for _, blocks in rows[0]
+            for _, blocks in row
             for block in blocks
         )
 
@@ -704,7 +736,11 @@ class Converter:
     def _layout_section(self, node: Node, marks: Marks, flow: Flow) -> None:
         self.flush(flow)
         cells = [child for child in node.nodes() if child.tag == "ac:layout-cell"]
-        stray = [child for child in node.children if child not in cells]
+        stray = [
+            child
+            for child in node.children
+            if isinstance(child, str) or child.tag != "ac:layout-cell"
+        ]
         flow.blocks.extend(self.blocks(stray, marks))
         widths = _SECTION_WIDTHS.get(node.get("ac:type"))
         if widths is None or len(widths) != len(cells):
@@ -1065,13 +1101,13 @@ class Converter:
         character for what they are, or their name. False when it is a picture like any other."""
         address = address.strip()
         sign = _emoji(address)
-        found = _SITE_ICON.search(address)
+        site, found = _site_icon(address)
         if found is not None and sign is None:
-            name, folder = found["name"], found["folder"] or ""
+            name, folder = found["name"], found["folder"]
             sign = sign_of(name)
             if sign is None and (_TELLING.search(folder) or name.startswith("priority_")):
                 sign = alt or f":{name.removeprefix('priority_')}:"
-            own = found["site"] is not None or address.startswith(("/", f"{self.links.base_url}/"))
+            own = site or address.startswith(("/", f"{self.links.base_url}/"))
         else:
             own = _PLACEHOLDER in address
         if sign is None and not own:
@@ -1295,11 +1331,15 @@ class Converter:
             or key in self.including
             or len(self.including) >= MAX_INCLUDES
             or self.included_count >= MAX_INCLUDED
+            or self.included_length > MAX_INCLUDED_LENGTH
         ):
             return None
         self.included_count += 1
         text = self.links.include(space_key, title, excerpt)
         if text is None:
+            return None
+        self.included_length += len(text.text)
+        if self.included_length > MAX_INCLUDED_LENGTH:
             return None
         before, self.home = self.home, Home(space_key, title)
         # The comments of that page are not of this one.
@@ -1474,10 +1514,25 @@ def _file_name(address: str) -> str:
     return unquote(re.split(r"[?#]", address)[0].rstrip("/").rsplit("/", 1)[-1])
 
 
+def _site_icon(address: str) -> tuple[bool, re.Match[str] | None]:
+    """The file of an icon that comes with Confluence or Jira, and whether the address says it is
+    of one of them."""
+    for index, part in enumerate(re.split(r"[?#]", address)):
+        odd = max((found.end() for found in _NOT_IN_ICONS.finditer(part)), default=0)
+        at = part.find(_ICONS, max(odd - len(_ICONS), 0))
+        if at >= 0 and (found := _ICON_FILE.fullmatch(part, at + len(_ICONS))):
+            return at == index == 0 or part.endswith(_SITES, 0, at), found
+    return False, None
+
+
 def _emoji(address: str) -> str | None:
     """The emoji a picture is named after, as the sites that serve them do."""
-    found = _EMOJI.search(address)
-    codes = [int(code, 16) for code in found["codes"].split("-")] if found else []
+    codes: list[int] = []
+    for part in re.split(r"[?#]", address):
+        folder, _, name = part.rpartition("/")
+        if (found := _EMOJI.fullmatch(name)) and "emoji" in folder.lower():
+            codes = [int(code, 16) for code in found["codes"].split("-")]
+            break
     if not codes or max(codes) > sys.maxunicode or category(chr(codes[0])) != "So":
         return None
     sign = "".join(map(chr, codes))

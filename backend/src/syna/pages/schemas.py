@@ -137,12 +137,23 @@ class PageOwnerUpdate(BaseModel):
     owner_id: uuid.UUID | None
 
 
+class PageOrigin(BaseModel):
+    """Who wrote a page in the product it comes from, by name, where they have no account
+    here: text to show, that somebody wrote there."""
+
+    author: str | None = None
+    editor: str | None = Field(default=None, description="Who changed it last.")
+
+
 class PageOut(PageNode):
     verification: PageVerification | None = None
     workspace_id: uuid.UUID
     version: int = Field(description="Version of the stored content.")
     created_by_id: uuid.UUID | None
     updated_by_id: uuid.UUID | None
+    origin: PageOrigin | None = Field(
+        default=None, description="Set when the page was brought in from another product."
+    )
     created_at: datetime
     trashed_at: datetime | None
     locked_at: datetime | None = Field(
@@ -389,6 +400,10 @@ class PageContentUpdate(BaseModel):
     text: str = Field(max_length=1_000_000, description="One paragraph per line.")
 
 
+class PageRevisionOrigin(BaseModel):
+    author: str
+
+
 class PageRevisionOut(BaseModel):
     id: uuid.UUID
     kind: PageRevisionKind
@@ -406,6 +421,11 @@ class PageRevisionOut(BaseModel):
     created_at: datetime
     created_by_id: uuid.UUID | None
     created_by_name: str | None
+    origin: PageRevisionOrigin | None = Field(
+        default=None,
+        description="Of a version brought in from another product, who wrote it there, when they "
+        "have no account here.",
+    )
     restored_from_id: uuid.UUID | None
 
 
@@ -561,9 +581,21 @@ class PrivatePagePerson(PageAudienceMember):
     reader: bool
 
 
+class PagePrivacyOrigin(BaseModel):
+    """Who a page that came from another product was kept for there, by name."""
+
+    people: list[str] = []
+    groups: list[str] = []
+
+
 class PagePrivacy(BaseModel):
     owner_id: uuid.UUID | None
     people: list[PrivatePagePerson]
+    origin: PagePrivacyOrigin | None = Field(
+        default=None,
+        description="Of a page brought in from another product, who it was kept for there. Names "
+        "to show and nothing else: `people` says who reads it. Gone once somebody chooses here.",
+    )
 
 
 class PagePrivacyChange(BaseModel):

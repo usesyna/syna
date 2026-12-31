@@ -864,6 +864,19 @@ async def _write_pages(
                 )
             )
         )
+        # Who wrote it where it was imported from, with no account here.
+        named = dict(
+            (
+                await session.execute(
+                    select(Page.id, Page.origin["author"].astext).where(
+                        Page.id.in_([page.id for page in batch if page.created_by_id is None]),
+                        Page.origin.is_not(None),
+                    )
+                )
+            )
+            .tuples()
+            .all()
+        )
         for page in batch:
             body = bodies[page.id]
             content.source_projects.update(body.project_ids)
@@ -897,7 +910,7 @@ async def _write_pages(
                     "parent_id": page.parent_id if page.parent_id in content.paths else None,
                     "author": content.people.get(page.created_by_id)
                     if page.created_by_id
-                    else None,
+                    else named.get(page.id),
                     "created_at": page.created_at.isoformat(),
                     "updated_at": page.updated_at.isoformat(),
                     "citations": citations,
@@ -1052,7 +1065,7 @@ async def _write_attachments(
             line = _json_line(
                 {
                     "id": str(attachment.id),
-                    "path": f"attachments/{attachment.id}/{attachment.file_name}",
+                    "path": f"attachments/{attachment.id}/{safe_file_name(attachment.file_name)}",
                     "file_name": attachment.file_name,
                     "content_type": attachment.content_type,
                     "size_bytes": attachment.size_bytes,
@@ -1066,7 +1079,9 @@ async def _write_attachments(
             index.write(line)
     for number, (attachment, _) in enumerate(attachments, start=1):
         archive.count(attachment.size_bytes)
-        with archive.open(f"attachments/{attachment.id}/{attachment.file_name}") as out:
+        with archive.open(
+            f"attachments/{attachment.id}/{safe_file_name(attachment.file_name)}"
+        ) as out:
             async for chunk in await storage.open(attachment.storage_key):
                 out.write(chunk)
         await progress("attachments", 70 + number * 25 // len(attachments))
@@ -1317,12 +1332,12 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
             content = await _gather(session, principal, export)
             attachments = await _attachments(session, content)
             files = {
-                item_id: f"attachments/{attachment.id}/{attachment.file_name}"
+                item_id: f"attachments/{attachment.id}/{safe_file_name(attachment.file_name)}"
                 for attachment, item_id in attachments
                 if item_id is not None
             }
             exported = {
-                attachment.id: f"attachments/{attachment.id}/{attachment.file_name}"
+                attachment.id: f"attachments/{attachment.id}/{safe_file_name(attachment.file_name)}"
                 for attachment, _ in attachments
             }
             counts = {"pages": await _write_pages(session, content, archive, progress, exported)}

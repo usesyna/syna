@@ -543,6 +543,46 @@ async def test_queued_date_run_discards_edited_definition(world, restore_definit
     assert await runs_of(rule["id"]) == []
 
 
+async def test_undoing_a_date_leaves_the_links_the_run_made_before_it(world):
+    """The copy of the first row is linked to the second one, which the same run has read
+    already: that link is no change of the step that sets the date."""
+    await only_defaults(world.acme)
+    editor = world.editor
+    database = await create_database(editor, world.general)
+    due = (await add_property(editor, database, "Due", "date"))["id"]
+    follows = await add_property(
+        editor, database, "Follows", "relation", database_id=database["id"], two_way=True
+    )
+    late = {due: {"start": "2020-01-01"}}
+    rows = [await create_row(editor, database, name, values=late) for name in ("One", "Two")]
+    # A run takes the rows in the order of their ids.
+    first, second = sorted(rows, key=lambda row: row["id"])
+    await update_row(editor, first, {follows["id"]: [second["id"]]})
+    later = {"start": "2099-01-01"}
+    rule = await rule_for(
+        world,
+        database,
+        "Plan again",
+        {"type": "date_reached", "property": due, "overdue": True},
+        {"type": "duplicate_row"},
+        set_value(due, later),
+    )
+    await queue_date(rule, datetime.now(UTC))
+    await run_due()
+
+    planned = (await get_row(editor, second))["values"]
+    assert planned.pop(due)["start"] == later["start"]
+    followed = planned[follows["config"]["related_property_id"]]
+    assert [one["title"] for one in followed] == [first["title"]] * 2
+    history = f"/database-rows/{second['id']}/automation-history"
+    [change] = [one for one in (await editor.client.get(history)).json() if one["can_change"]]
+    undone = await editor.client.post(f"{history}/{change['id']}/undo")
+    assert undone.status_code == 204, undone.text
+    values = (await get_row(editor, second))["values"]
+    assert values.pop(due)["start"] == "2020-01-01"
+    assert values == planned
+
+
 async def test_provider_error_stays_in_server_logs(world, monkeypatch, caplog):
     await only_defaults(world.acme)
     install_model(monkeypatch)

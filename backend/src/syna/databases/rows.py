@@ -49,14 +49,26 @@ from types import MappingProxyType
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, Select, Text, and_, cast, func, select, text, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Text,
+    and_,
+    cast,
+    exists,
+    func,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, limits, permissions, realtime
 from syna.audiences.service import list_audience_members
 from syna.auth.models import User
-from syna.databases import formula, invited, row_access, shifting
+from syna.databases import formula, invited, row_access, shifting, status_rules
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -77,7 +89,13 @@ from syna.databases.compute import (
     row_from,
     rows_select,
 )
-from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.databases.models import (
+    Database,
+    DatabaseRow,
+    DatabaseRowChange,
+    DatabaseTemplate,
+    DatabaseView,
+)
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -97,7 +115,13 @@ from syna.databases.properties import (
     mentioned_users,
 )
 from syna.databases.query import row_json
-from syna.databases.schemas import DatabaseRowDetail, DatabaseRowMove, DatabaseRowRevision
+from syna.databases.schemas import (
+    DatabaseRowDetail,
+    DatabaseRowMove,
+    DatabaseRowRevision,
+    DatabaseStatusMove,
+)
+from syna.databases.status_rules import Moves, RowChange
 from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory.models import WHITEBOARD_SOURCE_TYPE, MemoryItem, MemoryKind
@@ -106,7 +130,7 @@ from syna.pages import mirror as page_mirror
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
-from syna.permissions import Principal
+from syna.permissions import Principal, ProjectAccess
 from syna.storage.models import Attachment
 from syna.workspaces import hold, people
 from syna.workspaces.models import Role, WorkspaceMember
@@ -388,6 +412,11 @@ async def readable_references(
     return readable
 
 
+def _given(cleaned: Mapping[str, Any]) -> set[str]:
+    """Every id in the values a caller gives: they were checked, and the caller reads them."""
+    return {item for value in cleaned.values() for item in _ids(value)}
+
+
 def _ids(value: Any) -> list[str]:
     """The ids of a stored reference list, and its mentions; anything else reads as no ids."""
     if not isinstance(value, list):
@@ -448,13 +477,18 @@ def merge(
     return result
 
 
+async def _is_single_partner(session: AsyncSession, prop: Property, partner: str) -> bool:
+    """Whether the rows a relation leads to take one link only."""
+    target = await session.get(Database, uuid.UUID(str(prop.config["database_id"])))
+    other = Schema(target.properties).get(partner) if target is not None else None
+    return other is not None and bool(other.config.get("single"))
+
+
 async def _check_single_partner(
     session: AsyncSession, prop: Property, partner: str, row_id: uuid.UUID, added: list[str]
 ) -> None:
     """Refuse to give a second link to related rows that take one only."""
-    target = await session.get(Database, uuid.UUID(str(prop.config["database_id"])))
-    other = Schema(target.properties).get(partner) if target is not None else None
-    if other is None or not other.config.get("single"):
+    if not await _is_single_partner(session, prop, partner):
         return
     taken = await session.scalar(
         select(DatabaseRow.id)
@@ -680,14 +714,29 @@ async def _touch(
     )
 
 
-def _status_defaults(schema: Schema, values: dict[str, Any], *, keep_null: bool = False) -> None:
-    for prop in schema.active:
+def _start(
+    moves: Moves | None,
+    schema: Schema,
+    values: dict[str, Any],
+    title: str,
+    creator_id: uuid.UUID | None,
+    *,
+    defaults: bool = True,
+    keep_null: bool = False,
+) -> None:
+    """Settle the values of a new row: the status it starts in, the default one or where the
+    rules of the status say, and what these write with it."""
+    change = RowChange({}, values, title, creator_id)
+    starts = moves.start(change) if moves is not None and defaults else {}
+    for prop in schema.active if defaults else ():
         if keep_null and prop.id in values:
             continue
         if prop.type is T.STATUS and values.get(prop.id) is None:
-            default = prop.config.get("default_option_id")
+            default = starts.get(prop.id, prop.config.get("default_option_id"))
             if default:
                 values[prop.id] = default
+    if moves is not None:
+        status_rules.merge(values, moves.check(change))
 
 
 async def template_state(session: AsyncSession, template_id: uuid.UUID) -> bytes | None:
@@ -1112,6 +1161,8 @@ async def create_row(
     apply_status_defaults: bool = True,
     copied: bool = False,
     related: dict[uuid.UUID, int] | None = None,
+    settled: bool = False,
+    mover: status_rules.Mover | None = None,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
@@ -1121,6 +1172,10 @@ async def create_row(
     those stored in a row being copied: their links, checked again, are taken past the
     limit of what one chooses at a time, like those a template gives. The rows a two-way
     relation changes are noted in ``related`` when given (see :func:`_sync_two_way`).
+
+    The rules of a status say where the row may start, for ``mover`` when it is not the caller
+    who answers for it. ``settled`` is for a row that exists as it is in a database or a
+    template being copied: it does not start again.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -1192,8 +1247,11 @@ async def create_row(
         # What a template or the row copied already names.
         held=(values or {}) if copied else template.values if template is not None else None,
     )
-    if apply_status_defaults:
-        _status_defaults(schema, raw)
+    moves = None
+    if not settled:
+        moves = await Moves.load(session, principal, found.access, schema, mover=mover)
+    creator_id = author_id or (None if public_form_submission else principal.user_id)
+    _start(moves, schema, raw, title, creator_id, defaults=apply_status_defaults)
     number = database.next_number
     database.next_number = number + 1
     stored = {key: value for key, value in raw.items() if not is_empty(value)}
@@ -1291,9 +1349,10 @@ async def create_rows(
         level_rank=None,
         defer_mirror=defer_mirror,
     )
+    moves = await Moves.load(session, principal, found.access, schema)
     stored_rows: list[dict[str, Any]] = []
     for index, (page, raw) in enumerate(zip(created, cleaned_rows, strict=True)):
-        _status_defaults(schema, raw, keep_null=keep_null_status)
+        _start(moves, schema, raw, page.title, principal.user_id, keep_null=keep_null_status)
         stored = {key: value for key, value in raw.items() if not is_empty(value)}
         stored_rows.append(stored)
         session.add(
@@ -1442,6 +1501,18 @@ async def update_row(
             page_changes["title"] = title
     if icon is not _UNSET and icon != found.page.icon:
         page_changes["icon"] = icon
+    if moves := await Moves.load(session, principal, found.access, schema):
+        change = RowChange(
+            before,
+            after,
+            page_changes.get("title", previous_title),
+            found.page.created_by_id,
+            row.id,
+            readable | _given(cleaned),
+        )
+        written = moves.check(change)
+        status_rules.merge(after, written)
+        cleaned |= written
     changed = [key for key in cleaned if before.get(key) != after.get(key)]
     if not changed and not page_changes:
         return previous
@@ -1746,6 +1817,17 @@ async def duplicate_row(
     values = await copyable_values(
         session, principal, schema, current, project_id=database.page.project_id
     )
+    for prop in schema.active:
+        partner = prop.config.get("related_property_id") if prop.type is T.RELATION else None
+        if partner and values.get(prop.id) and await _is_single_partner(session, prop, partner):
+            # They have one link, and it is to the row copied: its sub-items stay with it.
+            del values[prop.id]
+    if moves := await Moves.load(session, principal, database.access, schema):
+        # A copy is a new row: with a status that a row cannot start in, it starts over.
+        change = RowChange({}, values, found.page.title, principal.user_id)
+        for prop in moves.properties:
+            if prop.id in values and not moves.judge(prop, change, values[prop.id]).allowed:
+                del values[prop.id]
     row_id = await create_row(
         session,
         principal,
@@ -1852,6 +1934,7 @@ async def bulk_update(
         [row.values for row in locked],
         project_id=database.page.project_id,
     )
+    moves = await Moves.load(session, principal, database.access, schema)
     changed = []
     by_level: dict[int, list[uuid.UUID]] = {}
     changed_properties: dict[str, list[str]] = {}
@@ -1862,10 +1945,16 @@ async def bulk_update(
         await session.refresh(row)
         before = dict(row.values)
         after = merge(schema, before, cleaned, readable)
+        written: dict[str, Any] = {}
+        if moves is not None:
+            seen = readable | _given(cleaned)
+            change = RowChange(before, after, page.title, page.created_by_id, page.id, seen)
+            written = moves.check(change)
+            status_rules.merge(after, written)
         if after == before:
             continue
         changed_properties[str(row.id)] = [
-            key for key in cleaned if before.get(key) != after.get(key)
+            key for key in cleaned | written if before.get(key) != after.get(key)
         ]
         previous_values[str(row.id)] = {
             key: before.get(key) for key in changed_properties[str(row.id)]
@@ -2175,6 +2264,28 @@ async def bulk_purge(
 # --- Reading ----------------------------------------------------------------
 
 
+async def imported_changes(
+    session: AsyncSession, row_id: uuid.UUID, *, before: uuid.UUID | None, limit: int
+) -> tuple[list[DatabaseRowChange], bool]:
+    """The history a row came with, the latest first, and whether there is more."""
+    change = DatabaseRowChange
+    stmt = (
+        select(change)
+        .where(change.row_id == row_id)
+        .order_by(change.changed_at.desc(), change.id.desc())
+        .limit(limit + 1)
+    )
+    if before is not None:
+        last = await session.scalar(
+            select(change.changed_at).where(change.id == before, change.row_id == row_id)
+        )
+        if last is None:
+            return [], False
+        stmt = stmt.where(tuple_(change.changed_at, change.id) < (last, before))
+    found = list(await session.scalars(stmt))
+    return found[:limit], len(found) > limit
+
+
 async def read_row(
     session: AsyncSession,
     principal: Principal,
@@ -2218,14 +2329,104 @@ async def read_row(
 async def row_detail(session: AsyncSession, found: RowAccess) -> DatabaseRowDetail:
     row, users = await read_row(session, found.principal, found, include_revision=True)
     waiting = await invited.invited_among(session, [uuid.UUID(user) for user in users])
+    schema = Schema((await load_database(session, found.database_id)).properties)
+    moves = await row_moves(
+        session,
+        found.principal,
+        found.access,
+        schema,
+        [found.id],
+        project_id=found.page.project_id,
+    )
     return DatabaseRowDetail(
         **row,
+        moves=None if moves is None else moves.get(found.id, []),
         role=found.access.role,
         users=[
             {"id": user, "name": name, "invited": uuid.UUID(user) in waiting}
             for user, name in users.items()
         ],
+        has_changes=bool(
+            await session.scalar(select(exists().where(DatabaseRowChange.row_id == found.id)))
+        ),
     )
+
+
+async def check_moves(
+    session: AsyncSession,
+    principal: Principal,
+    found: RowAccess,
+    schema: Schema,
+    after: Mapping[str, Any],
+) -> None:
+    """Refuse what :func:`update_row` would, without writing: for a trial of a change."""
+    moves = await Moves.load(session, principal, found.access, schema)
+    if moves is None:
+        return
+    before = found.row.values if found.row is not None else {}
+    title = after.get(TITLE_ID, found.page.title)
+    moves.check(RowChange(before, after, title, found.page.created_by_id, found.id))
+
+
+async def row_moves(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    schema: Schema,
+    row_ids: Collection[uuid.UUID],
+    *,
+    project_id: uuid.UUID,
+) -> dict[uuid.UUID, list[DatabaseStatusMove]] | None:
+    """Where the caller may take each status with rules, in these rows of one database, which
+    the caller reads. None when no status has any; who only reads a row moves nothing."""
+    if not status_rules.ruled(schema):
+        return None
+    moves = await Moves.load(session, principal, access, schema)
+    if moves is None or not access.role.at_least(Role.EDITOR):
+        return {row_id: [] for row_id in row_ids}
+    found = [
+        row_from(record)
+        for record in await session.execute(rows_select().where(matches_ids(Page.id, row_ids)))
+    ]
+    readable = await readable_references(
+        session, Reader(principal), schema, [row.values for row in found], project_id=project_id
+    )
+    return {
+        row.id: []
+        if row.trashed_at is not None
+        else _told(
+            moves,
+            RowChange(row.values, row.values, row.title, row.created_by_id, row.id, readable),
+        )
+        for row in found
+    }
+
+
+async def start_moves(
+    session: AsyncSession, principal: Principal, access: ProjectAccess, schema: Schema
+) -> list[DatabaseStatusMove] | None:
+    """Where a new row may start when the caller adds it with nothing else filled in; None when
+    no status has rules."""
+    if not status_rules.ruled(schema):
+        return None
+    moves = await Moves.load(session, principal, access, schema)
+    if moves is None or not access.role.at_least(Role.EDITOR):
+        return []
+    return _told(moves, RowChange({}, {}, "", principal.user_id))
+
+
+def _told(moves: Moves, change: RowChange) -> list[DatabaseStatusMove]:
+    return [
+        DatabaseStatusMove(
+            property_id=move.property_id,
+            option_id=move.option_id,
+            state=move.verdict.state,
+            rule_id=move.verdict.rule["id"] if move.verdict.rule else None,
+            rule=move.verdict.rule["name"] if move.verdict.rule else None,
+            missing=list(move.verdict.missing),
+        )
+        for move in moves.options(change)
+    ]
 
 
 def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = frozenset()) -> bool:

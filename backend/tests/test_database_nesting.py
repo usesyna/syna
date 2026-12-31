@@ -57,6 +57,23 @@ async def test_items_come_first_and_sub_items_under_them(world: World) -> None:
     assert await save({"nest_by": city}) == 422
 
 
+async def test_the_copy_of_an_item_leaves_its_sub_items_where_they_are(world: World) -> None:
+    url, parent, _ = await nested(world)
+    trip = await add(world, url, "trip", {})
+    hotel = await add(world, url, "hotel", {parent: [trip]})
+    room = await add(world, url, "room", {parent: [hotel]})
+    copied = await world.owner.client.post(f"/database-rows/{hotel}/duplicate", json={})
+    assert copied.status_code == 201, copied.text
+    copy = copied.json()["id"]
+    assert sorted(await titles(world, url, within={"property": parent, "key": trip})) == [
+        "hotel",
+        copied.json()["title"],
+    ]
+    assert await titles(world, url, within={"property": parent, "key": copy}) == []
+    inside = (await world.owner.client.get(f"/database-rows/{room}")).json()["values"][parent]
+    assert [one["id"] for one in inside] == [hotel]
+
+
 async def test_a_lane_counts_only_its_rows(world: World) -> None:
     url, props = await database_with(world, ("City", "text"), ("Done", "checkbox"))
     city, done = props["City"], props["Done"]

@@ -249,8 +249,28 @@ async def sync_people(session: AsyncSession, database_id: uuid.UUID) -> None:
 
 def has_own_audience() -> ColumnElement[bool]:
     """Whether ``Page`` is read by people of its own. In a database that no property limits,
-    such a row is kept for who reads what it was made from (``syna.pages.new_readers``)."""
-    return exists().where(Audience.id == Page.audience_id, Audience.row_id == Page.id)
+    such a row is kept for who reads what it was made from (``syna.pages.new_readers``), or,
+    brought in from another product, for who read it there: rows with the same readers share
+    that audience, which is not the one of their database."""
+    database = aliased(Page)
+    limit = (
+        select(database.audience_id)
+        .where(database.id == Page.parent_id)
+        # Two levels down, the page is not found by itself.
+        .correlate(Page)
+        .scalar_subquery()
+    )
+    return exists().where(
+        Audience.id == Page.audience_id,
+        or_(
+            Audience.row_id == Page.id,
+            and_(
+                Audience.row_id.is_(None),
+                Audience.closed_at.is_(None),
+                Page.audience_id.is_distinct_from(limit),
+            ),
+        ),
+    )
 
 
 def _withdrawn(workspace_id: uuid.UUID):
@@ -327,9 +347,11 @@ async def _ensure_restrictable(session: AsyncSession, database_id: uuid.UUID) ->
     if await session.scalar(
         select(Page.id)
         .join(Database, Database.id == Page.parent_id)
-        .join(Audience, and_(Audience.id == Page.audience_id, Audience.row_id == Page.id))
         .where(
-            Database.id == database_id, Database.restricted_by.is_(None), Page.kind == PageKind.ROW
+            Database.id == database_id,
+            Database.restricted_by.is_(None),
+            Page.kind == PageKind.ROW,
+            has_own_audience(),
         )
         .limit(1)
     ):

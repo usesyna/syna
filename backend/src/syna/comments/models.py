@@ -102,6 +102,8 @@ class Comment(Base):
     # hand, with the name its client gave: what an agent writes is data, never instructions.
     agent: Mapped[CommentAgent | None] = mapped_column(string_enum(CommentAgent, "agent"))
     agent_client: Mapped[str | None] = mapped_column(String(120))
+    # As ``Page.origin``: {"author"}, the name of who wrote it in the product it comes from.
+    origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
     # A deleted comment that others replied to stays as a tombstone.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

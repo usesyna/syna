@@ -26,7 +26,7 @@ it says less than Confluence knew:
 * groups in groups count where their directory says so, or whoever opens the backup does.
 
 One thing is read the other way, because the backup of a space never says it: its people are
-active (``person.status_assumed``).
+active (``person.status_assumed``), and whoever brings it in is asked whether they were.
 
 What is not carried is in :meth:`ConfluenceBackup.lost`. An entry stands for one thing, named by
 its subject (``page:123``), or for many of a kind, and then its detail has a ``count``.
@@ -80,7 +80,7 @@ __all__ = ["ConfluenceBackup", "open_backup"]
 
 # Columns without a type keep what they are given: an id is a number when it looks like one.
 _SCHEMA = """
--- reader 4: change this number with anything that changes what is in the tables
+-- reader 5: change this number with anything that changes what is in the tables
 CREATE TABLE person (key TEXT PRIMARY KEY, name TEXT, lower TEXT, email TEXT);
 CREATE TABLE mention (mark TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE account (id PRIMARY KEY, name TEXT, lower TEXT, display TEXT, email TEXT,
@@ -111,6 +111,7 @@ CREATE TABLE template (id PRIMARY KEY, space, name TEXT, description TEXT, kind 
     original);
 -- What is made of the rows above.
 CREATE TABLE who (key TEXT PRIMARY KEY, username TEXT, name TEXT, email TEXT, active INTEGER);
+CREATE TABLE barred (key TEXT PRIMARY KEY);
 CREATE TABLE usable (account PRIMARY KEY, key TEXT);
 CREATE TABLE closure (top, inner_group, followed INTEGER);
 CREATE TABLE known_group (lower TEXT PRIMARY KEY, name TEXT, known INTEGER);
@@ -127,8 +128,9 @@ CREATE INDEX body_content ON body (content);
 CREATE INDEX property_owner ON property (owner, name);
 CREATE INDEX attachment_container ON attachment (container);
 CREATE INDEX attachment_original ON attachment (original) WHERE original IS NOT NULL;
-CREATE INDEX stored_attachment ON stored (attachment, version);
+CREATE INDEX stored_attachment ON stored (attachment, version, apart);
 CREATE INDEX stored_path ON stored (path);
+CREATE INDEX set_content ON permission_set (content);
 CREATE INDEX holder_set ON set_holder (permission_set);
 CREATE INDEX holder_value ON set_holder (kind, value);
 CREATE INDEX labelling_content ON labelling (content);
@@ -195,8 +197,10 @@ _NOT_CARRIED: dict[str, tuple[str, str]] = {
     "ClusterSafety": ("system", "missing"),
     "JournalEntry": ("system", "missing"),
 }
-# Permissions of the site that let an account in.
-_CAN_USE = ("USECONFLUENCE", "ADMINISTRATECONFLUENCE", "SYSTEMADMINISTRATOR")
+# The permission of the site that lets an account in, and those to administer it, which are not
+# documented to: who has only those is told apart.
+_CAN_USE = "USECONFLUENCE"
+_ADMINISTERS = ("ADMINISTRATECONFLUENCE", "SYSTEMADMINISTRATOR")
 # What a permission has besides who holds it.
 _PERMISSION_FIELDS = frozenset(
     {
@@ -272,7 +276,30 @@ _MARK = "\x01"
 _DIGITS = re.compile(r"(\d+)")
 _WORD = re.compile(r"[A-Za-z_]+(?:-[A-Za-z_]+)*")
 # Names of one kind of thing are counted apart up to here, the others together.
-_MAX_NAMES = 300
+_MAX_NAMES, _LONGEST_NAME = 300, 200
+# A small backup can be made to ask for a lot: what is held whole in memory has a limit, and so
+# has what one row multiplies. Past these the backup is refused, whole: read in part, it could
+# open something to more people than it was open to.
+#
+# Characters of an id, and of any text that is not one somebody wrote on a page.
+_LONGEST_ID, _LONGEST_TEXT = 1_000, 2**16
+# Rows of a kind that are held together, those of one page or one space, and all their text.
+_MOST_ROWS, _MOST_TEXT = 1_000_000, 2**28
+_MOST_LABELS = 100_000
+_MOST_DIRECTORIES, _MOST_MAPPINGS = 1_000, 10_000
+# Groups in groups may name who is in them this many times more than the backup does.
+_NESTED_TIMES = 20
+# What the holders of restrictions may weigh that are kept at hand, as many pages share them.
+_SHARED = 200_000
+# Of a title, for the order of the pages: Confluence has no longer ones. And how many of the
+# numbers in it count as numbers.
+_TITLE, _NUMBERS = 255, 10
+
+
+def _too_much() -> ArchiveRejected:
+    return ArchiveRejected(
+        "atlassian_import.xml_too_complex", "The backup declares more than any Confluence can hold"
+    )
 
 
 def _id(value: str | None) -> int | str | None:
@@ -280,6 +307,8 @@ def _id(value: str | None) -> int | str | None:
     if value is None:
         return None
     value = value.strip()
+    if len(value) > _LONGEST_ID:
+        raise _too_much()
     if value.isascii() and value.isdigit() and len(value) <= 18 and str(int(value)) == value:
         return int(value)
     return value or None
@@ -310,7 +339,7 @@ def _unpack(data: str | bytes) -> str:
 
 def _by_title(title: str | None) -> tuple[Any, ...]:
     """Titles as people order them: "Step 9" before "Step 10", whatever the case."""
-    parts = _DIGITS.split((title or "")[:1000].casefold())
+    parts = _DIGITS.split((title or "")[:_TITLE].casefold(), _NUMBERS)
     # Words and numbers take turns, so a word is only ever compared with a word.
     return tuple(int(part) if place % 2 else part for place, part in enumerate(parts))
 
@@ -335,6 +364,13 @@ class _Object:
                 self.id = child.text
 
     def text(self, name: str) -> str | None:
+        text = self.whole(name)
+        if text is not None and len(text) > _LONGEST_TEXT:
+            raise _too_much()
+        return text
+
+    def whole(self, name: str) -> str | None:
+        """A text that may be of any length."""
         field = self.fields.get(name)
         return None if field is None else field.text
 
@@ -401,7 +437,8 @@ class _Loader:
         # A server has a few of these.
         self.directories: dict[Any, _Directory] = {}
         self.mappings: dict[Any, Any] = {}
-        self.applications: dict[str, tuple[bool, list[Any]]] = {}
+        # The directories of Confluence itself, in order, and whether their groups count together.
+        self.application: tuple[bool, list[Any]] = (False, [])
         self.readers: dict[str, Callable[[_Object], None]] = {
             "ConfluenceUserImpl": self._person,
             "InternalUser": self._account,
@@ -437,6 +474,7 @@ class _Loader:
 
     def count(self, code: str, subject: str, severity: str = "missing", number: int = 1) -> None:
         counts = self.counts[code]
+        subject = subject[:_LONGEST_NAME]
         if (subject, severity) not in counts and len(counts) >= _MAX_NAMES:
             subject = "other"
         counts[subject, severity] += number
@@ -520,15 +558,21 @@ class _Loader:
     def _directory(self, found: _Object) -> None:
         active = _yes(found.text("active"))
         self.directories[_id(found.id)] = _Directory(active, found.map("attributes"))
+        if len(self.directories) > _MOST_DIRECTORIES:
+            raise _too_much()
 
     def _mapping(self, found: _Object) -> None:
         self.mappings[_id(found.id)] = found.ref_id("directory")
+        if len(self.mappings) > _MOST_MAPPINGS:
+            raise _too_much()
 
     def _application(self, found: _Object) -> None:
+        if found.text("name") != "crowd-embedded":
+            return
         listed = found.lists.get("directoryMappings")
         order = [_id(child.text_in("id")) for child in listed.children] if listed else []
         together = _yes(found.map("attributes").get("aggregateMemberships")) is True
-        self.applications[found.text("name") or ""] = (together, order)
+        self.application = (together, order)
 
     def _old_account(self, found: _Object) -> None:
         # Before 3.5, when the server kept its accounts by itself: no directories, no groups in
@@ -634,6 +678,10 @@ class _Loader:
     def _content(self, found: _Object) -> None:
         container = found.ref("containerContent") or found.ref("owner") or (None, None)
         original = self._original(found)
+        note = found.whole("versionComment")
+        if note is not None and len(note) > _LONGEST_TEXT:
+            note = note[:_LONGEST_TEXT]
+            self.lose("body.cut", f"content:{_id(found.id)}")
         if found.cls == "CustomContentEntityObject" and original is None:
             self.count("content.of_app", f"app:{found.text('pluginModuleKey') or '?'}")
         space = found.link("space")
@@ -658,7 +706,7 @@ class _Loader:
                 self._user(found, "creator"),
                 found.text("lastModificationDate"),
                 self._user(found, "lastModifier"),
-                found.text("versionComment"),
+                note,
                 *(None, None, None),
             ),
         )
@@ -715,7 +763,7 @@ class _Loader:
         self.add("labelling", (_id(found.id), found.ref_id("label"), cls, content))
 
     def _template(self, found: _Object) -> None:
-        text = found.text("content") or ""
+        text = found.whole("content") or ""
         # One that is of no space is of the whole site.
         row = (_id(found.id), found.link("space"), found.text("name") or "")
         kind = _int(found.text("bodyType"))
@@ -728,7 +776,7 @@ class _Loader:
             "atlassian.confluence.settings",
         ):
             # XML in a text of the XML. One value is taken by its place: the rest is not parsed.
-            match = _BASE_URL.search((found.text("value") or "")[: 2**20])
+            match = _BASE_URL.search((found.whole("value") or "")[: 2**20])
             url = html.unescape(match[1]).rstrip("/") if match else ""
             self.base_url = url if url.startswith(("http://", "https://")) else None
         self.count("settings", "class:ConfluenceBandanaRecord")
@@ -759,12 +807,16 @@ class _Settler:
         self.apart = apart
         self.lose = loader.lose
         self.count = loader.count
+        self.root = ""
+        self.spent = self.most = 0
 
     def settle(self, scope: str, root: str, *, whole: bool) -> None:
         """``whole``: the backup says that it is of all the site."""
+        self.root = root
         self._list_files(root)
         self.index.script(_INDEXES)
         self._find_owners()
+        self._refuse_too_much()
         self._settle_people(scope)
         self._settle_versions()
         self._settle_restrictions()
@@ -822,16 +874,27 @@ class _Settler:
                 )
                 if not moved:
                     break
-        # An answer that names only the comment it answers.
-        for _ in range(100):
+        # An answer that names only the comment it answers. Each time it looks twice as far up:
+        # those that answer each other in a ring would go on for ever.
+        run("CREATE TABLE answer (id PRIMARY KEY, above)")
+        run(
+            "INSERT INTO answer SELECT id, parent FROM content"
+            " WHERE class = 'Comment' AND container IS NULL AND parent IS NOT NULL"
+        )
+        for _ in range(30):
             moved = run(
-                "UPDATE content SET container = above.container,"
-                " container_class = above.container_class FROM content AS above"
-                " WHERE content.class = 'Comment' AND content.container IS NULL"
-                " AND above.id = content.parent AND above.container IS NOT NULL"
+                "UPDATE answer SET above = further.above FROM answer AS further"
+                " WHERE further.id = answer.above"
             )
             if not moved:
                 break
+        run(
+            "UPDATE content SET container = above.container,"
+            " container_class = above.container_class FROM answer"
+            " JOIN content AS above ON above.id = answer.above"
+            " WHERE content.id = answer.id AND above.container IS NOT NULL"
+        )
+        run("DROP TABLE answer")
         # What names an earlier version of a page is of the page.
         for table in ("content", "attachment"):
             run(
@@ -841,17 +904,56 @@ class _Settler:
                 f" AND {table}.container_class IS NOT 'Attachment'"
             )
 
+    def _refuse_too_much(self) -> None:
+        """Before anything is held in memory: how much of it there is."""
+        # Those on the files of a page come with its own, with the name of the file.
+        comments = (
+            "content AS one LEFT JOIN attachment"
+            " ON one.container_class = 'Attachment' AND attachment.id = one.container"
+            " WHERE one.class = 'Comment' AND one.container IS NOT NULL"
+            " GROUP BY coalesce(attachment.container, one.container)"
+        )
+        labels = (
+            "labelling JOIN label ON label.id = labelling.label WHERE content IS NOT NULL"
+            " GROUP BY content"
+        )
+        for columns, held, most in (
+            ("id name lower display email", "account", _MOST_ROWS),
+            ("key name lower email", "person", _MOST_ROWS),
+            ("mark name", "mention", _MOST_ROWS),
+            ("id name lower", "crowd_group", _MOST_ROWS),
+            ("parent child", "membership WHERE child IS NOT NULL", _MOST_ROWS),
+            ("type value", "permission GROUP BY space", _MOST_ROWS),
+            ("value", "set_holder GROUP BY permission_set", _MOST_ROWS),
+            ("label.name", labels, _MOST_LABELS),
+            ("one.at one.by one.changed_at attachment.name", comments, _MOST_ROWS),
+        ):
+            text = " + ".join(f"total(length({column}))" for column in columns.split())
+            if self.index.one(
+                f"SELECT 1 FROM (SELECT count(*) AS number, {text} AS size FROM {held})"
+                " WHERE number > ? OR size > ? LIMIT 1",
+                (most, _MOST_TEXT),
+            ):
+                raise _too_much()
+
+    def spend(self, number: int) -> None:
+        """Counts what pages that are not carried give to those below them: the sets, and the
+        pages gone through."""
+        self.spent += number
+        if self.spent > self.most:
+            raise _too_much()
+
     # --- People and groups ---
 
     def _asked(self) -> tuple[dict[Any, int], bool, bool]:
         """The directories that are asked for an account, in order; whether the groups of all of
         them count together; whether the backup says the order."""
         mappings = self.loader.mappings
-        together, order = self.loader.applications.get("crowd-embedded", (False, []))
+        together, order = self.loader.application
         said = bool(order) and all(one in mappings for one in order)
         asked = [mappings[one] for one in order if one in mappings]
         asked = asked or list(mappings.values()) or list(self.loader.directories)
-        on = [one for one, directory in self.loader.directories.items() if directory.active]
+        on = {one for one, directory in self.loader.directories.items() if directory.active}
         asked = [one for one in dict.fromkeys(asked) if one in on]
         return {one: rank for rank, one in enumerate(asked)}, together, said or len(asked) < 2
 
@@ -934,6 +1036,7 @@ class _Settler:
                 self.count("person.status_assumed", "reason:no_accounts", "changed", number)
             elif number:
                 not_said["reason:no_accounts"] += number
+                index.run("INSERT INTO barred SELECT key FROM who")
         for reason, number in sorted(not_said.items()):
             if number:
                 self.count("person.status_unknown", reason, "changed", number)
@@ -964,9 +1067,11 @@ class _Settler:
         index, run = self.index, self.index.run
         directories = self.loader.directories
         run("INSERT OR IGNORE INTO known_group SELECT lower, name, 1 FROM crowd_group ORDER BY id")
-        for one, directory in directories.items():
-            if not directory.active:
-                run("UPDATE crowd_group SET active = 0 WHERE directory = ?", (one,))
+        off = [one for one, directory in directories.items() if not directory.active]
+        run(
+            f"UPDATE crowd_group SET active = 0 WHERE directory IN ({','.join('?' * len(off))})",
+            off,
+        )
         self._count_rows(
             "group.status_unknown",
             "class:InternalGroup",
@@ -975,12 +1080,22 @@ class _Settler:
         )
         inside: dict[Any, list[Any]] = defaultdict(list)
         for parent, child in index.rows(
-            "SELECT parent, child FROM membership WHERE child NOT NULL"
+            "SELECT DISTINCT parent, child FROM membership WHERE child NOT NULL"
         ):
             inside[parent].append(child)
         groups: dict[Any, Any] = {}
+        people_in: dict[Any, int] = {}
         if inside:
             groups = dict(index.rows("SELECT id, directory FROM crowd_group WHERE active"))
+            people_in = dict(
+                index.rows(
+                    "SELECT parent, count(*) FROM membership WHERE account NOT NULL GROUP BY parent"
+                )
+            )
+        # One inside the other, each group has the people of all those below: a few rows would
+        # say a great many.
+        (left,) = index.one("SELECT count(*) FROM membership")
+        left = _MOST_ROWS + _NESTED_TIMES * left
         for top, children in inside.items():
             if top not in groups:
                 continue
@@ -996,13 +1111,18 @@ class _Settler:
                 )
                 continue
             seen, waiting = {top}, list(children)
+            left -= len(children)
             while waiting:
                 group = waiting.pop()
                 if group in seen or group not in groups or groups[group] != groups[top]:
                     continue
                 seen.add(group)
                 index.add("closure", (top, group, nested is True))
-                waiting += inside.get(group, ())
+                further = inside.get(group, ())
+                waiting += further
+                left -= 1 + len(further) + people_in.get(group, 0)
+                if left < 0:
+                    raise _too_much()
         members = (
             "SELECT top.lower, usable.key FROM membership"
             " JOIN crowd_group AS own ON own.id = membership.parent AND own.active"
@@ -1035,32 +1155,57 @@ class _Settler:
         # Not with lower() of SQLite, which knows only the letters of English.
         tables = ("permission", "set_holder")
         named = " UNION ".join(f"SELECT value FROM {one} WHERE kind = 'group'" for one in tables)
-        for (value,) in list(index.rows(f"{named} ORDER BY value")):
-            lower = value.lower()
-            index.add("known_group", (lower, value, 0))
-            (name,) = index.one("SELECT name FROM known_group WHERE lower = ?", (lower,))
-            if name != value:
-                for one in tables:
-                    sql = f"UPDATE {one} SET value = ? WHERE kind = 'group' AND value = ?"
-                    run(sql, (name, value))
+        run("CREATE TABLE called (value TEXT PRIMARY KEY, lower TEXT)")
+        for (value,) in index.rows(named):
+            index.add("called", (value, value.lower()))
+        run("INSERT OR IGNORE INTO known_group SELECT lower, value, 0 FROM called ORDER BY value")
+        for one in tables:
+            run(
+                f"UPDATE {one} SET value = known_group.name FROM called"
+                " JOIN known_group ON known_group.lower = called.lower"
+                f" WHERE {one}.kind = 'group' AND called.value = {one}.value"
+                f" AND known_group.name != {one}.value"
+            )
+        run("DROP TABLE called")
 
     def _shut_out(self, not_said: Counter[str]) -> None:
         """Who has an account and not the permission to use Confluence reads nothing in it."""
-        marks = ",".join("?" * len(_CAN_USE))
-        allowed = f"FROM permission WHERE space IS NULL AND type IN ({marks})"
-        kinds = {row[0] for row in self.index.rows(f"SELECT DISTINCT kind {allowed}", _CAN_USE)}
+        kinds = {
+            kind
+            for (kind,) in self.index.rows(
+                "SELECT DISTINCT kind FROM permission WHERE space IS NULL AND type = ?",
+                (_CAN_USE,),
+            )
+        }
         if HolderKind.LOGGED_IN in kinds:
             return
-        shut = self.index.run(
-            "UPDATE who SET active = 0 WHERE active"
-            f" AND key NOT IN (SELECT value {allowed} AND kind = 'user')"
-            " AND key NOT IN (SELECT key FROM group_member JOIN known_group"
-            " ON known_group.lower = group_member.lower"
-            f" WHERE known_group.name IN (SELECT value {allowed} AND kind = 'group'))",
-            (*_CAN_USE, *_CAN_USE),
+
+        def holding(*permissions: str) -> str:
+            """Who has one of these permissions of the site, by themselves or by a group."""
+            of_site = f"space IS NULL AND type IN ({','.join('?' * len(permissions))})"
+            return (
+                f"SELECT value FROM permission WHERE kind = 'user' AND {of_site}"
+                " UNION SELECT key FROM group_member JOIN known_group"
+                " ON known_group.lower = group_member.lower WHERE known_group.name IN"
+                f" (SELECT value FROM permission WHERE kind = 'group' AND {of_site})"
+            )
+
+        shut_out = f"active AND key NOT IN ({holding(_CAN_USE)})"
+        (administer,) = self.index.one(
+            f"SELECT count(*) FROM who WHERE {shut_out} AND key IN ({holding(*_ADMINISTERS)})",
+            (_CAN_USE, _CAN_USE, *_ADMINISTERS, *_ADMINISTERS),
         )
+        shut = self.index.run(
+            f"INSERT INTO barred SELECT key FROM who WHERE {shut_out}", (_CAN_USE, _CAN_USE)
+        )
+        self.index.run("UPDATE who SET active = 0 WHERE key IN (SELECT key FROM barred)")
         if shut and kinds:
-            self.count("person.without_access", "class:InternalUser", "changed", shut)
+            if administer:
+                self.count("person.only_admin", "class:InternalUser", "changed", administer)
+            if shut > administer:
+                self.count(
+                    "person.without_access", "class:InternalUser", "changed", shut - administer
+                )
         elif shut:
             # Every site has these permissions: the backup does not have them.
             not_said["reason:site_permissions"] += shut
@@ -1084,12 +1229,17 @@ class _Settler:
         index, run = self.index, self.index.run
         # Sets that a page names and that are not in the backup: somebody is kept out, and the
         # holders, when they are there, say who may.
-        for owner, missing in list(
+        named: dict[Any, Any] = {}
+        for owner, missing, page in list(
             index.rows(
-                "SELECT owner, id FROM owned WHERE list = 'contentPermissionSets'"
-                " AND id NOT IN (SELECT id FROM permission_set)"
+                "SELECT owner, owned.id, coalesce(content.original, owner) FROM owned"
+                " LEFT JOIN content ON content.id = owner WHERE list = 'contentPermissionSets'"
+                " AND owned.id NOT IN (SELECT id FROM permission_set) ORDER BY owned.rowid"
             )
         ):
+            if named.setdefault(missing, page) != page:
+                # Of one page only: another that names it is kept too, and nobody says for whom.
+                missing = f"{missing}:{page}"
             index.add("permission_set", (missing, owner, ""))
             if index.one("SELECT 1 FROM set_holder WHERE permission_set = ?", (missing,)) is None:
                 row = (f"missing:{missing}", missing, "view", HolderKind.UNKNOWN, None)
@@ -1147,6 +1297,8 @@ class _Settler:
 
     def _settle_trees(self, whole: bool) -> None:
         self._find_spaces()
+        (contents,) = self.index.one("SELECT count(*) FROM content")
+        self.most = _MOST_ROWS + contents
         for space, key in list(self.index.rows("SELECT id, key FROM space ORDER BY id")):
             _Tree(self, space, key, whole).plant()
         for space, page, number in self.index.rows(
@@ -1161,20 +1313,29 @@ class _Settler:
         backup does not have is not: it had the readers of that one."""
         index = self.index
         spaces = {row[0] for row in index.rows("SELECT id FROM space")}
-        for (page,) in list(
-            index.rows(
-                "SELECT id FROM content WHERE class IN ('Page', 'BlogPost')"
-                " AND state NOT IN ('version', 'deleted_version')"
-                " AND space IS NULL"
-            )
+        # Of each page gone through, so that those below do not go through it again.
+        found: dict[Any, Any] = {}
+        moved = []
+        for (page,) in index.rows(
+            "SELECT id FROM content WHERE class IN ('Page', 'BlogPost')"
+            " AND state NOT IN ('version', 'deleted_version') AND space IS NULL"
         ):
-            seen, at, space = {page}, page, None
-            while at is not None and space is None:
+            path, at, space = [], page, None
+            while at is not None and at not in found:
+                # Until it is known, also for those that stand under each other.
+                found[at] = None
+                path.append(at)
                 row = index.one("SELECT space, parent FROM content WHERE id = ?", (at,))
-                space = row[0] if row and row[0] in spaces else None
-                at = row[1] if row and row[1] not in seen else None
-                seen.add(at)
-            index.run("UPDATE content SET space = ? WHERE id = ?", (space, page))
+                space, at = row or (None, None)
+                if space is not None:
+                    # Also when the backup does not have it: then it is not known.
+                    space, at = space if space in spaces else None, None
+            if at is not None:
+                space = found[at]
+            if space is not None:
+                found.update(dict.fromkeys(path, space))
+                moved.append((space, page))
+        index.run_many("UPDATE content SET space = ? WHERE id = ?", moved)
 
     # --- Files ---
 
@@ -1195,14 +1356,15 @@ class _Settler:
                 f" WHERE stored.attachment = {owner} AND stored.version = attachment.version"
                 " ORDER BY apart LIMIT 1) WHERE path IS NULL"
             )
-        for attachment, name in list(
-            index.rows(
-                "SELECT attachment.id, value FROM attachment JOIN property"
-                " ON owner = attachment.id AND property.name = 'FILESTORE_ID' WHERE path IS NULL"
-            )
+        named = []
+        for attachment, name in index.rows(
+            "SELECT attachment.id, value FROM attachment JOIN property"
+            " ON owner = attachment.id AND property.name = 'FILESTORE_ID' WHERE path IS NULL"
         ):
-            path = self.archive.find(f"attachments/{name}")
-            run("UPDATE attachment SET path = ?, apart = 0 WHERE id = ?", (path, attachment))
+            path = f"{self.root}attachments/{name}"
+            if self.archive.size(path) is not None:
+                named.append((path, attachment))
+        index.run_many("UPDATE attachment SET path = ?, apart = 0 WHERE id = ?", named)
         run(
             "UPDATE stored SET used = 1 FROM attachment"
             " WHERE attachment.path = stored.path AND attachment.apart = stored.apart"
@@ -1403,9 +1565,10 @@ class _Settler:
     def _tell_people(self) -> None:
         rows = self.index.rows
         for page, mode, number in rows(
-            "SELECT kept.content, kept.mode, count(*) FROM kept JOIN set_holder"
-            " ON set_holder.permission_set = kept.permission_set WHERE kind = 'unknown'"
-            f" AND kept.permission_set NOT LIKE '{_NOT_THERE}%'"
+            "SELECT kept.content, kept.mode, sum(number) FROM kept JOIN"
+            " (SELECT permission_set, count(*) AS number FROM set_holder WHERE kind = 'unknown'"
+            f" AND permission_set NOT LIKE '{_NOT_THERE}%' GROUP BY permission_set) AS unknown"
+            " ON unknown.permission_set = kept.permission_set"
             " GROUP BY kept.content, kept.mode"
         ):
             detail = {"mode": mode, "count": number}
@@ -1470,7 +1633,11 @@ class _Tree:
         self.whole = whole
         # Of each page its parent as written, its position and its title.
         self.pages: dict[Any, tuple[Any, int | None, str | None]] = {}
+        # And the page it stands under here.
+        self.parents: dict[Any, Any] = {}
         self.under: dict[Any, list[Any]] = defaultdict(list)
+        # What is above each page that is not carried, see _beyond.
+        self.passed: dict[Any, tuple[Any, Any, Any]] = {}
         self.places: list[tuple[int, Any, Any]] = []
         self.placed: set[Any] = set()
         # Pages whose parent is not in the backup, and the parents.
@@ -1479,14 +1646,17 @@ class _Tree:
 
     def plant(self) -> None:
         for page, parent, position, title in self.index.rows(
-            "SELECT id, parent, position, title FROM content"
+            f"SELECT id, parent, position, substr(title, 1, {_TITLE}) FROM content"
             " WHERE space = ? AND state = 'current' AND class = 'Page'",
             (self.space,),
         ):
             self.pages[page] = (parent, position, title)
+            if len(self.pages) > _MOST_ROWS:
+                raise _too_much()
         for page, (parent, _, _) in self.pages.items():
             if parent is not None and (parent not in self.pages or parent == page):
                 parent = self._above(page, parent)
+            self.parents[page] = parent
             self.under[parent].append(page)
         for top in self._ordered(self.under.get(None, ())):
             self._walk(top)
@@ -1531,53 +1701,106 @@ class _Tree:
             while page not in seen:
                 seen[page] = len(path)
                 path.append(page)
-                page = self.pages[page][0]
+                page = self.parents[page]
             ring = path[seen[page] :]
             top = self._ordered(ring)[0]
             self.lose("page.cycle", f"page:{top}", "changed", pages=len(ring))
+            # One of all of them: it is kept for those the others are kept for too.
+            given = set(self._sets(top))
             for other in ring:
-                if other != top:
-                    self._keep_as(top, other)
+                self._give(top, self._sets(other), given)
             self._walk(top)
 
     def _above(self, page: Any, parent: Any) -> Any:
         """The nearest page above that is carried, when the parent is not. What the page had from
         those in between stays with it."""
-        seen = {page}
+        between, above, missing = self._beyond(parent)
+        # Its own may come back, from a page of another space that stands under this one.
+        given = set(self._sets(page)) if between is not None else set()
+        while between is not None:
+            sets, between = between
+            self._give(page, sets, given)
         reason = "page.parent_not_carried"
-        while parent is not None and parent not in self.pages:
-            if parent in seen:
-                parent = None
-                break
-            seen.add(parent)
-            row = self.index.one(
-                "SELECT parent, state, original, space FROM content WHERE id = ?", (parent,)
-            )
-            if row is None:
-                self.cut_off.append(page)
-                self.not_there.add(parent)
-                # Its restrictions may be here without it.
-                self.index.run(
-                    "INSERT INTO kept SELECT ?, mode, id FROM permission_set"
-                    " WHERE content = ? AND mode = 'view'",
-                    (page, parent),
-                )
-                if not self.whole:
-                    # It may have been left out because it was not for everybody.
-                    self.settler.keep_for_unknown(page, "parent")
-                reason, parent = "page.parent_missing", None
-                break
-            above, state, original, _ = row
-            if state in ("version", "deleted_version"):
-                parent = original
-                continue
-            self._keep_as(page, parent)
-            parent = above
-        if parent == page:
-            parent = None
-        under = None if parent is None else str(parent)
+        if missing is not None:
+            reason = "page.parent_missing"
+            self.cut_off.append(page)
+            self.not_there.add(missing)
+            if not self.whole:
+                # It may have been left out because it was not for everybody.
+                self.settler.keep_for_unknown(page, "parent")
+        if above == page:
+            above = None
+        under = None if above is None else str(above)
         self.lose(reason, f"page:{page}", "changed", space=self.key, now_under=under)
-        return parent
+        return above
+
+    def _beyond(self, page: Any) -> tuple[Any, Any, Any]:
+        """What is above who stands under this page, which is not carried: the restrictions of
+        those in between, the nearest page that is carried, and the one that is not in the
+        backup, when the way ends there.
+
+        The restrictions are a chain, ``(sets, the rest)``, of the pages that have some: those
+        below share it, and a page is gone through once however many stand under it."""
+        path: list[tuple[Any, list[Any]]] = []
+        places: dict[Any, int] = {}
+        at = page
+        while True:
+            if at is None or at in self.pages:
+                way = (None, at, None)
+                break
+            if at in self.passed:
+                way = self.passed[at]
+                break
+            if at in places:
+                # They stand under each other: who is under one of them is under all.
+                ring = path[places[at] :]
+                del path[places[at] :]
+                sets = [one for _, had in ring for one in had]
+                way = ((sets, None) if sets else None, None, None)
+                self.passed.update((one, way) for one, _ in ring)
+                break
+            self.settler.spend(1)
+            row = self.index.one("SELECT parent, state, original FROM content WHERE id = ?", (at,))
+            if row is None:
+                # Its restrictions may be here without it.
+                sets = [
+                    one
+                    for (one,) in self.index.rows(
+                        "SELECT id FROM permission_set WHERE content = ? AND mode = 'view'", (at,)
+                    )
+                ]
+                way = self.passed[at] = ((sets, None) if sets else None, None, at)
+                break
+            above, state, original = row
+            places[at] = len(path)
+            if state in ("version", "deleted_version"):
+                # What it had is of the page it is a version of.
+                path.append((at, []))
+                at = original
+            else:
+                path.append((at, self._sets(at)))
+                at = above
+        for one, sets in reversed(path):
+            if sets:
+                way = ((sets, way[0]), *way[1:])
+            self.passed[one] = way
+        return way
+
+    def _sets(self, page: Any) -> list[Any]:
+        """Those that say who may read a page."""
+        rows = self.index.rows(
+            "SELECT permission_set FROM kept WHERE content = ? AND mode = 'view' ORDER BY rowid",
+            (page,),
+        )
+        return [one for (one,) in rows]
+
+    def _give(self, page: Any, sets: list[Any], given: set[Any]) -> None:
+        """Keeps a page for those of these sets too, but the ones it was given."""
+        self.settler.spend(len(sets))
+        for one in sets:
+            if one not in given:
+                given.add(one)
+                self.index.add("kept", (page, "view", one))
 
     def _tell_cut_off(self) -> None:
         """How much hangs from pages that are not in the backup, and what to do about it."""
@@ -1598,15 +1821,6 @@ class _Tree:
             # In a site backup the parent is nowhere, so nothing more is to be known of it.
             readable=self.whole,
             remedy=None if self.whole else "export_whole_space_or_site",
-        )
-
-    def _keep_as(self, page: Any, other: Any) -> None:
-        """Keeps a page for those another one is kept for too."""
-        self.index.run(
-            "INSERT INTO kept SELECT ?, mode, permission_set FROM kept"
-            " WHERE content = ? AND mode = 'view' AND permission_set NOT IN"
-            " (SELECT permission_set FROM kept WHERE content = ?)",
-            (page, other, page),
         )
 
 
@@ -1679,6 +1893,9 @@ class ConfluenceBackup:
         self.scope: str = about["scope"]
         self.base_url: str | None = about["base_url"]
         self._zone = _zone(about["timezone"]) or UTC
+        # The holders of the last restrictions that were asked for, and how many they are.
+        self._shared: dict[Any, tuple[Holder, ...]] = {}
+        self._weight = 0
         self.created_at = self._moment(about["created_at"])
 
     def close(self) -> None:
@@ -1703,6 +1920,11 @@ class ConfluenceBackup:
             "SELECT key, username, name, email, active FROM who ORDER BY username, key"
         ):
             yield Person(key, username, name, email or None, bool(active))
+
+    def barred(self) -> Iterator[str]:
+        """Of who is not active, those nobody says had left: their account is on, or not in the
+        backup at all, and they are not said to have the permission to use Confluence."""
+        return (key for (key,) in self._index.rows("SELECT key FROM barred ORDER BY key"))
 
     def groups(self) -> Iterator[Group]:
         for lower, name, known in self._index.rows(
@@ -1783,17 +2005,28 @@ class ConfluenceBackup:
 
     def _restrictions(self, page: Any) -> tuple[Restriction, ...]:
         """One for each set of the page. Of two of the same mode both apply."""
-        sets: dict[Any, tuple[str, list[Holder]]] = {}
-        for permission_set, mode, kind, value in self._index.rows(
-            "SELECT kept.permission_set, kept.mode, kind, value FROM kept"
-            " LEFT JOIN set_holder ON set_holder.permission_set = kept.permission_set"
-            " WHERE kept.content = ? ORDER BY kept.mode DESC, kept.rowid, set_holder.id",
+        rows = self._index.rows(
+            "SELECT permission_set, mode FROM kept WHERE content = ? ORDER BY mode DESC, rowid",
             (page,),
-        ):
-            _, holders = sets.setdefault(permission_set, (mode, []))
-            if kind is not None:
-                holders.append(Holder(HolderKind(kind), value))
-        return tuple(Restriction(mode, tuple(holders)) for mode, holders in sets.values())
+        )
+        sets = dict(rows)
+        return tuple(Restriction(mode, self._holders(one)) for one, mode in sets.items())
+
+    def _holders(self, permission_set: Any) -> tuple[Holder, ...]:
+        """Of a set, read once for the pages one after the other that have it."""
+        holders = self._shared.get(permission_set)
+        if holders is None:
+            rows = self._index.rows(
+                "SELECT kind, value FROM set_holder WHERE permission_set = ? ORDER BY id",
+                (permission_set,),
+            )
+            holders = tuple(Holder(HolderKind(kind), value) for kind, value in rows)
+            # Several threads may do this together: at worst something is read again.
+            if self._weight > _SHARED:
+                self._shared, self._weight = {}, 0
+            self._shared[permission_set] = holders
+            self._weight += 1 + len(holders)
+        return holders
 
     def body(self, content_or_version_id: str) -> Text | None:
         return self._text(_id(content_or_version_id))
@@ -1834,7 +2067,8 @@ class ConfluenceBackup:
                 "SELECT id, parent, at, by, changed_at, NULL FROM content WHERE container = ?"
                 " AND container_class IS NOT 'Attachment'"
                 " AND class = 'Comment' AND state = 'current' UNION ALL"
-                " SELECT one.id, one.parent, one.at, one.by, one.changed_at, attachment.name"
+                " SELECT one.id, one.parent, one.at, one.by, one.changed_at,"
+                f" substr(attachment.name, 1, {_TITLE})"
                 " FROM attachment JOIN content AS one ON one.container = attachment.id"
                 " AND one.container_class = 'Attachment'"
                 " AND one.class = 'Comment' AND one.state = 'current'"
@@ -1931,8 +2165,9 @@ class ConfluenceBackup:
         return self._files(row[1]).open(row[0])
 
     def templates(self) -> Iterator[PageTemplate]:
-        for template, space, name, description, kind, data in self._index.rows(
-            "SELECT id, space, name, description, kind, data FROM template"
+        # The texts one at a time: rows come many together.
+        for template, space, name, description in self._index.rows(
+            "SELECT id, space, name, description FROM template"
             " WHERE original IS NULL AND (space IS NULL OR space IN (SELECT id FROM space))"
             " ORDER BY space, name, id"
         ):
@@ -1941,7 +2176,9 @@ class ConfluenceBackup:
                 space_id=None if space is None else str(space),
                 name=name,
                 description=description or None,
-                body=self._written(kind, data),
+                body=self._written(
+                    *self._index.one("SELECT kind, data FROM template WHERE id = ?", (template,))
+                ),
             )
 
     def lost(self) -> Iterator[Lost]:

@@ -60,7 +60,7 @@ from syna.automations import envelope
 from syna.automations.models import AutomationRule
 from syna.automations.schemas import RuleDefinition
 from syna.databases import forms as database_forms
-from syna.databases import pull_requests
+from syna.databases import pull_requests, status_rules
 from syna.databases import rows as database_rows
 from syna.databases import views as database_views
 from syna.databases.access import get_database
@@ -460,7 +460,7 @@ def _schema(properties: list[Json], databases: set[str]) -> list[Json]:
     ]
     relations = {prop["id"] for prop in kept if prop.get("type") == PropertyType.RELATION}
     return [
-        pull_requests.copied(prop)
+        status_rules.copied(pull_requests.copied(prop))
         for prop in kept
         if prop.get("type") != PropertyType.ROLLUP
         or (prop.get("config") or {}).get("relation_property_id") in relations
@@ -2184,6 +2184,7 @@ async def apply_saved_template(
                 full_width=row["full_width"],
                 apply_status_defaults=False,
                 copied=True,
+                settled=True,
                 public_form_submission=bool(row.get("anonymous")),
             )
             page = await session.get_one(Page, row_id)

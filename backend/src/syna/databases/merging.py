@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.databases import rows
+from syna.databases import rows, status_rules
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -231,13 +231,18 @@ async def merge_rows(
     # Its title may be taken over below, without its values changing.
     if related is not None:
         related.setdefault(keep.id, kept.version)
+    title = next((by_id[item].title for item in others if by_id[item].title.strip()), None)
+    if moves := await status_rules.Moves.load(session, principal, found.access, schema):
+        # A status it lacks comes from the others only where its rules lead there.
+        change = status_rules.RowChange(
+            kept.values, after, keep.title.strip() or title or "", keep.created_by_id, keep.id
+        )
+        status_rules.merge(after, moves.check(change))
     await _write(session, schema, keep, kept, after, user_id, related)
-    if not keep.title.strip():
-        title = next((by_id[item].title for item in others if by_id[item].title.strip()), None)
-        if title is not None:
-            await pages.update_page(
-                session, PageAccess(keep, found.access, False, principal), {"title": title}
-            )
+    if not keep.title.strip() and title is not None:
+        await pages.update_page(
+            session, PageAccess(keep, found.access, False, principal), {"title": title}
+        )
 
     reader = Reader(principal)
     for access, props in linking:

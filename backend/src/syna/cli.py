@@ -25,6 +25,17 @@
     syna exam [--model scripted|local|configured] [--json PATH] [--compare PATH]
                                          ask the questions of the exam and check the answers, on
                                          an invented company in a database of its own
+    syna atlassian analyse BACKUP [--attachments DIR] [--json PATH] [--html PATH]
+                                         say what is in a backup of Jira or Confluence and what
+                                         would come across; no database, no network
+    syna atlassian import BACKUP --workspace ID --as EMAIL [--parity DIR]
+                                         bring one in, here and now; run again it goes on
+    syna atlassian batch FILE.toml       many customers, a workspace each
+    syna atlassian parity BACKUP --import ID --output DIR
+                                         count again what came across, and sign it
+    syna atlassian verify DOCUMENT [--backup BACKUP] [--public-key KEY]
+                                         check such a document
+    syna atlassian key                   print the public key this instance signs with
     syna mail test <address>             send a test e-mail with the SMTP settings
     syna push keys                       print a new key pair for push notifications
 
@@ -50,6 +61,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import backup, domains, events, permissions
+from syna.atlassian_import import command as atlassian
 from syna.auth import passkeys, two_step
 from syna.auth import service as auth
 from syna.auth.models import User
@@ -517,6 +529,10 @@ def _parser() -> argparse.ArgumentParser:
         )
     )
 
+    atlassian.add_arguments(
+        groups.add_parser("atlassian", help="backups of Jira and Confluence Data Center")
+    )
+
     mail_parser = groups.add_parser("mail", help="outgoing e-mail")
     mail_commands = mail_parser.add_subparsers(dest="command", required=True)
     mail_test_parser = mail_commands.add_parser("test", help="send a test e-mail")
@@ -621,6 +637,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         # What a change ends elsewhere (links, live connections) is up to the domains: they
         # listen once they are imported, as in the API.
         domains.routers()
+        if args.group == "atlassian":
+            return atlassian.main(args)
         if args.group == "mail":
             print(asyncio.run(mail_test(args.address)))
             return 0

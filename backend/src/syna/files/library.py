@@ -83,6 +83,7 @@ from syna.files.schemas import (
     UploaderFacet,
     UploaderKind,
 )
+from syna.imports.models import ImportAsset
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
@@ -292,6 +293,12 @@ async def _files(
         .subquery()
     )
     known = await people.limits(session, principal)
+    # Who added a file in the place it was imported from and has no account here.
+    brought_by = (
+        select(ImportAsset.origin["author"].astext)
+        .where(ImportAsset.attachment_id == Attachment.id, Attachment.created_by_id.is_(None))
+        .scalar_subquery()
+    )
     base = (
         select(
             Attachment.id.label("attachment_id"),
@@ -310,7 +317,9 @@ async def _files(
             Attachment.created_by_id,
             Attachment.created_by_token_id,
             Attachment.client_name,
-            people.named(known, Attachment.workspace_id).label("user_name"),
+            func.coalesce(people.named(known, Attachment.workspace_id), brought_by).label(
+                "user_name"
+            ),
             func.coalesce(Attachment.upload_batch_id, Attachment.id).label("stored_batch"),
             Attachment.upload_batch_chosen.label("batch_chosen"),
             Attachment.sha256,

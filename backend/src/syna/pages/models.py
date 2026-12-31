@@ -280,6 +280,10 @@ class Page(ChangeSequence, Base):
     created_by_agent: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(none_as_null=True), deferred=True
     )
+    # Of a page brought in from another product, who wrote it there when they have no account
+    # here: {"author", "editor"}, names to show as text and nothing else. Deferred so that
+    # earlier data migrations can still load a page.
+    origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
     # Pages trashed together share the same value: the subtree is restored as one.
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set in the transaction of a content change; the job that refreshes the memory
@@ -327,6 +331,8 @@ class PageRevision(Base):
     agent_client: Mapped[str | None] = mapped_column(
         String(120), deferred=True, deferred_group="agent"
     )
+    # As ``Page.origin``: {"author"}.
+    origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
 
 
 class PageContributor(Base):

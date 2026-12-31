@@ -46,6 +46,9 @@ DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 _CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
 _UNSAFE_NAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
+# Those no name has a use for, and those that turn the letters around them: "fdp.exe" would be
+# shown as "exe.pdf".
+_UNSHOWN_NAME_CHARS = re.compile("[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 
 
 class Readable(Protocol):
@@ -77,9 +80,19 @@ def upload_limit_bytes() -> int:
 
 def safe_file_name(name: str | None) -> str:
     """A display name without directories, control or reserved characters."""
+    return _named(name, _UNSAFE_NAME_CHARS)
+
+
+def shown_file_name(name: str | None) -> str:
+    """The name a file had somewhere else, for people to read: with the characters some disks
+    refuse. :func:`safe_file_name` where it becomes the path of a file."""
+    return _named(name, _UNSHOWN_NAME_CHARS)
+
+
+def _named(name: str | None, unwanted: re.Pattern[str]) -> str:
     name = unicodedata.normalize("NFC", name or "")
     name = re.split(r"[/\\]", name)[-1]
-    name = _UNSAFE_NAME_CHARS.sub("_", name).strip(" .")
+    name = unwanted.sub("_", name).strip(" .")
     if len(name) > 255:
         stem, dot, extension = name.rpartition(".")
         if dot and 0 < len(extension) <= 16:

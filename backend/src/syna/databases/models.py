@@ -121,6 +121,24 @@ class DatabaseRow(ChangeStamp, Base):
     public_form_submission: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
+class DatabaseRowChange(Base):
+    """What somebody changed in a row at once, before it was here: the history the product it
+    comes from had of it (``syna.atlassian_import``). Nothing is added to it here."""
+
+    __tablename__ = "database_row_changes"
+    __table_args__ = (Index(None, "row_id", "changed_at", "id"),)
+
+    row_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("database_rows.id", ondelete="CASCADE"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    # Of who has no account here.
+    author_name: Mapped[str | None] = mapped_column(String(120))
+    # {"field", "old", "new"} as words of there, with "property_id" when it is one of here.
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+
+
 # Rows without a place of their own come last. Written as the index has it.
 ROW_POSITION = func.coalesce(DatabaseRow.position, literal_column("'Infinity'::float8"))
 

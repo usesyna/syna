@@ -13,14 +13,16 @@ readers of both products use all of them:
 
 * :func:`open_archive`, the files of a ZIP or of a folder. The list of files goes to the index
   and not in memory. What is refused as a whole: something that is not a ZIP, more files or
-  bytes than the limits, an entry compressed suspiciously. What is left out with a reason
+  bytes than the limits, an XML file or an archive compressed suspiciously, files that share
+  their bytes. What is left out with a reason
   (:meth:`Archive.skipped`): paths that leave the archive, symbolic links, entries under a
   password or in a compression nobody here reads. A file is only ever read, never written
   elsewhere: :meth:`Archive.open` gives a stream that stops at the size the archive declares and
   raises :class:`Damaged` when the bytes are not those it promises.
 
 * :func:`elements`, the XML as a stream of small trees, one for each element at a given depth.
-  Entity declarations are refused, so there is nothing to expand and nothing to fetch. What a
+  Declarations are refused, so there is nothing to expand and nothing to fetch, and what an
+  element takes in memory is counted, whatever it is made of. What a
   strict parser would stop at and real backups are full of is repaired on the way: control
   characters, halves of emoji, bytes that are not UTF-8, a declaration of XML 1.1.
 
@@ -52,6 +54,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import struct
@@ -59,13 +62,16 @@ import threading
 import zlib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
+from sys import getsizeof
 from typing import IO, Any
 from xml.parsers import expat
 
 from syna.imports.archive import MAX_PATH_LENGTH, ArchiveRejected, Issue, Limits, safe_path
 
 __all__ = [
+    "KEPT_FREE",
     "LIMITS",
     "Archive",
     "ArchiveRejected",
@@ -77,6 +83,7 @@ __all__ = [
     "Source",
     "elements",
     "fingerprint",
+    "no_room",
     "open_archive",
     "text_of",
 ]
@@ -90,11 +97,16 @@ type Progress = Callable[[int, int], None]
 LIMITS = Limits(max_files=10_000_000, max_unpacked_bytes=2 * 2**40)
 
 # An XML file larger than the first that unpacks to more than RATIO times its size is refused.
-# The XML of real backups takes from 5 to 20 times its compressed size.
+# The XML of real backups takes from 4 to 43 times its compressed size.
 _XML_RATIO = (2**20, 200)
 # Images and logs of one colour compress far better than text, and are real: only what no file
 # of a person looks like is refused.
 _FILE_RATIO = (256 * 2**20, 500)
+# All of it together: over three times the XML that shrinks most, and the files people attach
+# hardly shrink at all.
+_WHOLE_RATIO = (2**30, 150)
+# No disk is filled to its end: what else is on it, often the database, has to go on.
+KEPT_FREE = 2**30
 # The list of files of an archive may take this many bytes per file, on average.
 _RECORD_MAX_BYTES = 1024
 _READ = 1 << 20
@@ -107,6 +119,23 @@ class Damaged(OSError):
 
 def _not_zip() -> ArchiveRejected:
     return ArchiveRejected("import.archive_not_zip", "This file is not a ZIP archive")
+
+
+def _suspect() -> ArchiveRejected:
+    return ArchiveRejected(
+        "import.archive_suspicious",
+        "The archive is compressed suspiciously (it may be a ZIP bomb): it was not opened",
+    )
+
+
+def no_room(size: int, free: int) -> ArchiveRejected:
+    """``size``: what was still to be written, 0 when nobody knows."""
+    return ArchiveRejected(
+        "atlassian_import.no_room",
+        "There is not enough room on the disk of the server for what the backup holds",
+        needed_mb=(size + KEPT_FREE) // 2**20,
+        free_mb=free // 2**20,
+    )
 
 
 # --- The index --------------------------------------------------------------
@@ -122,8 +151,9 @@ CREATE TABLE file (
 ) WITHOUT ROWID;
 CREATE TABLE skipped (path TEXT NOT NULL, reason TEXT NOT NULL);
 """
-# How many rows wait before they are written, over all tables.
+# How many rows wait before they are written, over all tables, and how much text of theirs.
 _ROWS_AT_ONCE = 20_000
+_TEXT_AT_ONCE = 32 * 2**20
 _FETCH = 500
 
 
@@ -141,6 +171,7 @@ class Index:
         self._lock = threading.RLock()
         self._waiting: dict[str, list[tuple[Any, ...]]] = {}
         self._count = 0
+        self._weight = 0
         self._closed = False
         # A new version of the reader writes another schema: what an old one left is not used.
         self._identity = hashlib.sha256(
@@ -197,8 +228,14 @@ class Index:
             rows = self._waiting[table] = []
         rows.append(row)
         self._count += 1
-        if self._count >= _ROWS_AT_ONCE:
+        for value in row:
+            if value.__class__ is str:
+                self._weight += len(value)
+        if self._count >= _ROWS_AT_ONCE or self._weight >= _TEXT_AT_ONCE:
             self.flush()
+            free = shutil.disk_usage(self.path.parent).free
+            if free < KEPT_FREE:
+                raise no_room(0, free)
 
     def flush(self) -> None:
         with self._lock:
@@ -207,7 +244,7 @@ class Index:
                     marks = ",".join("?" * len(rows[0]))
                     self._db.executemany(f"INSERT OR IGNORE INTO {table} VALUES ({marks})", rows)
                     rows.clear()
-            self._count = 0
+            self._count = self._weight = 0
 
     def run(self, sql: str, params: Iterable[Any] | dict[str, Any] = ()) -> int:
         """Runs a statement that changes rows; how many it changed."""
@@ -542,6 +579,7 @@ class _Budget:
         self.limits = limits
         self.files = 0
         self.bytes = 0
+        self.packed = 0
 
     def expect(self, records: int, size: int) -> None:
         """Before the list is read: what the archive declares."""
@@ -574,9 +612,19 @@ class _Budget:
             )
 
 
-def _suspicious(path: str, size: int, packed: int) -> bool:
-    least, ratio = _XML_RATIO if path.lower().endswith(".xml") else _FILE_RATIO
+def _suspicious(size: int, packed: int, limit: tuple[int, int]) -> bool:
+    least, ratio = limit
     return size > least and size > ratio * max(packed, 1)
+
+
+# Entries that share their bytes unpack to much more than an archive of that size could hold,
+# each with a ratio that looks right. No program that writes a backup makes them. The header of
+# an entry takes its name too: what is certain of where it ends is enough to tell.
+_OVERLAPPING = f"""
+SELECT 1 FROM (
+    SELECT start, packed, lead(start) OVER (ORDER BY start) AS next FROM file
+) WHERE start + {_LOCAL.size} + packed > next LIMIT 1
+"""
 
 
 def _is_junk(path: str) -> bool:
@@ -591,6 +639,9 @@ def _list_zip(file: _File, index: Index, limits: Limits) -> None:
     for name, (flags, method, crc, packed, size, mode, start) in _records(file, directory):
         # Folders count too: each has cost a record.
         budget.take(size)
+        budget.packed += packed
+        if start + _LOCAL.size + packed > directory.start or budget.packed > file.size:
+            raise _suspect()
         name = name.replace("\\", "/")
         if name.endswith("/") or _is_junk(name):
             continue
@@ -606,19 +657,18 @@ def _list_zip(file: _File, index: Index, limits: Limits) -> None:
             reason = "password"
         elif method not in (_STORED, _DEFLATED):
             reason = "compression"
-        elif _suspicious(path, size, packed):
-            if path.lower().endswith(".xml"):
-                raise ArchiveRejected(
-                    "import.archive_suspicious",
-                    "The archive is compressed suspiciously (it may be a ZIP bomb): "
-                    "it was not opened",
-                )
+        elif path.lower().endswith(".xml"):
+            if _suspicious(size, packed, _XML_RATIO):
+                raise _suspect()
+        elif _suspicious(size, packed, _FILE_RATIO):
             reason = "suspicious"
         if reason is not None:
             index.add("skipped", (text_of(name), reason))
         else:
             index.add("file", (path, size, start, packed, method, crc, None))
             added += 1
+    if _suspicious(budget.bytes, budget.packed, _WHOLE_RATIO) or index.one(_OVERLAPPING):
+        raise _suspect()
     # The first of two files with the same path is kept. Rare enough to look for them after.
     if index.one("SELECT count(*) FROM file") != (added,):
         for name, (*_, start) in _records(file, directory):
@@ -729,11 +779,21 @@ def open_archive(source: Source, index: Index, limits: Limits = LIMITS) -> Archi
 
 # Text of one element: beyond this the rest is dropped and the element is marked ``cut``.
 MAX_TEXT = 64 * 2**20
-# Text of a whole tree.
-MAX_TEXTS = 4 * MAX_TEXT
-# Elements in one tree, and how deep they may stand in each other.
-MAX_NODES = 5_000_000
+# What a tree may take in memory with all that is in it, and what those read in one go may.
+MAX_MEMORY = 2**29
+# How deep elements may stand in each other.
 MAX_DEPTH = 100
+# A tag or a comment is kept whole by the parser until it ends: how long it may be, and how many
+# ``=`` it may hold, which are its attributes and those in their values.
+MAX_TAG = 64 * 2**20
+MAX_ATTRIBUTES = 1_000_000
+# The parser keeps every name it met to the end: what all of them may take. A backup has a few
+# thousand, whatever its size.
+MAX_NAMES = 64 * 2**20
+
+# What an element takes besides its attributes and its text, and a name besides its letters.
+_ELEMENT_BYTES = 170
+_NAME_BYTES = 200
 
 _CDATA_START, _CDATA_END = b"<![CDATA[", b"]]>"
 # Forbidden in XML 1.0. A vertical tab and a form feed parted words: they become a space.
@@ -842,11 +902,12 @@ class _Cleaner:
         data = data[match.end() :]
         named = _ENCODING.search(match[0])
         name = named[1].decode().lower() if named else "utf-8"
-        if self._decoder is None and name not in ("utf-8", "utf8", "us-ascii", "ascii"):
-            try:
-                self._decoder = codecs.getincrementaldecoder(name)("replace")
-            except LookupError:
-                return data
+        if (
+            self._decoder is None
+            and name not in ("utf-8", "utf8", "us-ascii", "ascii")
+            and _is_encoding(name)
+        ):
+            self._decoder = codecs.getincrementaldecoder(name)("replace")
             return self._decoded(data)
         return data
 
@@ -892,6 +953,16 @@ class _Cleaner:
                 parts.append(_repair(data[at:stop]))
             at, was_in = stop, not was_in
         return b"".join(parts)
+
+
+def _is_encoding(name: str) -> bool:
+    """Whether a file may be in it. Python has others by a name too, for what is packed and for
+    what is written with escapes. The declaration was read as ASCII, so that is itself in it."""
+    letters = bytes(range(128)).replace(b"\\", b"") + rb" \u0041 .xn--bcher-kva."
+    try:
+        return letters.decode(name) == letters.decode("ascii")
+    except (LookupError, ValueError):
+        return False
 
 
 def _repair(data: bytes) -> bytes:
@@ -979,41 +1050,63 @@ class _Trees:
     def __init__(self, depth: int, skim: Skim | None) -> None:
         self.depth = depth
         self.skim = skim
+        # Every name the parser met, in the order it met them: it is the one that fills it.
+        self.names: dict[str, str] = {}
+        self.known = 0
+        self.spelled = 0
         self.done: list[Element] = []
         self.around: list[Element] = []
         self.level = 0
         # The open elements of the tree being built, and the text of each.
         self.open: list[Element] = []
         self.texts: list[list[str] | None] = []
-        # How many elements the tree has, and the length of all its text and of the last one.
-        self.nodes = 0
-        self.total = 0
+        # What the tree takes, and what those before it that nobody took yet do.
+        self.weight = 0
+        self.held = 0
+        # The length of the last text.
         self.length = 0
         self.skipping = False
 
     def start(self, name: str, attributes: dict[str, str]) -> None:
         level = self.level
         self.level = level + 1
+        # Also in what is skipped: the parser remembers every tag that is open.
+        if level > MAX_DEPTH:
+            raise _too_complex()
+        if len(self.names) != self.known:
+            self.learn()
         if level > self.depth:
             if self.skipping:
                 return
             element = Element(name, attributes)
             self.open[-1].children.append(element)
-            self.nodes += 1
-            if self.nodes > MAX_NODES or level > MAX_DEPTH:
-                raise _too_complex()
         elif level == self.depth:
             element = Element(name, attributes)
             element.inside = tuple(self.around)
-            self.nodes = self.total = 0
+            self.weight = 0
             if self.skim is not None and self.skim(name, attributes, element.inside):
                 self.skipping = True
         else:
             self.around.append(Element(name, attributes))
+            # The elements inside keep it.
+            self.held += _weight_of(attributes)
             return
+        self.weigh(_weight_of(attributes))
         self.open.append(element)
         self.texts.append(None)
         self.length = 0
+
+    def weigh(self, size: int) -> None:
+        self.weight += size
+        if self.weight + self.held > MAX_MEMORY:
+            raise _too_complex()
+
+    def learn(self) -> None:
+        new = len(self.names) - self.known
+        self.known += new
+        self.spelled += new * _NAME_BYTES + sum(map(len, islice(reversed(self.names), new)))
+        if self.spelled > MAX_NAMES:
+            raise _too_complex()
 
     def end(self, name: str) -> None:
         self.level -= 1
@@ -1029,8 +1122,13 @@ class _Trees:
             if isinstance(parts, _Cdata):
                 parts.join_after()
             element.text = "".join(parts)
+            # One character of those that take four bytes makes all the others take as many.
+            if (wider := getsizeof(element.text) - len(element.text)) > 100:
+                self.weigh(wider)
         if level == self.depth:
             self.skipping = False
+            self.held += self.weight
+            self.weight = 0
             self.done.append(element)
 
     def characters(self, data: str) -> None:
@@ -1044,9 +1142,7 @@ class _Trees:
         if self.length > MAX_TEXT:
             self.open[-1].cut = True
             return
-        self.total += len(data)
-        if self.total > MAX_TEXTS:
-            raise _too_complex()
+        self.weigh(getsizeof(data))
         if parts is None:
             self.texts[-1] = [data]
         elif isinstance(parts, _Cdata) and not parts.inside:
@@ -1085,10 +1181,23 @@ class _Cdata(list):
         self.after = []
 
 
+def _weight_of(attributes: dict[str, str]) -> int:
+    """What an element without text takes in memory. Its names are counted once for all."""
+    if not attributes:
+        return _ELEMENT_BYTES + 64
+    return _ELEMENT_BYTES + getsizeof(attributes) + sum(map(getsizeof, attributes.values()))
+
+
 def _too_complex() -> ArchiveRejected:
     return ArchiveRejected(
         "atlassian_import.xml_too_complex", "An element of the backup holds too much to be read"
     )
+
+
+def _doctype(name: str, system: str | None, public: str | None, declares: int) -> None:
+    # Not only entities: an attribute may be given a value here that every element then has.
+    if declares:
+        _no_entities()
 
 
 def _no_entities(*_: object) -> None:
@@ -1121,31 +1230,43 @@ def elements(
     :class:`ArchiveRejected` when the file is not XML, was cut, or declares entities. What came
     before is valid: a reader that wants all or nothing throws its index away.
     """
-    parser = expat.ParserCreate("utf-8")
+    trees = _Trees(depth, skim)
+    parser = expat.ParserCreate("utf-8", None, trees.names)
     parser.buffer_text = True
     parser.buffer_size = 1 << 18
     parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
-    trees = _Trees(depth, skim)
     parser.StartElementHandler = trees.start
     parser.EndElementHandler = trees.end
     parser.CharacterDataHandler = trees.characters
     parser.StartCdataSectionHandler = trees.start_cdata
     parser.EndCdataSectionHandler = trees.end_cdata
+    parser.StartDoctypeDeclHandler = _doctype
     parser.EntityDeclHandler = _no_entities
     parser.UnparsedEntityDeclHandler = _no_entities
     cleaner = _Cleaner()
     done = trees.done
     read = given = 0
+    # Up to where the parser is, and how many ``=`` it was given after that.
+    at = signs = 0
     try:
         while True:
             data = source.read(_READ)
             read += len(data)
             clean = cleaner.feed(data, last=not data)
             given += len(clean)
-            parser.Parse(clean, not data)
-            # A tag or a comment that never ends would be kept whole by the parser.
-            if data and given - parser.CurrentByteIndex > MAX_TEXTS:
+            # Before the parser makes something of each of them.
+            signs += clean.count(b"=")
+            if signs > MAX_ATTRIBUTES:
                 raise _too_complex()
+            parser.Parse(clean, not data)
+            # Below zero when it only put this aside, for a tag that has yet to end.
+            if (reached := parser.CurrentByteIndex) >= 0:
+                at = reached
+            waiting = given - at
+            if data and waiting > MAX_TAG:
+                raise _too_complex()
+            if waiting <= len(clean):
+                signs = clean.count(b"=", len(clean) - waiting)
             if progress is not None:
                 progress(read, max(size, read))
             if done:
@@ -1155,6 +1276,7 @@ def elements(
                 batch.reverse()
                 while batch:
                     yield batch.pop()
+            trees.held = 0
             if not data:
                 return
     except expat.ExpatError as exc:

@@ -357,7 +357,7 @@ CONFIG_KEYS: dict[PropertyType, frozenset[str]] = {
     T.NUMBER: frozenset({"format", "precision", "show_as", "target"}),
     T.SELECT: frozenset({"options"}),
     T.MULTI_SELECT: frozenset({"options"}),
-    T.STATUS: frozenset({"options", "default_option_id"}),
+    T.STATUS: frozenset({"options", "default_option_id", "rules"}),
     T.DATE: frozenset({"date_format", "time_format"}),
     T.UNIQUE_ID: frozenset({"prefix"}),
     T.BUTTON: frozenset({"label"}),
@@ -527,7 +527,8 @@ def _clean_own_config(
         return {"date_format": date_format, "time_format": time_format}
     if kind is T.UNIQUE_ID:
         prefix = config.get("prefix", before.get("prefix"))
-        if prefix is not None:
+        # One that came with the rows (the key of a Jira project) may be of another form.
+        if prefix is not None and prefix != before.get("prefix"):
             if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9]{1,10}", prefix):
                 raise invalid("A prefix has 1 to 10 letters or digits")
             prefix = prefix.upper()

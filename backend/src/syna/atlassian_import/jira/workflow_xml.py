@@ -26,6 +26,11 @@ _SUBTASKS = "subtasks."
 # The classes of ScriptRunner, of whatever version.
 _SCRIPTS = ("com.onresolve.", "com.adaptavist.")
 
+# No workflow of a person is longer, or has more transitions, with the rules and the statuses of
+# each: one that has is broken.
+MAX_LENGTH = 16 * 2**20
+MAX_WEIGHT = 1_000_000
+
 type Rule = dict[str, Any]
 # Who a property of a step names, as (type, value): any of them. Empty: nobody.
 type Named = tuple[tuple[str, str], ...]
@@ -135,6 +140,7 @@ class _Reading:
         # The status of each step.
         self.steps: dict[str, str] = {}
         self.transitions: list[Transition] = []
+        self.weight = 0
         self.result = Descriptor(Workflow(name, (), None, ()))
 
     def read(self) -> Descriptor:
@@ -245,13 +251,9 @@ class _Reading:
             if step == "-1":
                 # Back to the status it starts from: one for each, as each has its own target.
                 for status in dict.fromkeys(self.steps.values() if sources is None else sources):
-                    self.transitions.append(
-                        Transition(transition_id, name, (status,), status, these)
-                    )
+                    self._add(Transition(transition_id, name, (status,), status, these))
             elif step in self.steps:
-                self.transitions.append(
-                    Transition(transition_id, name, sources, self.steps[step], these)
-                )
+                self._add(Transition(transition_id, name, sources, self.steps[step], these))
             else:
                 continue
             found = True
@@ -262,6 +264,14 @@ class _Reading:
             )
         if not found:
             self.result.problems.append(("no_target", action_id))
+
+    def _add(self, transition: Transition) -> None:
+        """Each way of an action has all the rules of the action, and starts from all the steps
+        that have it: a short text can say very many."""
+        self.weight += 1 + len(transition.rules) + len(transition.sources or ())
+        if self.weight > MAX_WEIGHT:
+            raise _broken("A workflow with too much in it")
+        self.transitions.append(transition)
 
     def _unique(self) -> Iterator[Transition]:
         """Each id once: when several transitions share one, it is followed by the statuses
@@ -282,13 +292,19 @@ class _Reading:
                 yield transition
 
 
+def _broken(detail: str) -> ArchiveRejected:
+    return ArchiveRejected("atlassian_import.workflow_broken", detail)
+
+
 def read_descriptor(name: str, xml: str) -> Descriptor:
     """A workflow from its descriptor. ``ArchiveRejected`` when it is not one: its DTD is named
     and never fetched, and entities are refused (:func:`syna.atlassian_import.archive.elements`).
     """
+    if len(xml) > MAX_LENGTH:
+        raise _broken("A workflow with too much in it")
     root = next(elements(BytesIO(xml.strip().encode("utf-8", "replace")), depth=0), None)
     if root is None or root.name != "workflow":
-        raise ArchiveRejected("atlassian_import.workflow_broken", "Not a workflow")
+        raise _broken("Not a workflow")
     return _Reading(name, root).read()
 
 

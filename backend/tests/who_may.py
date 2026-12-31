@@ -111,6 +111,20 @@ POST /workspaces/{workspace_id}/retention/preview
 DELETE /workspaces/{workspace_id}/sample
 GET /workspaces/{workspace_id}/search/status
 POST /workspaces/{workspace_id}/search/reindex
+GET,POST /workspaces/{workspace_id}/atlassian-imports
+GET /workspaces/{workspace_id}/atlassian-imports/start
+POST /workspaces/{workspace_id}/atlassian-imports/from-server
+GET,PATCH /atlassian-imports/{import_id}
+GET /atlassian-imports/{import_id}/people
+GET /atlassian-imports/{import_id}/places/{place_id}/readers
+GET /atlassian-imports/{import_id}/report
+GET /atlassian-imports/{import_id}/report/totals
+GET /atlassian-imports/{import_id}/changed-here
+GET,POST /atlassian-imports/{import_id}/parity
+POST /atlassian-imports/{import_id}/confirm
+POST /atlassian-imports/{import_id}/read-again
+POST /atlassian-imports/{import_id}/cancel
+POST /atlassian-imports/{import_id}/remove
 GET,POST /workspaces/{workspace_id}/slack-imports
 GET,PATCH /slack-imports/{import_id}
 POST /slack-imports/{import_id}/confirm
@@ -376,7 +390,9 @@ POST /database-rows/{row_id}/duplicate
 POST /database-rows/{row_id}/restore
 POST /database-rows/{row_id}/purge
 GET /database-rows/{row_id}/text
+GET /database-rows/{row_id}/changes
 POST /databases/{database_id}/rows/spreadsheet
+POST /databases/{database_id}/rows/moves
 POST /databases/{database_id}/rows/bulk-update
 POST /databases/{database_id}/rows/merge
 POST /databases/{database_id}/rows/bulk-trash
@@ -833,6 +849,10 @@ sample/tasks.py:fill
 search/tasks.py:embed_pending
 search/tasks.py:index_stale
 search/tasks.py:reconcile_embeddings
+atlassian_import/tasks.py:analyze
+atlassian_import/tasks.py:bring_in
+atlassian_import/tasks.py:remove
+atlassian_import/tasks.py:prove
 slack_import/tasks.py:analyze
 slack_import/tasks.py:bring_in
 slack_import/tasks.py:remove
@@ -885,6 +905,7 @@ sample/tasks.py:sweep_stalled
 search/tasks.py:reconcile_all
 search/tasks.py:sweep_index
 skills/tasks.py:purge_trash
+atlassian_import/tasks.py:sweep
 slack_import/tasks.py:sweep
 storage/tasks.py:purge_trash
 storage/tasks.py:classify

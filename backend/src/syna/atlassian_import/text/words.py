@@ -109,7 +109,7 @@ _NAME_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+")
 def sign_of(name: str) -> str | None:
     """The character for an emoticon or a small picture whose name tells what it is, such as
     "tick", "icon-check-16x16.png" or ":cross_mark:"."""
-    name = re.sub(r"\d+x\d+", " ", _FILE_END.sub("", name.strip()))
+    name = re.sub(r"(?<!\d)\d++x\d+", " ", _FILE_END.sub("", name.strip()))
     words = [word.lower() for word in _NAME_WORD.findall(name)]
     said = "".join(word for word in words if not _LOOKS.fullmatch(word))
     return _SIGNS.get(said) or _SIGNS.get(said.removesuffix("mark"))

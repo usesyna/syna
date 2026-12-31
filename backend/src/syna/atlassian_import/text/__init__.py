@@ -11,7 +11,7 @@ such case is a :class:`Loss` in :attr:`Converted.lost`. Nothing raises on messy 
 ``macros.macros_in(text)`` which ones a text holds.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, Protocol
 
@@ -140,15 +140,24 @@ def to_page(text: Text, links: Links, *, seed: str = "", language: str = "en") -
     return convert.to_page(text, links, seed=seed, language=language)
 
 
-def to_comment(text: Text, links: Links, *, language: str = "en", site: str = "") -> Converted:
+def to_comment(
+    text: Text,
+    links: Links,
+    *,
+    language: str = "en",
+    site: str = "",
+    look: Callable[[Json], object] | None = None,
+) -> Converted:
     """The body of a comment: ``.content`` is a list of inline nodes, empty when the source has
     no words. It can be longer than one comment may be: see :func:`comment_parts`.
 
     ``site`` is the address of this Syna, without a slash at the end: a comment only takes whole
-    addresses, so without it a link to a page or a file of Syna keeps its words alone."""
+    addresses, so without it a link to a page or a file of Syna keeps its words alone.
+    ``look`` gets the comment as a document of blocks, and may change it, before it becomes
+    lines of words."""
     from syna.atlassian_import.text import convert
 
-    return convert.to_comment(text, links, language=language, site=site)
+    return convert.to_comment(text, links, language=language, site=site, look=look)
 
 
 def comment_parts(nodes: list[Json]) -> list[list[Json]]:

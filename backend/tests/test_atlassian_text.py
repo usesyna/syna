@@ -1500,7 +1500,7 @@ def test_wiki_blocks():
 
 
 def test_wiki_marks():
-    found = wiki("*b* _i_ -s- +u+ {{m}} x^2^ {color:red}r *rb*{color} a{*}b{*}c ??cited??")
+    found = wiki("*b* _i_ -s- +u+ {{m}} x{^}2{^} {color:red}r *rb*{color} a{*}b{*}c ??cited??")
     assert [(text, marks) for text, marks in runs(found.content) if marks] == [
         ("b", ["bold"]),
         ("i", ["italic"]),
@@ -1529,12 +1529,68 @@ def test_wiki_marks():
         "C:\\temp\\new",
         "well-known, state-of-the-art",
         "10:30 (see p. 4) ${HOME}",
+        # A sign that touches a word is no markup: without it the number would be another.
+        "x^2^ and 2^n^+1, 10^6 of 10^9^",
+        "7.4.1~22 to 7.4.1~30, H~2~O, ~5 to ~6",
+        "^3.2.0 or ^4.1.0, ~3.2, ~4.0",
+        "2031-05-06-07, 5-3-1, 1+1+2, C++ and +5+3",
+        "2*3*4 and *.md, *.txt",
+        "/opt/-old-er/_new_er/~me~2/*all*er",
+        "v1_2_3 and 1_v, what??why??no",
+        "~/one and ~/two, a^b^c^d",
     ],
 )
 def test_wiki_text_that_is_no_markup_stays_as_typed(text: str):
     found = wiki(text)
     assert words(found.content) == text
     assert not any(marks for _, marks in runs(found.content))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("m{^}2{^} and m{^}3^, H{~}2{~}O", "m² and m³, H₂O"),
+        ("up ^2^, down ~2~, (^3^)", "up ², down ₂, (³)"),
+        # No small characters for these: the signs say what the words alone would not.
+        ("10{^}ab{^} is ^cd^ and x{~}ef{~}", "10^ab^ is ^cd^ and x~ef~"),
+    ],
+)
+def test_wiki_words_above_and_below_the_line(text: str, expected: str):
+    found = wiki(text)
+    assert words(found.content) == expected
+    assert codes(found) == ({"style.script"} if "^" in expected else set())
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Thing{_}xy_ z", "Thing{_}xy{_}s", "(_xy{_}s", "a{_}xy_, b_c_d", "snake_case{_}xy{_}s_t"],
+)
+def test_wiki_signs_in_braces_mark_a_part_of_a_word(text: str):
+    found = wiki(text)
+    assert [run for run, marks in runs(found.content) if marks == ["italic"]] == ["xy"]
+    assert "{" not in words(found.content)
+
+
+@pytest.mark.parametrize(
+    "picture", ["!shot.png!", "!shot.png|thumbnail!", "!shot.png|width=30,alt=m!"]
+)
+@pytest.mark.parametrize("place", ["{}", "see {} here", "* {}", "|a|{}|"])
+def test_wiki_pictures_that_are_links(picture: str, place: str):
+    for address in ("https://example.com/map", "somewhere/else", "^deck.pdf"):
+        found = wiki(place.format(f"[{picture}|{address}]"))
+        text = words(found.content)
+        assert [image["attrs"]["name"] for image in nodes(found.content, "image")] == ["shot.png"]
+        assert not set("[]|!") & set(text)
+        assert address.strip("^") in json.dumps(found.content)
+        assert found.lost
+    names = Site(pages=dict.fromkeys([(None, picture)], PLAN))
+    alone = wiki(place.format(f"[{picture}]"), names)
+    assert one(alone, "image")
+    assert not nodes(alone.content, "pageMention")
+    found = wiki(place.format(f"[{picture}|^gone.pdf]"))
+    assert one(found, "image")
+    assert "attachment.missing" in codes(found)
+    assert "[" not in words(found.content)
 
 
 def test_wiki_macros():

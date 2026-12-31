@@ -41,6 +41,7 @@ from syna.databases import (
     project_map,
     rows,
     service,
+    status_rules,
     synced,
     views,
 )
@@ -81,6 +82,7 @@ from syna.databases.schemas import (
     PAGE_LAYOUT_HELP,
     ConversionMapping,
     DatabaseSourceOut,
+    DatabaseStatusMove,
     OnPage,
     SyncedDatabaseCreate,
 )
@@ -125,7 +127,11 @@ T = PropertyType
 # A property and its options: parts of the database the result names with them.
 PROPERTY_IDS: ReplayIds = {
     "id": "part",
-    "config": {"options": [{"id": "part"}], "default_option_id": "part"},
+    "config": {
+        "options": [{"id": "part"}],
+        "default_option_id": "part",
+        "rules": [{"id": "part"}],
+    },
 }
 # A database as get_database returns it.
 DATABASE_IDS: ReplayIds = {
@@ -660,7 +666,41 @@ async def _read_row(call: Call, row_id: uuid.UUID) -> Json:
     workspace_id = found.page.workspace_id
     names = await Names.load(call.session, [workspace_id])
     _recheck_files(call, schema, [row], computed)
-    return _row(row, schema, users, names, workspace_id)
+    out = _row(row, schema, users, names, workspace_id)
+    moves = await rows.row_moves(
+        call.session,
+        call.principal,
+        found.access,
+        schema,
+        [found.id],
+        project_id=found.page.project_id,
+    )
+    if moves is not None:
+        out["moves"] = [_move(schema, move) for move in moves.get(found.id, [])]
+    return out
+
+
+def _move(schema: Schema, move: DatabaseStatusMove) -> Json:
+    """Where a status with rules may go from here, by name."""
+    prop = schema.require(move.property_id)
+    option = prop.option(move.option_id)
+    out: Json = {"property": prop.name, "to": option["name"] if option else None}
+    if move.rule:
+        out["rule"] = move.rule
+    out["state"] = move.state
+    if move.missing:
+        out["fill_in"] = [schema.require(item).name for item in move.missing]
+    return out
+
+
+def _move_line(move: Json) -> str:
+    named = f"- {move['property']} can go to {move['to']}"
+    match move["state"]:
+        case status_rules.MoveState.INCOMPLETE:
+            return f"{named} once these are filled in: {', '.join(move['fill_in'])}"
+        case status_rules.MoveState.NOT_YOURS:
+            return f"{named}, but not by you"
+    return named
 
 
 async def _database(call: Call, found: DatabaseAccess) -> Outcome:
@@ -677,7 +717,13 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     templates = await rows.list_templates(call.session, page.id)
     computer = Computer(call.session, Reader(call.principal))
     schema.all = [
-        await views.visible_rollup_property(computer, schema, prop) for prop in schema.all
+        await status_rules.visible(
+            call.session,
+            call.principal,
+            page.workspace_id,
+            await views.visible_rollup_property(computer, schema, prop),
+        )
+        for prop in schema.all
     ]
     level = names.level_name(page.workspace_id, page.level_rank)
     source = await synced.describe(call.session, call.principal, page.id)
@@ -1251,7 +1297,8 @@ class GetRow(Arguments):
         "Read one row of a database with all its values (relations, rollups and formulas as "
         "you may read them) and its version, which update_row takes as base_version. A row "
         "is also a page: get_page reads its body and update_page writes it. The row includes "
-        "a link a person can open in the browser."
+        "a link a person can open in the browser, and, for a status with rules, moves: where "
+        "you may take it from here."
     ),
 )
 async def get_row(call: Call, args: GetRow) -> Outcome:
@@ -1269,6 +1316,7 @@ async def get_row(call: Call, args: GetRow) -> Outcome:
             f"- {cell['name']} ({cell['type']}) id={property_id}: {_text(cell['value'])}"
             for property_id, cell in out["values"].items()
         ),
+        *map(_move_line, out.get("moves", ())),
     ]
     return Outcome({"row": out}, "\n".join(lines))
 
@@ -2169,7 +2217,13 @@ async def duplicate_row(call: Call, args: DuplicateRow) -> Outcome:
 
 CONFIG_HELP = (
     'By type: select and multi_select: {"options": [{"name", "color"}]}; status: options '
-    'with a "group" (to_do, in_progress, complete) and "default_option_id"; number: '
+    'with a "group" (to_do, in_progress, complete), "default_option_id" and, from project '
+    'admins only, "rules": the only changes allowed, [{"name", "from" (options, "none" for a '
+    'new row, or null for any), "to", "when" ({"property_id", "option_ids"}: only for rows '
+    'with one of these), "who" (any of {"kind": "user" or "group", "id"}, {"kind": "admins" or '
+    '"creator"}, {"kind": "person", "property_id"}, {"kind": "all", "of": [...]}; empty: '
+    'every editor), "required" (properties to fill in), "set" ([{"property_id", "value"}] or '
+    '"source": mover, creator, now, today or a property)}], by id or name; number: '
     '{"format", "precision", "show_as" (number, bar or ring), "target" (the number that fills '
     'the bar or ring, 100 without it)}; date: {"date_format", "time_format"}; relation: '
     '{"database_id", "two_way", "related_property_name", "single" (true: one related row at '
@@ -2449,6 +2503,7 @@ async def _property_outcome(
     assert prop is not None
     computer = Computer(call.session, Reader(call.principal))
     prop = await views.visible_rollup_property(computer, schema, prop)
+    prop = await status_rules.visible(call.session, call.principal, found.page.workspace_id, prop)
     _depend_on_related(call, computer, found.page.workspace_id)
     return Outcome(
         {"database_id": found.id, "property": _property(prop), **(extra or {})},

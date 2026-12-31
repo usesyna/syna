@@ -70,6 +70,10 @@ BODY_LIMITS = (
         lambda: get_settings().import_max_mb * MB + MULTIPART_ENVELOPE,
     ),
     (
+        rf"{API_PREFIX}/workspaces/[^/]+/atlassian-imports",
+        lambda: get_settings().atlassian_import_max_mb * MB + MULTIPART_ENVELOPE,
+    ),
+    (
         rf"{API_PREFIX}/whiteboards/[^/]+/scene",
         lambda: max(get_settings().realtime_max_document_bytes, get_settings().request_max_mb * MB),
     ),

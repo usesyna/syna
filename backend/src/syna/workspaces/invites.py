@@ -427,6 +427,7 @@ async def _ensure_link_is_theirs(
     assigned to an invitation of somebody else, or kept from them."""
     if actor.role.at_least(Role.ADMIN):
         return
+    from syna.atlassian_import import places
     from syna.databases import handover
 
     others = await session.scalars(
@@ -441,7 +442,9 @@ async def _ensure_link_is_theirs(
         if await handover.has_assignments(session, actor.workspace_id, invite_id):
             raise people_duty.needs_an_admin()
     holder = Principal(user_id=actor.user_id, two_step_verified=True)
-    if await handover.opens_more(session, holder, actor.workspace_id, email, group_ids):
+    if await handover.opens_more(
+        session, holder, actor.workspace_id, email, group_ids
+    ) or await places.opens_more(session, holder, actor.workspace_id, email):
         raise people_duty.needs_an_admin()
 
 
@@ -449,6 +452,7 @@ async def _within_duty_still(session: AsyncSession, invite: Invite) -> bool:
     """An invitation of who looks after the people gives no more than they have now, and they
     know its link: once it opens rows kept from them, an admin has to send it again. Those of
     who administers, or did, hold as they were made."""
+    from syna.atlassian_import import places
     from syna.databases import handover
 
     if invite.invited_by_id is None or invite.role is Role.GUEST:
@@ -470,8 +474,11 @@ async def _within_duty_still(session: AsyncSession, invite: Invite) -> bool:
         await _ensure_within_duty(session, access, invite)
     except ApiError:
         return False
-    return not await handover.opens_more(
-        session, inviter, invite.workspace_id, invite.email, _group_ids(invite)
+    return not (
+        await handover.opens_more(
+            session, inviter, invite.workspace_id, invite.email, _group_ids(invite)
+        )
+        or await places.opens_more(session, inviter, invite.workspace_id, invite.email)
     )
 
 

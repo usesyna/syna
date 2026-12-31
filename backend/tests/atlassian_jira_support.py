@@ -190,6 +190,8 @@ class Jira:
         self.files: dict[str, bytes] = {}
         self._ids = itertools.count(20000)
         self._numbers: dict[str, itertools.count] = {}
+        # The projects whose counter was given, and stays as it is.
+        self._counted: set[str] = set()
         self._projects: dict[str, dict[str, Any]] = {}
         self._issues: dict[str, dict[str, Any]] = {}
         self._users: dict[str, str] = {}
@@ -370,8 +372,10 @@ class Jira:
         original_key: str | None = None,
         archived: bool = False,
         types: list[str] | None = None,
+        counter: int | None = None,
     ) -> str:
-        """A project; ``original_key`` when it had another before."""
+        """A project; ``original_key`` when it had another before. ``counter``: the last number
+        it gave, when it is not that of its issues here: some were deleted, or moved away."""
         project = self.add(
             "Project",
             name=name or key,
@@ -380,7 +384,10 @@ class Jira:
             description=description,
             originalkey=original_key or key,
             projecttype="software",
+            counter=counter or 0,
         )
+        if counter is not None:
+            self._counted.add(project)
         self._projects[project] = self.rows["Project"][-1]
         self._numbers[project] = itertools.count(1)
         for its in dict.fromkeys((original_key or key, key)):
@@ -535,20 +542,52 @@ class Jira:
         options: list[str] | dict[str, list[str]] | None = None,
         *,
         description: str | None = None,
+        projects: list[str] | None = None,
     ) -> str:
         """``type``: "select", "float"... or a whole key. ``options``: names, or for two levels
-        names with those below. Gives ``customfield_20001``; :meth:`option` gives the options."""
+        names with those below. Gives ``customfield_20001``; :meth:`option` gives the options.
+        ``projects``: those that have the field, when it is not all; :meth:`context` gives
+        others options of their own."""
         kind = type if ":" in type else f"{TYPES}{type}"
         number = self.add(
             "CustomField", name=name, customfieldtypekey=kind, description=description
         )
         self._field_types[number] = kind
-        config = self.add("FieldConfiguration", name=name, fieldid=f"customfield_{number}")
+        self.context(f"customfield_{number}", options, projects=projects)
+        return f"customfield_{number}"
+
+    def context(
+        self,
+        field: str,
+        options: list[str] | dict[str, list[str]] | None = None,
+        *,
+        projects: list[str] | None = None,
+    ) -> str:
+        """Options of a field for these projects, or for all that have none of their own. Gives
+        the id the options have as ``context``."""
+        number = field.removeprefix("customfield_")
+        config = self.add("FieldConfiguration", name="Context", fieldid=field)
+        # With ids that follow from it: the others stay what they are without these rows.
+        self.add("FieldConfigScheme", id=config, name="Context", fieldid=field)
+        self.add(
+            "FieldConfigSchemeIssueType",
+            id=f"9{config}",
+            fieldconfigscheme=config,
+            fieldconfiguration=config,
+        )
+        for place, project in enumerate([None] if projects is None else projects):
+            self.add(
+                "ConfigurationContext",
+                id=f"9{config}{place:03}",
+                key=field,
+                project=project,
+                fieldconfigscheme=config,
+            )
         for place, option in enumerate(options or ()):
             top = self._option(number, config, option, place)
             for below, child in enumerate(options[option] if isinstance(options, dict) else ()):
                 self._option(number, config, child, below, parent=top)
-        return f"customfield_{number}"
+        return config
 
     def _option(
         self, field: str, config: str, name: str, place: int, *, parent: str | None = None
@@ -640,6 +679,9 @@ class Jira:
         ``workflow``: the one it follows, when it is not to be told from its project."""
         at = at or T0
         number = number or next(self._numbers[project])
+        if project not in self._counted:
+            row = self._projects[project]
+            row["counter"] = max(row["counter"], number)
         entry = self.add("OSWorkflowEntry", name=workflow, state=1) if workflow else None
         issue = self.add(
             "Issue",

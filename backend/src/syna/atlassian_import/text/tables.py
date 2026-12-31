@@ -9,10 +9,16 @@ from bisect import bisect_left
 from dataclasses import dataclass, field
 
 from syna.atlassian_import.text import Json
+from syna.atlassian_import.text.blocks import BREAK, merged
 
 MAX_SPAN = 1000
 # Past this many columns a cell is as wide as one.
 MAX_COLUMNS = 2000
+# The places in the grids of one page: a few thousand on the largest real ones. A long row above
+# many short ones, or cells over many rows, make of a short text a grid of any size.
+MAX_PLACES = 100_000
+# The rows of what is left of a table larger than that: more of them share one.
+MAX_ROWS = 10_000
 
 
 @dataclass(slots=True)
@@ -35,14 +41,47 @@ class _Placed:
     columns: int
 
 
-def table_node(rows: list[list[Cell]], widths: list[int | None] | None = None) -> Json | None:
-    """The table block; None when no cell is left. ``widths`` are the columns in pixels."""
-    placed, width = _place(rows)
+class _TooLarge(Exception):
+    pass
+
+
+def lay_out(
+    rows: list[list[Cell]], widths: list[int | None] | None, room: int
+) -> tuple[Json | None, int | None]:
+    """The table block, None when no cell is left, and how many places its grid took: None when
+    they would be more than ``room``, and each row became one cell with all its words.
+    ``widths`` are the columns in pixels."""
+    try:
+        return _table(rows, widths, room)
+    except _TooLarge:
+        lines = [_line(cells) for cells in rows if cells]
+        each = -(-len(lines) // MAX_ROWS)
+        shared = [[_line(lines[at : at + each], BREAK)] for at in range(0, len(lines), each)]
+        return _table(shared, None, MAX_ROWS)[0], None
+
+
+def _line(cells: list[Cell], between: Json | None = None) -> Cell:
+    """Cells as one, with a bar between their words, or ``between``."""
+    content: list[Json] = []
+    for cell in cells:
+        if content and cell.content:
+            content.append(between or {"type": "text", "text": " | "})
+        content.extend(cell.content)
+    return Cell(merged(content), header=all(cell.header for cell in cells))
+
+
+def _table(
+    rows: list[list[Cell]], widths: list[int | None] | None, room: int
+) -> tuple[Json | None, int]:
+    placed, width, passed = _place(rows, room)
     if not placed:
-        return None
+        return None, 0
     # Only where a cell starts is there a row or a column to see.
     kept_rows = sorted({item.row for item in placed})
     kept_columns = sorted({item.column for item in placed})
+    places = max(len(kept_rows) * len(kept_columns), passed)
+    if places > room:
+        raise _TooLarge
     sizes = _sizes(widths or [], kept_columns, width)
     for item in placed:
         first, last = item.row, item.row + item.rows
@@ -77,30 +116,32 @@ def table_node(rows: list[list[Cell]], widths: list[int | None] | None = None) -
         "type": "table",
         "attrs": {"textColor": "default"},
         "content": [{"type": "tableRow", "content": cells} for cells in content],
-    }
+    }, places
 
 
-def _place(rows: list[list[Cell]]) -> tuple[list[_Placed], int]:
-    height, width = len(rows), 0
-    taken: list[set[int]] = [set() for _ in rows]
+def _place(rows: list[list[Cell]], room: int) -> tuple[list[_Placed], int, int]:
+    """The cells where they go, the columns there are, and how often one was found taken."""
+    height, passed = len(rows), 0
+    # For each column, the first row under the last cell that is in it.
+    free: list[int] = []
     placed: list[_Placed] = []
     for row, cells in enumerate(rows):
         column = 0
         for cell in cells:
-            while column in taken[row]:
+            while column < len(free) and free[column] > row:
                 column += 1
-            columns = 1
+                passed += 1
+            if passed > room:
+                raise _TooLarge
             wanted = min(max(cell.colspan, 1), MAX_SPAN) if column < MAX_COLUMNS else 1
-            while columns < wanted and column + columns not in taken[row]:
-                columns += 1
+            beside = free[column + 1 : column + wanted]
+            columns = next((at for at, until in enumerate(beside, 1) if until > row), wanted)
             rows_left = height - row
             tall = rows_left if cell.rowspan <= 0 else min(cell.rowspan, rows_left)
-            for below in range(row, row + tall):
-                taken[below].update(range(column, column + columns))
+            free[column : column + columns] = [row + tall] * columns
             placed.append(_Placed(cell, row, column, tall, columns))
             column += columns
-            width = max(width, column)
-    return placed, width
+    return placed, len(free), passed
 
 
 def _fill(placed: list[_Placed], height: int, width: int) -> None:

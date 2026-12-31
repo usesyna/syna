@@ -16,7 +16,7 @@ from syna.automations import actions, engine, origin, webhooks
 from syna.automations.database_rules import _notify
 from syna.automations.models import AutomationRowChange, AutomationRowDeadline, AutomationRule
 from syna.automations.schemas import RowValue, RuleDefinition
-from syna.databases import formula, query, rows
+from syna.databases import formula, query, rows, status_rules
 from syna.databases.access import DatabaseAccess, Reader, RowAccess, get_database, get_row
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import (
@@ -420,8 +420,10 @@ async def _apply(
                         changes,
                         project_id=database.page.project_id,
                     )
+                    await rows.check_moves(session, ctx.principal, row, schema, current | changes)
                     preview["values"].update(changes)
                 else:
+                    before = dict(row.row.values)
                     await rows.update_row(
                         session,
                         ctx.principal,
@@ -430,14 +432,24 @@ async def _apply(
                         base_version=row.row.version,
                         base_schema_version=database.database.schema_version,
                     )
+                    # What the rules of a status wrote with it goes back with it too: and not
+                    # what this run changed here since ``current`` was read, as with a copy.
+                    after = row.row.values
+                    written = {
+                        key: after.get(key)
+                        for key in (before.keys() | after.keys()) - changes.keys()
+                        if after.get(key) != before.get(key)
+                    }
                     await _record(
                         ctx,
                         row,
                         database,
-                        previous={key: current.get(key) for key in changes},
-                        proposed=changes,
+                        previous={key: current.get(key) for key in changes}
+                        | {key: before.get(key) for key in written},
+                        proposed=changes | written,
                         state="applied",
                     )
+                    changes |= written
                 current.update(changes)
                 ctx.written += 1
             elif step.type in ("duplicate_row", "create_row"):
@@ -564,7 +576,11 @@ async def _apply(
                 )
         except (ApiError, formula.FormulaError) as exc:
             # The transaction rolls back if a write or its validation fails.
-            raise actions.ActionFailed("A row action could not be applied.") from exc
+            reason = "A row action could not be applied."
+            if getattr(exc, "code", None) in status_rules.REFUSALS:
+                # Who reads the runs may not read the row: not where it stands or what it lacks.
+                reason = f"The rules of {exc.params['property']} do not allow this change."
+            raise actions.ActionFailed(reason) from exc
         if ctx.dry_run and ctx.written > written_before:
             preview["actions"].append(step.type)
     for prop, value in pending:

@@ -23,11 +23,12 @@ values of custom fields, whose time is written both ways (:func:`_zone`).
 
 import functools
 import json
+import math
 import os
 import re
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
 from functools import cached_property
@@ -83,7 +84,7 @@ from syna.atlassian_import.model import (
 
 # Ids and keys are text in the model and mostly numbers in the file; numbers are kept as such.
 _SCHEMA = """
--- version 2
+-- version 4
 CREATE TABLE item (kind TEXT, id TEXT, data TEXT, PRIMARY KEY (kind, id)) WITHOUT ROWID;
 CREATE TABLE issue (
     id INTEGER PRIMARY KEY, project INTEGER, number INTEGER, type TEXT, status TEXT,
@@ -134,6 +135,8 @@ CREATE TABLE groups (
     directory INTEGER, name TEXT, shown TEXT, active INTEGER, PRIMARY KEY (directory, name)
 ) WITHOUT ROWID;
 CREATE TABLE member (directory INTEGER, parent TEXT, child TEXT, nested INTEGER);
+CREATE TABLE scheme (kind TEXT, project TEXT, target TEXT, PRIMARY KEY (kind, project, target))
+    WITHOUT ROWID;
 CREATE TABLE property (id INTEGER PRIMARY KEY, entity TEXT, entity_id TEXT, key TEXT);
 CREATE TABLE property_value (id INTEGER PRIMARY KEY, value TEXT);
 CREATE TABLE level (project INTEGER, id TEXT, name TEXT, holders TEXT, PRIMARY KEY (project, id))
@@ -163,9 +166,40 @@ CREATE INDEX member_parent ON member (parent, directory)
 
 # Text longer than this is kept compressed: descriptions, and the changes that quote them.
 _PACK = 400
-# How many issues are put together at a time.
+# How many issues are put together at a time, and how many rows of theirs.
 _ISSUES_AT_ONCE = 200
+_ROWS_AT_ONCE = 100_000
 _SHOWN = 50
+
+# What no Jira comes near and a small file can declare. What is held in memory is counted, and
+# so is what one row multiplies: past these the backup is refused, whole.
+#
+# How Jira is set up, which the reader holds: characters, and what a row takes besides them.
+_MOST_SETTINGS, _SETTING_BYTES = 2**30, 500
+# Names of tables, and of the kinds of a row.
+_MOST_NAMES, _LONGEST_NAME = 20_000, 200
+_MOST_PROPERTIES = 100_000
+# Rows of each kind that one issue may have, and the text of all of those of one kind.
+_MOST_ROWS = 1_000_000
+_MOST_TEXT = 2**28
+# Pairs of things of the site: a type and a project that has it, a permission and a group that an
+# application stands for, a set of options and a project that has it.
+_MOST_PAIRS = 10_000_000
+_MOST_OLD_KEYS = 100
+# Groups in groups may name who is in them this many times more than the backup does.
+_NESTED_TIMES = 20
+# Fields of the same kind that say the epic or the parent of an issue: Jira makes one.
+_SAME_KIND = 10
+_MOST_DIRECTORIES, _MOST_LINK_TYPES = 1_000, 10_000
+# Days that tell the zone of the server: those with the most to say.
+_DAYS = 3_000
+
+_OF_AN_ISSUE = (
+    *((table, "issue") for table in ("value", "comment", "worklog", "edit", "label", "node")),
+    *((table, "issue") for table in ("follower", "remote", "attachment", "moved", "ranked")),
+    ("link", "target"),
+    ("change", "edit"),
+)
 
 _CUSTOM = "customfield_"
 _TYPES = "com.atlassian.jira.plugin.system.customfieldtypes:"
@@ -363,6 +397,30 @@ def _int(value: str | None) -> int | None:
     return None
 
 
+def _number(value: str | None) -> float | None:
+    """``ValueError`` for what is not a number, "infinity" included."""
+    if not value:
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(value)
+    return number
+
+
+def _json(value: str | None) -> Any:
+    """None for what is not JSON, and for what nests too deep to be read."""
+    try:
+        return json.loads(value or "null")
+    except (ValueError, RecursionError):
+        return None
+
+
+def _too_much() -> ArchiveRejected:
+    return ArchiveRejected(
+        "atlassian_import.xml_too_complex", "The backup declares more than any Jira can hold"
+    )
+
+
 def _pack(value: str | None) -> str | bytes | None:
     if value is None or len(value) < _PACK:
         return value
@@ -371,6 +429,21 @@ def _pack(value: str | None) -> str | bytes | None:
 
 def _unpack(value: str | bytes | None) -> str | None:
     return zlib.decompress(value).decode() if isinstance(value, bytes) else value
+
+
+class _Texts:
+    """Unpacks the texts of one issue, as many as whoever asks for them can hold."""
+
+    def __init__(self) -> None:
+        self.length = 0
+
+    def __call__(self, value: str | bytes | None) -> str | None:
+        text = _unpack(value)
+        if text is not None:
+            self.length += len(text)
+            if self.length > _MOST_TEXT:
+                raise _too_much()
+        return text
 
 
 def _key(value: str | None) -> str | None:
@@ -441,6 +514,8 @@ def _zone(index: Index) -> tuple[str, bool]:
                 break
     chosen = _zone_named(_property(index, "jira.default.timezone"))
     assumed = (chosen.key if chosen else "UTC", False)
+    # Each zone is asked of each day.
+    votes = Counter(dict(votes.most_common(_DAYS)))
     total = sum(votes.values())
     if total < 3:
         return assumed
@@ -496,7 +571,7 @@ class _Loader:
         self.cut: Counter[str] = Counter()
         # What was read in the narrow way because it is not said: rows by (code, table).
         self.unsaid: Counter[tuple[str, str]] = Counter()
-        self.schemes: dict[tuple[str, str], str | None] = {}
+        self.settings = 0
         # Of the properties, whose names come before their values: the ids of those to keep.
         self.wanted: set[int] = set()
         self.names_seen = False
@@ -538,7 +613,7 @@ class _Loader:
             key = row.get(id_name)
             taken = bool(key)
             if taken:
-                self.index.add("item", (name, key, json.dumps(row)))
+                self.setting(name, key, row)
         elif (take := self.takes.get(name)) is not None:
             taken = take(_row(element))
         else:
@@ -547,6 +622,20 @@ class _Loader:
             self.broken[name] += 1
         if element.children and any(child.cut for child in element.children):
             self.cut[name] += 1
+
+    def setting(self, kind: str, key: str | None, row: Mapping[str, Any]) -> None:
+        """Keeps a row of how Jira is set up."""
+        data = json.dumps(row)
+        self.settings += len(data) + _SETTING_BYTES
+        if self.settings > _MOST_SETTINGS:
+            raise _too_much()
+        self.index.add("item", (kind, key, data))
+
+    def count(self, name: str) -> None:
+        """Counts a row under a name that is a value in the file."""
+        self.rows[name] += 1
+        if len(self.rows) > _MOST_NAMES:
+            raise _too_much()
 
     def in_use(self, row: Row, code: str, table: str) -> bool:
         """Whether an account or a group is active. One that does not say it is not."""
@@ -592,7 +681,7 @@ class _Loader:
     def action(self, row: Row) -> bool:
         if row.get("type", "comment") != "comment":
             self.rows["Action"] -= 1
-            self.rows[f"Action:{row['type']}"] += 1
+            self.count(f"Action:{row['type'][:_LONGEST_NAME]}")
             return True
         comment, issue = _int(row.get("id")), _int(row.get("issue"))
         if comment is None or issue is None:
@@ -662,9 +751,8 @@ class _Loader:
         issue, field = _int(row.get("issue")), _int(row.get("customfield"))
         if issue is None or field is None:
             return False
-        number = row.get("numbervalue")
         try:
-            number = float(number) if number else None
+            number = _number(row.get("numbervalue"))
         except ValueError:
             return False
         text = row.get("textvalue")
@@ -700,10 +788,7 @@ class _Loader:
         if entity == "Issue" and (issue := _int(source)) is not None:
             self.index.add("node", (issue, row.get("associationType"), target))
         elif entity == "Project":
-            kind = f"scheme:{row.get('sinkNodeEntity')}"
-            # Of two of the same kind, which Jira never has, nobody can say which one holds.
-            if self.schemes.setdefault((kind, source), target) != target:
-                self.schemes[kind, source] = None
+            self.index.add("scheme", (f"scheme:{row.get('sinkNodeEntity')}", source, target))
         return True
 
     def follower(self, row: Row) -> bool:
@@ -831,8 +916,7 @@ class _Loader:
         name, directory = row.get("name"), row.get("directoryId")
         # Only these: others hold how to reach the directory, passwords too.
         if directory and name in ("useNestedGroups", "ldap.nestedgroups.disabled"):
-            value = json.dumps({"value": row.get("value", "")})
-            self.index.add("item", (f"directory:{name}", directory, value))
+            self.setting(f"directory:{name}", directory, {"value": row.get("value", "")})
         return True
 
     def property_name(self, row: Row) -> bool:
@@ -842,6 +926,8 @@ class _Loader:
             return False
         if key in _PROPERTIES or key.startswith(_SCRIPTRUNNER):
             self.wanted.add(entry)
+            if len(self.wanted) > _MOST_PROPERTIES:
+                raise _too_much()
             self.index.add("property", (entry, row.get("entityName"), row.get("entityId"), key))
         return True
 
@@ -857,10 +943,7 @@ class _Loader:
         if key not in ("sd.public.comment", "jpo-issue-properties") or entity is None:
             return True
         self.rows["EntityProperty"] -= 1
-        try:
-            value = json.loads(row.get("value") or "{}")
-        except ValueError:
-            value = None
+        value = _json(row.get("value"))
         if key == "sd.public.comment":
             # What cannot be read is taken as internal.
             if not isinstance(value, dict) or value.get("internal") not in (False, "false"):
@@ -872,8 +955,14 @@ class _Loader:
         return True
 
     def finish(self) -> None:
-        for (kind, project), scheme in self.schemes.items():
-            self.index.add("item", (kind, project, json.dumps({"scheme": scheme})))
+        # Of two of the same kind, which Jira never has, nobody can say which one holds.
+        count = self.index.run(
+            "INSERT OR IGNORE INTO item SELECT kind, project, json_object('scheme',"
+            " CASE WHEN count(*) = 1 THEN min(target) END) FROM scheme GROUP BY kind, project"
+        )
+        self.index.script("DROP TABLE scheme")
+        if count > _MOST_ROWS:
+            raise _too_much()
 
     # The tables of the plugins.
 
@@ -888,7 +977,7 @@ class _Loader:
                 columns.append(element.get("name") or "")
             elif element.name == "row":
                 name = _table_name(around)
-                self.rows[name] += 1
+                self.count(name)
                 if name in _TABLES:
                     cells = [_cell(cell) for cell in element.children]
                     self.table(name, dict(zip(columns, cells, strict=False)))
@@ -901,11 +990,12 @@ class _Loader:
                 self.index.add("ranked", (issue, field, row.get("RANK")))
             return
         key = row.get("ID") or str(self.rows[name])
-        self.index.add("item", (name, key, json.dumps(row)))
+        self.setting(name, key, row)
 
 
 def _table_name(around: Element) -> str:
-    return (around.get("tableName") or around.get("name") or "").upper()
+    # Asked for each row.
+    return (around.get("tableName") or around.get("name") or "")[:_LONGEST_NAME].upper()
 
 
 def _skim_table(name: str, _: Row, inside: tuple[Element, ...]) -> bool:
@@ -940,6 +1030,7 @@ class JiraReader:
         self._apart = apart
         self._schemes: dict[str, dict[str, str]] = {}
         self._wiki: dict[tuple[str, str, str], bool] = {}
+        self._applications: dict[str, tuple[Holder, ...]] = {}
 
     def close(self) -> None:
         self._archive.close()
@@ -1005,8 +1096,8 @@ class JiraReader:
     def _link_types(self) -> dict[str, dict[str, Any]]:
         return dict(self._items("IssueLinkType"))
 
-    def _styled(self, style: str) -> list[str]:
-        return [key for key, row in self._link_types.items() if row.get("style") == style]
+    def _styled(self, style: str) -> frozenset[str]:
+        return frozenset(key for key, row in self._link_types.items() if row.get("style") == style)
 
     @cached_property
     def _roles(self) -> dict[str, str]:
@@ -1021,7 +1112,7 @@ class JiraReader:
             f"{_CUSTOM}{number}"
             for number, row in self._fields.items()
             if row.get("customfieldtypekey") == kind
-        ]
+        ][:_SAME_KIND]
 
     # --- People and groups ---
 
@@ -1136,6 +1227,13 @@ class JiraReader:
                 groups[row["licenseRoleName"]].append(row["groupId"])
         return groups
 
+    def entrance(self) -> tuple[str, ...]:
+        """The groups whose people may log in, by the name :meth:`groups` gives them: those with
+        access to any application. Whoever is in none of them reads nothing in Jira, whatever
+        else it says of them. Empty when the backup does not say who may, which is not "all"."""
+        names = (name for groups in self._application_groups.values() for name in groups)
+        return tuple(dict.fromkeys(self._group(name).value for name in names))
+
     def _group(self, name: str) -> Holder:
         """A group as it is written where it is described: names are the same in any case."""
         return Holder(HolderKind.GROUP, self._group_names.get(name.lower(), name))
@@ -1151,7 +1249,10 @@ class JiraReader:
             case "applicationRole":
                 if value is None:
                     return (Holder(HolderKind.LOGGED_IN),)
-                return tuple(map(self._group, self._application_groups.get(value, ()))) or _NOBODY
+                if value not in self._applications:
+                    groups = map(self._group, self._application_groups.get(value, ()))
+                    self._applications[value] = tuple(dict.fromkeys(groups)) or _NOBODY
+                return self._applications[value]
             case "user" if value:
                 # A key and only a key: a new person may have the name of one who left.
                 return (Holder(HolderKind.USER, value),)
@@ -1214,6 +1315,14 @@ class JiraReader:
         }
 
     @cached_property
+    def _scheme_levels(self) -> dict[str | None, list[str]]:
+        found: dict[str | None, list[str]] = defaultdict(list)
+        for key, row in self._items("SchemeIssueSecurityLevels"):
+            if row.get("scheme") is not None:
+                found[row["scheme"]].append(key)
+        return found
+
+    @cached_property
     def _actors(self) -> dict[str, tuple[RoleActor, ...]]:
         """Who is in the roles of each project. Those without a project are what a new project
         starts with, and count for none."""
@@ -1268,15 +1377,37 @@ class JiraReader:
                 workflows={kind: self._workflow_of(key, kind) for kind in its_types},
             )
 
+    def last_numbers(self) -> dict[str, int]:
+        """The last number each project gave to an issue, by the id of the project: the next one
+        is new, and those of issues that were deleted or moved are not given again. A project
+        the backup says nothing of is not there.
+
+        Jira keeps a counter, and it may be behind the issues: the highest of the two holds."""
+        last: dict[str, int] = {}
+
+        def seen(project: str | None, number: int | None) -> None:
+            if project in self._projects and number is not None and number > 0:
+                last[project] = max(number, last.get(project, 0))
+
+        for project, row in self._projects.items():
+            seen(project, _int(row.get("counter")))
+        for project, number in self._index.rows(
+            "SELECT project, max(number) FROM issue GROUP BY project"
+        ):
+            seen(str(project), number)
+        # An issue that went elsewhere took its number with it, also if it is gone from there.
+        owners = {old: project for project, keys in self._old_project_keys.items() for old in keys}
+        owners |= {row["key"]: project for project, row in self._projects.items() if row.get("key")}
+        for (key,) in self._index.rows("SELECT key FROM moved"):
+            project_key, _, number = (key or "").rpartition("-")
+            seen(owners.get(project_key), _int(number))
+        return last
+
     def _project_levels(self, project_id: str) -> tuple[SecurityLevel, ...]:
         """Those of its scheme, and those its issues have: a level of a scheme it had before
         still holds, and so do the ones made here."""
         scheme = self._scheme("IssueSecurityScheme", project_id)
-        found = {
-            key: self._levels[key]
-            for key, row in self._items("SchemeIssueSecurityLevels")
-            if scheme is not None and row.get("scheme") == scheme
-        }
+        found = {key: self._levels[key] for key in self._scheme_levels.get(scheme, ())}
         query = "SELECT id, name, holders FROM level WHERE project = ? ORDER BY id"
         for key, name, holders in self._index.rows(query, (_int(project_id),)):
             found[key] = SecurityLevel(
@@ -1377,7 +1508,10 @@ class JiraReader:
         )
 
     def fields(self) -> Iterator[Field]:
-        """The custom fields. Those of the system are attributes of ``Issue`` and not here."""
+        """The custom fields. Those of the system are attributes of ``Issue`` and not here.
+
+        An option says in ``projects`` which projects have it: None is all of them, and without
+        the key the backup does not say. The options of a project are for who reads it."""
         options: dict[str, list[tuple[tuple[int, ...], dict[str, Any]]]] = defaultdict(list)
         for key, row in self._items("CustomFieldOption"):
             place = (_int(row.get("customfieldconfig")) or 0, _int(row.get("sequence")) or 0)
@@ -1389,6 +1523,9 @@ class JiraReader:
                 # The same field may have other options in other projects.
                 "context": row.get("customfieldconfig") or None,
             }
+            context = (f"{_CUSTOM}{row.get('customfield')}", option["context"])
+            if context in self._contexts:
+                option["projects"] = self._contexts[context]
             options[row.get("customfield") or ""].append((place, option))
         for number, row in self._fields.items():
             found = sorted(options[str(number)], key=lambda item: item[0])
@@ -1399,6 +1536,63 @@ class JiraReader:
                 description=row.get("description") or None,
                 options=tuple(option for _, option in found),
             )
+
+    @cached_property
+    def _contexts(self) -> dict[tuple[str, str | None], list[str] | None]:
+        """The projects each set of options is for, by field and set. A set for all of them is
+        for those only that have none of their own; one nobody says it of is not here."""
+        named: dict[tuple[str, str], set[str]] = defaultdict(set)
+        everywhere: set[tuple[str, str]] = set()
+        unclear: set[str] = set()
+        for _, row in self._items("ConfigurationContext"):
+            field, scheme = row.get("key") or "", row.get("fieldconfigscheme") or ""
+            project = row.get("project")
+            if project is None and row.get("projectcategory") is None:
+                everywhere.add((field, scheme))
+            elif project:
+                named[field, scheme].add(project)
+            else:
+                # An empty project, or a category: not all, and nobody can say which.
+                unclear.add(field)
+        own: dict[str, set[str]] = defaultdict(set)
+        for (field, _), projects in named.items():
+            own[field] |= projects
+        configurations: dict[str, set[str]] = defaultdict(set)
+        for _, row in self._items("FieldConfigSchemeIssueType"):
+            if row.get("fieldconfiguration") and row.get("fieldconfigscheme"):
+                configurations[row["fieldconfigscheme"]].add(row["fieldconfiguration"])
+        its_projects: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for (field, scheme), projects in named.items():
+            for configuration in configurations.get(scheme, ()):
+                its_projects[field, configuration] |= projects
+        wide = {
+            (field, configuration)
+            for field, scheme in everywhere
+            if field not in unclear
+            for configuration in configurations.get(scheme, ())
+        }
+        found: dict[tuple[str, str | None], list[str] | None] = {}
+        pairs = 0
+        for field, configuration in {**its_projects, **dict.fromkeys(wide)}:
+            projects = its_projects.get((field, configuration), set())
+            if (field, configuration) in wide:
+                if not own[field]:
+                    found[field, configuration] = None
+                    continue
+                projects = projects | (self._projects.keys() - own[field])
+            # In the order they have.
+            found[field, configuration] = sorted(
+                projects & self._projects.keys(), key=self._places.__getitem__
+            )
+            pairs += len(projects)
+            if pairs > _MOST_PAIRS:
+                raise _too_much()
+        return found
+
+    @cached_property
+    def _places(self) -> dict[str, int]:
+        """The projects, each with its place among them."""
+        return {project: place for place, project in enumerate(self._projects)}
 
     @cached_property
     def _broken_descriptors(self) -> dict[str, str]:
@@ -1412,8 +1606,12 @@ class JiraReader:
     @cached_property
     def _descriptors(self) -> dict[str, Descriptor]:
         found: dict[str, Descriptor] = {}
+        length = 0
         for _, row in self._items("Workflow"):
             name = row.get("name") or ""
+            length += len(row.get("descriptor") or "")
+            if length > _MOST_TEXT:
+                raise _too_much()
             try:
                 found[name] = read_descriptor(name, row.get("descriptor") or "")
             except ArchiveRejected:
@@ -1522,7 +1720,27 @@ class JiraReader:
             if not batch:
                 return
             last = (batch[-1][1], batch[-1][0])
-            yield from self._put_together(project_id, project, batch)
+            for some in self._light(batch):
+                yield from self._put_together(project_id, project, some)
+
+    def _light(self, batch: list[tuple]) -> Iterator[list[tuple]]:
+        """The issues of a batch in groups that together have no more rows than fit in memory."""
+        ids = [row[0] for row in batch]
+        several = f"({','.join('?' * len(ids))})"
+        rows: Counter[int] = Counter()
+        for table in ("value", "label", "node", "follower", "moved"):
+            query = f"SELECT issue, count(*) FROM {table} WHERE issue IN {several} GROUP BY issue"
+            for issue, count in self._index.rows(query, ids):
+                rows[issue] += count
+        some: list[tuple] = []
+        total = 0
+        for row in batch:
+            total += rows[row[0]]
+            if some and total > _ROWS_AT_ONCE:
+                yield some
+                some, total = [], rows[row[0]]
+            some.append(row)
+        yield some
 
     def _put_together(
         self, project_id: str, project: dict[str, Any], batch: list[tuple]
@@ -1554,11 +1772,20 @@ class JiraReader:
                 labels[issue].append(label)
             else:
                 fields[issue].setdefault(f"{_CUSTOM}{field}", []).append(label)
-        self._values(ids, several, fields)
-        parents = self._parents(ids, several, fields)
+        values = self._values(ids, several)
+        parents, told = self._parents(ids, several)
         old_keys = self._old_project_keys.get(project_id, ())
         for issue, number, level, archived, data in batch:
-            row = json.loads(_unpack(data))
+            texts = _Texts()
+            row = json.loads(texts(data) or "")
+            its_fields = fields.pop(issue, {})
+            # Unpacked now, and not those of all the others with them.
+            for name, made in values.pop(issue, {}).items():
+                value = made(texts)
+                if value is not None and value != []:
+                    its_fields[name] = value
+            for name, key in told.get(issue, ()):
+                its_fields.setdefault(name, key)
             kind = row.get("type") or ""
             its_nodes = {
                 name: tuple(dict.fromkeys(nodes.get((issue, name), ())))
@@ -1597,7 +1824,7 @@ class JiraReader:
                 time_spent=_int(row.get("timespent")),
                 votes=max(_int(row.get("votes")) or 0, len(votes)),
                 watchers=tuple(dict.fromkeys(followers.get((issue, "WatchIssue"), ()))),
-                fields=fields.get(issue, {}),
+                fields=its_fields,
                 former_keys=tuple(old for old in dict.fromkeys(former_keys) if old != key),
                 archived=bool(archived),
             )
@@ -1617,8 +1844,12 @@ class JiraReader:
             for project, keys in found.items()
         }
 
-    def _values(self, ids: list[int], several: str, into: dict[int, dict[str, Any]]) -> None:
-        """The values of the custom fields, each in the form its type has."""
+    def _values(
+        self, ids: list[int], several: str
+    ) -> dict[int, dict[str, Callable[[_Texts], Any]]]:
+        """The values of the custom fields of each issue, each to be put in the form its type
+        has."""
+        found: dict[int, dict[str, Callable[[_Texts], Any]]] = defaultdict(dict)
         rows: dict[tuple[int, int], list[tuple]] = defaultdict(list)
         for issue, field, *value in self._index.rows(
             "SELECT issue, field, parent, text, number, date FROM value"
@@ -1630,42 +1861,45 @@ class JiraReader:
             definition = self._fields.get(field)
             if definition is None:
                 continue
-            value = self._value(definition.get("customfieldtypekey") or "", values)
-            if value is not None and value != []:
-                into[issue][f"{_CUSTOM}{field}"] = value
+            kind = definition.get("customfieldtypekey") or ""
+            found[issue][f"{_CUSTOM}{field}"] = functools.partial(self._value, kind, values)
         ranks = f"SELECT issue, field, rank FROM ranked WHERE issue IN {several}"
         for issue, field, rank in self._index.rows(ranks, ids):
             if field in self._fields and rank:
-                into[issue][f"{_CUSTOM}{field}"] = rank
+                found[issue][f"{_CUSTOM}{field}"] = functools.partial(_same, rank)
+        return found
 
-    def _value(self, kind: str, rows: list[tuple]) -> Any:
+    def _value(self, kind: str, rows: list[tuple], texts: _Texts) -> Any:
         if kind == f"{_TYPES}cascadingselect":
             # The first choice has no parent, the second has the first as its own.
             chosen = [
-                _unpack(text)
+                texts(text)
                 for _, text, _, _ in sorted(rows, key=lambda row: row[0] is not None)
                 if text
             ]
             return chosen[:2]
-        values = []
+        found: dict[Any, None] = {}
         for _, text, number, date in rows:
             if date:
                 value = _day(date) if kind == f"{_TYPES}datepicker" else _iso(self._at(date))
             elif number is not None:
                 value = str(int(number)) if kind in _IDS else number
             else:
-                value = _unpack(text)
-            if value is not None and value != "" and value not in values:
-                values.append(value)
+                value = texts(text)
+            if value is not None and value != "":
+                found[value] = None
+        values = list(found)
         if kind in _LISTS or len(values) > 1:
             return values
         return values[0] if values else None
 
     def _parents(
-        self, ids: list[int], several: str, fields: dict[int, dict[str, Any]]
-    ) -> dict[int, str]:
-        """The issue each is a sub-task of. An epic, and the parent of a plan, are fields."""
+        self, ids: list[int], several: str
+    ) -> tuple[dict[int, str], dict[int, list[tuple[str, str]]]]:
+        """The issue each is a sub-task of, and what the other issues above it, an epic and the
+        parent of a plan, are in: a field has no value of its own when it says it so."""
         parents: dict[int, str] = {}
+        told: dict[int, list[tuple[str, str]]] = defaultdict(list)
         subtask, epic = self._styled(_SUBTASK_STYLE), self._styled(_EPIC_STYLE)
         query = (
             "SELECT link.target, link.source, link.type, issue.project, issue.number FROM link"
@@ -1676,7 +1910,7 @@ class JiraReader:
                 parents.setdefault(issue, str(parent))
             elif kind in epic:
                 for name in self._epic_names:
-                    fields[issue].setdefault(name, self._key_of(project, number))
+                    told[issue].append((name, self._key_of(project, number)))
         plans = self._of_type(_PARENT_LINK)
         if plans:
             query = (
@@ -1685,8 +1919,8 @@ class JiraReader:
             )
             for issue, project, number in self._index.rows(query, ids):
                 for name in plans:
-                    fields[issue].setdefault(name, self._key_of(project, number))
-        return parents
+                    told[issue].append((name, self._key_of(project, number)))
+        return parents, told
 
     def _key_of(self, project: int, number: int) -> str:
         return f"{self._projects.get(str(project), {}).get('key') or project}-{number}"
@@ -1759,13 +1993,14 @@ class JiraReader:
             " id IN (SELECT comment FROM internal) FROM comment WHERE issue = ?"
             " ORDER BY created, id"
         )
+        texts = _Texts()
         for key, author, created, updated, group, role, body, internal in self._index.rows(
             query, (_int(issue_id),)
         ):
             visible = self._visible(group, role)
             if internal:
                 visible = self._agents if visible in (None, self._agents) else _NOBODY[0]
-            text = _unpack(body) or ""
+            text = texts(body) or ""
             yield IssueComment(
                 id=str(key),
                 at=self._at(created),
@@ -1781,6 +2016,7 @@ class JiraReader:
             "SELECT id, author, started, seconds, grp, role, body FROM worklog WHERE issue = ?"
             " ORDER BY started, id"
         )
+        texts = _Texts()
         for key, author, started, seconds, group, role, body in self._index.rows(
             query, (_int(issue_id),)
         ):
@@ -1789,7 +2025,7 @@ class JiraReader:
                 at=self._at(started),
                 by=author,
                 seconds=seconds,
-                note=self._text(_unpack(body), *where, "worklog"),
+                note=self._text(texts(body), *where, "worklog"),
                 visible_to=self._visible(group, role),
             )
 
@@ -1799,8 +2035,9 @@ class JiraReader:
             " FROM edit JOIN change ON change.edit = edit.id WHERE edit.issue = ?"
             " ORDER BY edit.created, edit.id, change.id"
         )
+        texts = _Texts()
         for group, author, created, field, *values in self._index.rows(query, (_int(issue_id),)):
-            old, new, old_id, new_id = map(_unpack, values)
+            old, new, old_id, new_id = map(texts, values)
             yield Change(str(group), self._at(created), author, field, old, new, old_id, new_id)
 
     def links(self) -> Iterator[IssueLink]:
@@ -1940,6 +2177,10 @@ class JiraReader:
             yield Lost(code, subject, json.loads(detail), severity)
 
 
+def _same(value: Any, _: _Texts) -> Any:
+    return value
+
+
 def _component(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "project": row.get("project"),
@@ -1960,10 +2201,7 @@ def _column_name(name: str) -> str:
 
 def _script_settings(key: str, value: str | None) -> Iterator[dict[str, Any]]:
     """What ScriptRunner keeps under one key: often a list, one item for each script."""
-    try:
-        found = json.loads(value or "")
-    except ValueError:
-        found = None
+    found = _json(value)
     entries = found if isinstance(found, list) else [found]
     named = [entry for entry in entries if isinstance(entry, dict)]
     if not named:
@@ -2022,6 +2260,8 @@ class _Settling:
         self.loader = loader
         # The workflows that might say who browses, for all that can be read of them.
         self.unread: set[str] = set()
+        # The same few groups are asked for each level.
+        self._members = functools.lru_cache(maxsize=32)(reader._members)
 
     def lose(self, code: str, subject: str, severity: str = "changed", **detail: Any) -> None:
         self.index.add("lost", (code, subject, json.dumps(detail), severity))
@@ -2032,6 +2272,7 @@ class _Settling:
         index.set("version", _property(index, "jira.version"))
         self.zone(timezone)
         self.loader.finish()
+        self.measure()
         last = index.one(
             "SELECT max(at) FROM (SELECT max(updated) AS at FROM issue UNION ALL"
             " SELECT max(updated) FROM comment UNION ALL SELECT max(created) FROM edit)"
@@ -2047,6 +2288,50 @@ class _Settling:
         self.fields()
         self.extensions()
         self.rest()
+
+    def measure(self) -> None:
+        """Refuses what is small in the file and has no end once one thing meets another."""
+        reader, one = self.reader, self.index.one
+        counted = " UNION ALL ".join(
+            f"SELECT max(n) AS n FROM (SELECT count(*) AS n FROM {table} GROUP BY {column})"
+            for table, column in _OF_AN_ISSUE
+        )
+        most = one(f"SELECT max(n) FROM ({counted})")[0] or 0
+        pairs = one("SELECT count(*) FROM (SELECT DISTINCT project, type FROM issue)")[0]
+        types = pairs + sum(len(reader._types_of(project)) for project in reader._projects)
+        groups = sum(map(len, reader._application_groups.values()))
+        named = one(
+            "SELECT count(*) FROM item WHERE kind IN ('SchemePermissions', 'SchemeIssueSecurities')"
+            " AND json_extract(data, '$.type') = 'applicationRole'"
+        )[0]
+        keys = max(map(len, reader._old_project_keys.values()), default=0)
+        if (
+            most > _MOST_ROWS
+            or max(types, groups * named) > _MOST_PAIRS
+            or keys > _MOST_OLD_KEYS
+            or len(reader._directories) > _MOST_DIRECTORIES
+            or len(reader._link_types) > _MOST_LINK_TYPES
+            or self._nested_too_much()
+        ):
+            raise _too_much()
+
+    def _nested_too_much(self) -> bool:
+        """Whether groups in groups name many more people than the backup does: one inside the
+        other, each has those of all the ones below."""
+        nested = list(self.reader._nested)
+        if not nested:
+            return False
+        marks = ",".join("?" * len(nested))
+        most = _MOST_ROWS + _NESTED_TIMES * self.index.one("SELECT count(*) FROM member")[0]
+        query = (
+            "WITH RECURSIVE inside (directory, root, name) AS ("
+            f" SELECT DISTINCT directory, parent, parent FROM member WHERE directory IN ({marks})"
+            " UNION SELECT inside.directory, root, child FROM inside CROSS JOIN member"
+            "  ON parent = inside.name AND member.directory = inside.directory AND nested)"
+            " SELECT count(*) FROM (SELECT 1 FROM inside CROSS JOIN member"
+            "  ON parent = inside.name AND member.directory = inside.directory LIMIT ?)"
+        )
+        return self.index.one(query, (*nested, most + 1))[0] > most
 
     def zone(self, wanted: str | None) -> None:
         name, known = (wanted, True) if wanted else _zone(self.index)
@@ -2170,16 +2455,16 @@ class _Settling:
         """Gives each issue the level that says who reads it, when that of Jira does not say
         all of it, and lists the levels of each project that its issues have."""
         rules = self._status_rules()
-        self.index.script(
-            "CREATE TABLE restricted (issue INTEGER PRIMARY KEY, rules TEXT) WITHOUT ROWID"
-        )
-        for number, rule in enumerate(rules):
-            self._mark(number, rule)
+        self._mark(rules)
         self.index.script("DROP TABLE follows")
         query = (
             "SELECT project, level, archived, rules, count(*) FROM issue"
             " LEFT JOIN restricted ON restricted.issue = issue.id"
             " WHERE level IS NOT NULL OR archived OR rules IS NOT NULL GROUP BY 1, 2, 3, 4"
+        )
+        self.index.script(
+            "CREATE TABLE given (project INTEGER, level TEXT, archived INTEGER, rules TEXT,"
+            " made TEXT)"
         )
         counts: Counter[tuple[str, int, str]] = Counter()
         for project, level, archived, numbers, count in list(self.index.rows(query)):
@@ -2187,11 +2472,7 @@ class _Settling:
             made, name, holders = self._level(str(project), level, bool(archived), these)
             self.index.add("level", (project, made, name, holders))
             if made != level:
-                self.index.run(
-                    "UPDATE issue SET level = ? WHERE project = ? AND level IS ? AND archived = ?"
-                    " AND (SELECT rules FROM restricted WHERE issue = issue.id) IS ?",
-                    (made, project, level, archived, numbers),
-                )
+                self.index.add("given", (project, level, archived, numbers, made))
             if archived:
                 counts["issue.archived", project, ""] += count
             if level is not None and level not in self.reader._levels:
@@ -2199,7 +2480,16 @@ class _Settling:
             for rule in these:
                 code = "browse_by_status" if rule.status is not None else "browse_unknown"
                 counts[f"workflow.{code}", project, rule.id] += count
-        self.index.script("DROP TABLE restricted")
+        # All at once: one by one, each would look at all the issues of its project.
+        self.index.script("CREATE INDEX given_all ON given (project, level, archived, rules)")
+        self.index.run(
+            "UPDATE issue SET level = coalesce((SELECT made FROM given WHERE"
+            " given.project = issue.project AND given.level IS issue.level"
+            " AND given.archived = issue.archived AND given.rules IS"
+            " (SELECT rules FROM restricted WHERE issue = issue.id)), level)"
+            " WHERE archived OR id IN (SELECT issue FROM restricted)"
+        )
+        self.index.script("DROP TABLE given; DROP TABLE restricted")
         by_id = {rule.id: rule for rule in rules}
         for (code, project, what), count in counts.items():
             detail: dict[str, Any] = {"count": count}
@@ -2212,26 +2502,42 @@ class _Settling:
                     detail |= {"status": self._status_names.get(rule.status), "fixed_list": True}
             self.lose(code, f"project:{project}", **detail)
 
-    def _mark(self, number: int, rule: _StatusRule) -> None:
-        """Notes which issues a rule is for."""
-        params: list[Any] = [str(number)]
-        if rule.subtasks:
-            types = self.reader._styled(_SUBTASK_STYLE)
-            chosen = (
-                "SELECT DISTINCT target, ? FROM link JOIN issue ON issue.id = link.source"
-                f" WHERE link.type IN ({','.join('?' * len(types))}) AND"
-            )
-            params += types
-        else:
-            chosen = "SELECT id, ? FROM issue WHERE"
-        if rule.status is not None:
-            chosen += " issue.status = ? AND"
-            params.append(rule.status)
-        self.index.run(
-            f"INSERT INTO restricted {chosen} {_FOLLOWED} IS ?"
-            " ON CONFLICT (issue) DO UPDATE SET rules = rules || ',' || excluded.rules",
-            (*params, rule.workflow),
+    def _mark(self, rules: list[_StatusRule]) -> None:
+        """Notes which rules are for each issue, in one pass whatever their number."""
+        self.index.script(
+            "CREATE TABLE rule (number INTEGER PRIMARY KEY, workflow TEXT, status TEXT,"
+            " subtasks INTEGER);"
+            "CREATE TABLE marked (issue INTEGER, number INTEGER, PRIMARY KEY (issue, number))"
+            " WITHOUT ROWID;"
+            "CREATE TABLE restricted (issue INTEGER PRIMARY KEY, rules TEXT) WITHOUT ROWID"
         )
+        for number, rule in enumerate(rules):
+            self.index.add("rule", (number, rule.workflow, rule.status, int(rule.subtasks)))
+        self.index.script("CREATE INDEX rule_of ON rule (workflow, status, subtasks)")
+        if rules:
+            types = list(self.reader._styled(_SUBTASK_STYLE))
+            parents = f"link.type IN ({','.join('?' * len(types))})"
+            followed = f"SELECT id, status, {_FOLLOWED} AS workflow FROM issue"
+            self.index.script(f"CREATE TABLE followed AS {followed}")
+            self.index.script("CREATE UNIQUE INDEX followed_id ON followed (id)")
+            for status in ("rule.status = followed.status", "rule.status IS NULL"):
+                of_it = f"JOIN rule ON rule.workflow IS followed.workflow AND {status}"
+                self.index.run(
+                    f"INSERT INTO marked SELECT followed.id, number FROM followed {of_it}"
+                    " AND NOT subtasks"
+                )
+                self.index.run(
+                    "INSERT OR IGNORE INTO marked SELECT link.target, number FROM link"
+                    f" JOIN followed ON followed.id = link.source {of_it} AND subtasks"
+                    f" WHERE {parents}",
+                    types,
+                )
+            self.index.script("DROP TABLE followed")
+            self.index.run(
+                "INSERT INTO restricted SELECT issue, group_concat(number) FROM"
+                " (SELECT issue, number FROM marked ORDER BY issue, number) GROUP BY issue"
+            )
+        self.index.script("DROP TABLE marked; DROP TABLE rule")
 
     def _status_rules(self) -> list[_StatusRule]:
         """The statuses whose workflow says who browses, for the issue and for its sub-tasks,
@@ -2310,10 +2616,15 @@ class _Settling:
             for grant in self.reader._grants(project)
             if grant.permission == _BROWSE_ARCHIVE
         }
-        for _, row in self.reader._items("GlobalPermissionEntry"):
-            if row.get("permission") == _BROWSE_ARCHIVE and row.get("group_id"):
-                found[self.reader._group(row["group_id"])] = None
-        return tuple(found) or _NOBODY
+        return tuple(found | self._site_archive_readers) or _NOBODY
+
+    @cached_property
+    def _site_archive_readers(self) -> dict[Holder, None]:
+        return {
+            self.reader._group(row["group_id"]): None
+            for _, row in self.reader._items("GlobalPermissionEntry")
+            if row.get("permission") == _BROWSE_ARCHIVE and row.get("group_id")
+        }
 
     def _both(
         self, project: str, one: tuple[Holder, ...], other: tuple[Holder, ...]
@@ -2327,7 +2638,8 @@ class _Settling:
         for first, second in ((one, other), (other, one)):
             if anyone in first:
                 return second
-        both = {holder: None for holder in one if holder in other and holder != _NOBODY[0]}
+        there = frozenset(other)
+        both = {holder: None for holder in one if holder in there and holder != _NOBODY[0]}
         # Who is on both sides by a different name: only people and groups are known now.
         mine, theirs = self._keys(project, one), self._keys(project, other)
         already = self._keys(project, tuple(both))
@@ -2342,7 +2654,7 @@ class _Settling:
                 case HolderKind.USER:
                     keys.add(holder.value)
                 case HolderKind.GROUP:
-                    keys |= self.reader._members(holder.value)
+                    keys |= self._members(holder.value)
                 case HolderKind.PROJECT_LEAD:
                     keys.update(filter(None, [self.reader._projects.get(project, {}).get("lead")]))
                 case HolderKind.PROJECT_ROLE:
@@ -2357,8 +2669,10 @@ class _Settling:
     def holders(self) -> None:
         reader = self.reader
         unknown: Counter[tuple[str, str, str]] = Counter()
-        named: set[str] = set()
+        named: set[str] = set(reader.entrance())
         people: set[str] = set()
+        if not named:
+            self.lose("application.access_unknown", "site")
         for project in reader._projects:
             if self.reader._scheme("PermissionScheme", project) is None:
                 two = reader._has_scheme("PermissionScheme", project)
@@ -2458,6 +2772,12 @@ class _Settling:
             " AND (stored.folder = expected.folder OR stored.size = attachment.size)"
             " ORDER BY stored.folder IS NOT expected.folder, stored.apart, stored.path LIMIT 1)"
         )
+        # What is there is as large as the archive says, whatever is written of it.
+        self.index.run(
+            "UPDATE attachment SET size = (SELECT size FROM stored WHERE stored.id = attachment.id"
+            " AND stored.apart = attachment.apart AND stored.path = attachment.path)"
+            " WHERE path IS NOT NULL"
+        )
         missing = (
             "FROM attachment JOIN issue ON issue.id = attachment.issue JOIN folder USING (project)"
         )
@@ -2524,15 +2844,22 @@ class _Settling:
         selects = [
             n for n, row in reader._fields.items() if row.get("customfieldtypekey") in _SELECTS
         ]
+        self.index.script("CREATE TABLE chosen_from (field INTEGER PRIMARY KEY)")
         for number in selects:
-            query = "SELECT text, count(*) FROM value WHERE field = ? GROUP BY text"
-            gone = sum(
-                count
-                for option, count in self.index.rows(query, (number,))
-                if _unpack(option) not in options
-            )
-            if gone:
-                self.lose("field.option_missing", f"field:{_CUSTOM}{number}", values=gone)
+            self.index.add("chosen_from", (number,))
+        # One pass for all of them: the values are many.
+        query = (
+            "SELECT field, text, count(*) FROM value"
+            " WHERE field IN (SELECT field FROM chosen_from) GROUP BY field, text"
+        )
+        gone: Counter[int] = Counter()
+        for number, option, count in self.index.rows(query):
+            if _unpack(option) not in options:
+                gone[number] += count
+        self.index.script("DROP TABLE chosen_from")
+        for number in selects:
+            if gone[number]:
+                self.lose("field.option_missing", f"field:{_CUSTOM}{number}", values=gone[number])
 
     def extensions(self) -> None:
         """What the apps add: names, and where they are, for somebody to look at them."""

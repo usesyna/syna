@@ -3,9 +3,22 @@
 import hmac
 import json
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Uuid, all_, delete, func, inspect, literal, null, select, update
+from sqlalchemy import (
+    Uuid,
+    all_,
+    and_,
+    delete,
+    exists,
+    func,
+    inspect,
+    literal,
+    null,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
@@ -17,17 +30,26 @@ from syna.auth.models import User
 from syna.config import get_settings
 from syna.db import matches_ids
 from syna.errors import ApiError
+from syna.files.models import MemoryFile
 from syna.memory import service as memory
 from syna.memory.content import Provenance
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
 from syna.notifications import registry
 from syna.pages import dependencies, service
-from syna.pages.models import PRIVATE_PAGE_KINDS, ContentDependency, Page, PageKind
+from syna.pages.models import (
+    PRIVATE_PAGE_KINDS,
+    ContentDependency,
+    Page,
+    PageKind,
+    PageReference,
+    ReferenceTarget,
+)
 from syna.pages.schemas import (
     PageAudienceMember,
     PagePrivacy,
     PagePrivacyChange,
+    PagePrivacyOrigin,
     PagePrivacyPreview,
     PrivatePagePerson,
 )
@@ -40,7 +62,11 @@ from syna.workspaces.models import Role, Workspace, WorkspaceMember
 
 async def details(session: AsyncSession, found: service.PageAccess) -> PagePrivacy:
     page = found.page
-    audience = await session.get(Audience, page.audience_id) if page.audience_id else None
+    audience = (
+        await session.get(Audience, page.audience_id, options=[undefer(Audience.origin)])
+        if page.audience_id
+        else None
+    )
     overview = permissions.workspace_access_overview(page.workspace_id).subquery()
     rows = (
         await session.execute(
@@ -65,6 +91,7 @@ async def details(session: AsyncSession, found: service.PageAccess) -> PagePriva
             )
             for row in rows
         ],
+        origin=PagePrivacyOrigin(**audience.origin) if audience and audience.origin else None,
     )
 
 
@@ -103,8 +130,15 @@ async def change(
         raise ApiError(
             403, "page.private_clearance", "Changing tree sharing requires full clearance"
         )
-    if page.parent_id and await session.scalar(
+    above = page.parent_id and await session.scalar(
         select(Page.audience_id).where(Page.id == page.parent_id)
+    )
+    # One that is already for fewer people than the private page it is in may be for others of
+    # those, and never for anybody else.
+    if above and not (
+        page.audience_id not in (None, above)
+        and change.mode == "members"
+        and {*change.member_ids, actor} <= await audiences.list_audience_members(session, above)
     ):
         raise ApiError(
             409,
@@ -141,7 +175,10 @@ async def change(
         raise ApiError(
             409, "page.private_tree", "Sharing requires a tree of documents with the same audience"
         )
-    if any(row.cover_attachment_id or attachment_ids(row.content_json) for row in rows):
+    files = {file for row in rows for file in attachment_ids(row.content_json)}
+    if any(row.cover_attachment_id for row in rows) or files - await _following(
+        session, [row.id for row in rows], files
+    ):
         raise ApiError(409, "page.private_files", "Remove project files before changing privacy")
 
     if change.mode == "project" or wanted - current:
@@ -228,6 +265,7 @@ async def change(
     if not locked:
         raise ApiError(409, "page.private_ineligible", "The selected owner has left the workspace")
     found = await service.get_page(session, found.principal, page.id, Role.EDITOR, in_trash=False)
+    page_was_kept = page.audience_id is not None
     audience_id = None
     if change.mode != "project":
         shared_elsewhere = page.audience_id and await session.scalar(
@@ -238,6 +276,10 @@ async def change(
         if page.audience_id and not shared_elsewhere:
             await audiences.set_audience_members(session, page.audience_id, wanted)
             audience_id = page.audience_id
+            # It is for who was chosen here now, and not for who it was kept for before it came.
+            await session.execute(
+                update(Audience).where(Audience.id == audience_id).values(origin=None)
+            )
         else:
             audience = await audiences.create_audience(
                 session, page.workspace_id, wanted, page_owner_id=owner_id
@@ -261,6 +303,8 @@ async def change(
         retire_conflicts=True,
         writer=Provenance.of(found.principal),
     )
+    if page_was_kept and audience_id is not None and current - wanted:
+        ids += await _narrow_inside(session, page, current - wanted, Provenance.of(found.principal))
     await events.emit(
         session,
         "page.change_privacy",
@@ -289,6 +333,33 @@ async def change(
             realtime.to_users(recipients[start : start + 100], workspace_id=page.workspace_id),
         )
     return preview
+
+
+async def _following(
+    session: AsyncSession, page_ids: list[uuid.UUID], files: set[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of these files, those that came from another product with one of these pages, and that no
+    other page shows: they are read by who reads their page, whatever becomes of it
+    (``imports.service``)."""
+    from syna.imports.models import ImportAsset
+
+    if not files:
+        return set()
+    return set(
+        await session.scalars(
+            select(ImportAsset.attachment_id).where(
+                matches_ids(ImportAsset.attachment_id, files),
+                matches_ids(ImportAsset.page_id, page_ids),
+                ImportAsset.atlassian_import_id.is_not(None),
+                ~exists().where(MemoryFile.attachment_id == ImportAsset.attachment_id),
+                ~exists().where(
+                    PageReference.target_id == ImportAsset.attachment_id,
+                    PageReference.target_type == ReferenceTarget.ATTACHMENT,
+                    PageReference.page_id.not_in(page_ids),
+                ),
+            )
+        )
+    )
 
 
 async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
@@ -656,7 +727,150 @@ events.subscribe(
 )
 
 
+def brought_in():
+    """Whether pages kept in ``Audience`` came from another product."""
+    from syna.atlassian_import.models import AtlassianObject
+
+    return exists().where(
+        Page.audience_id == Audience.id,
+        Page.workspace_id == Audience.workspace_id,
+        AtlassianObject.target_id == Page.id,
+    )
+
+
+async def _next_owners(
+    session: AsyncSession, workspace_id: uuid.UUID, audience_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Of the members of each audience, the one who does most in the project of its pages."""
+    overview = permissions.workspace_access_overview(workspace_id).subquery()
+    projects = (
+        select(Page.audience_id, Page.project_id)
+        .where(matches_ids(Page.audience_id, audience_ids))
+        .distinct()
+        .subquery()
+    )
+    ranks = {role: rank for rank, role in enumerate((Role.OWNER, Role.ADMIN, Role.EDITOR))}
+    rows = await session.execute(
+        select(AudienceMember.audience_id, AudienceMember.user_id, overview.c.role)
+        .outerjoin(projects, projects.c.audience_id == AudienceMember.audience_id)
+        .outerjoin(
+            overview,
+            and_(
+                overview.c.user_id == AudienceMember.user_id,
+                overview.c.project_id == projects.c.project_id,
+            ),
+        )
+        .where(matches_ids(AudienceMember.audience_id, audience_ids))
+    )
+    found = sorted((id, ranks.get(role, len(ranks)), user_id) for id, user_id, role in rows)
+    # The first of each: a dictionary keeps the last one it is given.
+    return {id: user_id for id, _, user_id in reversed(found)}
+
+
+async def _hand_over(session: AsyncSession, event: events.Event) -> None:
+    """What came from another product was never of one person alone: when who may share it
+    leaves, that passes to another of its readers and the page stays open to all of them."""
+    from syna.atlassian_import.models import AtlassianReader
+
+    gone = uuid.UUID(str(event.target_id))
+    left = list(
+        await session.scalars(
+            select(Audience)
+            .where(
+                Audience.workspace_id == event.workspace_id,
+                Audience.page_owner_id == gone,
+                Audience.row_id.is_(None),
+                Audience.closed_at.is_(None),
+                brought_in(),
+            )
+            .order_by(Audience.id)
+            .with_for_update()
+        )
+    )
+    if not left:
+        return
+    ids = [audience.id for audience in left]
+    await session.execute(
+        delete(AudienceMember).where(
+            matches_ids(AudienceMember.audience_id, ids), AudienceMember.user_id == gone
+        )
+    )
+    owners = await _next_owners(session, event.workspace_id, ids)
+    # Those who read it there and are not here yet: the first to come may share it.
+    awaited = set(
+        await session.scalars(
+            select(AtlassianReader.audience_id).where(matches_ids(AtlassianReader.audience_id, ids))
+        )
+    )
+    for audience in left:
+        if audience.id in owners or audience.id in awaited:
+            audience.page_owner_id = owners.get(audience.id)
+    await session.flush()
+
+
+async def _narrow_inside(
+    session: AsyncSession, page: Page, lost: set[uuid.UUID], writer: Provenance
+) -> list[uuid.UUID]:
+    """What came from another product and is, in this page, for fewer people than it: who does
+    not read the page any more does not read that either. Returns the pages changed. One that
+    only they read is left to them."""
+    tree = service._subtree(page.id)
+    found: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for audience_id, page_id in await session.execute(
+        select(Page.audience_id, Page.id)
+        .join(Audience, Audience.id == Page.audience_id)
+        .where(
+            Page.id.in_(select(tree.c.id)),
+            Page.audience_id != page.audience_id,
+            Audience.row_id.is_(None),
+            Audience.closed_at.is_(None),
+            brought_in(),
+        )
+        .order_by(Page.audience_id, Page.id)
+    ):
+        found.setdefault(audience_id, []).append(page_id)
+    changed = []
+    for audience_id, page_ids in found.items():
+        members = await audiences.list_audience_members(session, audience_id)
+        if not members & lost or not members - lost:
+            continue
+        audience = await session.get_one(Audience, audience_id, with_for_update=True)
+        elsewhere = await session.scalar(
+            select(Page.id)
+            .where(Page.audience_id == audience_id, Page.id.not_in(page_ids))
+            .limit(1)
+        )
+        if elsewhere:
+            audience = await audiences.create_audience(
+                session,
+                page.workspace_id,
+                members - lost,
+                page_owner_id=audience.page_owner_id,
+            )
+            await session.execute(
+                update(Page).where(matches_ids(Page.id, page_ids)).values(audience_id=audience.id)
+            )
+        else:
+            await audiences.set_audience_members(session, audience_id, members - lost)
+        if audience.page_owner_id in lost:
+            owners = await _next_owners(session, page.workspace_id, [audience.id])
+            audience.page_owner_id = owners[audience.id]
+            await session.flush()
+        mirrors = await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.kind == MemoryKind.PAGE,
+                matches_ids(MemoryItem.external_id, [str(id) for id in page_ids]),
+            )
+        )
+        await memory.set_audience(
+            session, list(mirrors), audience.id, retire_conflicts=True, writer=writer
+        )
+        changed += page_ids
+    return changed
+
+
 async def close_departed(session: AsyncSession, event: events.Event) -> None:
+    await _hand_over(session, event)
     ids = list(
         await session.scalars(
             update(Audience)

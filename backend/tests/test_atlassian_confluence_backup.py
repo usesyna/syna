@@ -24,6 +24,7 @@ from syna.atlassian_import.archive import (
     fingerprint,
     open_archive,
 )
+from syna.atlassian_import.confluence import backup as backup_module
 from syna.atlassian_import.confluence.backup import ConfluenceBackup, open_backup
 from syna.atlassian_import.model import Content, Holder, HolderKind, Lost, Restriction, Text
 from tests.atlassian_support import START, FakeConfluence, Raw, Ref
@@ -537,6 +538,29 @@ def test_who_may_not_use_the_site_is_not_active(opened) -> None:
     assert all(person.active for person in opened(wiki).people())
 
 
+def test_who_only_administers_the_site_may_not_use_it(opened) -> None:
+    """Nothing says that the permission to administer lets anybody in: they are told apart from
+    who has no permission, and from who had left."""
+    wiki = FakeConfluence()
+    wiki.group("admins", "anna", "bruno")
+    wiki.group("users", "anna")
+    wiki.user("carla")
+    wiki.user("dino", active=False)
+    wiki.permit(None, "ADMINISTRATECONFLUENCE", "group:admins")
+    wiki.permit(None, "SYSTEMADMINISTRATOR", "user:bruno", "user:dino")
+    nobody = opened(wiki)
+    # Nobody is said to come in: the backup does not say it, which is another thing.
+    assert not any(person.active for person in nobody.people())
+    assert entry(nobody, "person.status_unknown").subject == "reason:site_permissions"
+    wiki.permit(None, "USECONFLUENCE", "group:users")
+    backup = opened(wiki)
+    names = {person.key: person.username for person in backup.people()}
+    assert {person.username for person in backup.people() if person.active} == {"anna"}
+    assert entry(backup, "person.only_admin").detail == {"count": 1}
+    assert entry(backup, "person.without_access").detail == {"count": 1}
+    assert {names[key] for key in backup.barred()} == {"bruno", "carla"}
+
+
 def test_a_name_that_is_the_key_of_somebody_else_is_not_them(opened) -> None:
     wiki = FakeConfluence()
     anna = wiki.user("anna")
@@ -1024,6 +1048,20 @@ def test_files_that_are_not_there(opened, tmp_path: Path) -> None:
     assert backup.open_attachment(file, 1).read() == b"found"
 
 
+@pytest.mark.parametrize("folder", ["", "wiki/"])
+def test_a_file_that_is_kept_under_another_name(opened, folder: str) -> None:
+    wiki = FakeConfluence()
+    page = wiki.page(wiki.space("DEV"), "Page")
+    for name in ("here.txt", "gone.txt"):
+        wiki.property(wiki.attach(page, name, None), "FILESTORE_ID", f"id-of-{name}")
+    files = {**wiki.contents(), "attachments/id-of-here.txt": b"kept"}
+    source = zipped(*((f"{folder}{path}", data) for path, data in files.items()))
+    backup = opened(wiki, source=source)
+    gone, here = backup.attachments(page)
+    assert (gone.present, here.present, here.size) == (False, True, 4)
+    assert backup.open_attachment(here.id, here.version).read() == b"kept"
+
+
 def test_dates_are_in_the_time_of_the_server(opened) -> None:
     summer = datetime(2024, 7, 1, 12, 30, tzinfo=UTC)
     wiki = FakeConfluence(timezone="Europe/Rome")
@@ -1156,3 +1194,246 @@ def test_stopping_it_leaves_nothing_behind(tmp_path: Path) -> None:
     with pytest.raises(InterruptedError):
         open_backup(io.BytesIO(wiki.zip()), tmp_path / "index", progress=stop)
     assert not list((tmp_path / "index").glob("*"))
+
+
+# --- Small backups that ask for a lot ---------------------------------------
+
+
+@pytest.fixture
+def asked(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
+    """How many times each table is asked for one row: how long it takes says too little."""
+    counted: Counter[str] = Counter()
+    one = Index.one
+
+    def count(self: Index, sql: str, params: object = ()) -> tuple | None:
+        counted[sql.partition(" FROM ")[2].partition(" ")[0]] += 1
+        return one(self, sql, params)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Index, "one", count)
+    return counted
+
+
+def too_much(open_, wiki: FakeConfluence) -> None:
+    with pytest.raises(ArchiveRejected) as refused:
+        open_(wiki)
+    assert refused.value.code == "atlassian_import.xml_too_complex"
+
+
+def test_pages_without_a_space_are_in_that_of_the_first_above_that_names_one(opened, asked) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    tops = {
+        "here": wiki.page(space, "Top"),
+        "gone": wiki.page("777", "Of a space that is not there", parent=wiki.page(space, "Over")),
+        "none": None,
+    }
+    chains: dict[str, list[str]] = {name: [] for name in tops}
+    for name, above in tops.items():
+        for number in range(100):
+            above = wiki.page(space, f"{name} {number}", None, parent=above)
+            wiki.find(above).fields["space"] = None
+            chains[name].append(above)
+    # Under each other, and in no space.
+    first, *_, last = chains["none"]
+    wiki.find(first).fields["parent"] = Ref("Page", last)
+    asked.clear()
+    backup = opened(wiki)
+    assert asked["content"] < 1000
+    assert set(pages(backup, space)) == {"Top", "Over", *(f"here {n}" for n in range(100))}
+    # It had the readers of a space nobody knows, whatever is above that.
+    assert backup.content(chains["gone"][-1]) is None
+    assert told(backup)["page.space_missing"] == 201
+
+
+def test_pages_under_many_in_the_trash_keep_the_restrictions_of_all(opened, asked) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    above = top = wiki.page(space, "Top")
+    kept: list[set[str]] = []
+    expected = {}
+    for number in range(60):
+        above = wiki.page(space, f"Thrown {number}", None, parent=above, status="deleted")
+        if number % 3 == 0:
+            wiki.restrict(above, "view", f"group:g{number}")
+            kept = [{f"group:g{number}"}, *kept]
+        for twin in "ab":
+            wiki.page(space, f"Child {number}{twin}", None, parent=above)
+            expected[f"Child {number}{twin}"] = kept
+    asked.clear()
+    backup = opened(wiki)
+    assert asked["content"] < 300
+    found = pages(backup, space)
+    assert {title: holders(page) for title, page in found.items() if title != "Top"} == expected
+    assert {page.parent_id for page in found.values()} == {None, top}
+
+
+def test_restrictions_that_multiply_are_refused(opened, monkeypatch: pytest.MonkeyPatch) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    above = None
+    for number in range(20):
+        above = wiki.page(space, f"Thrown {number}", None, parent=above, status="deleted")
+        wiki.restrict(above, "view", f"group:g{number}")
+    for number in range(20):
+        wiki.page(space, f"Child {number}", None, parent=above)
+    assert all(len(page.restrictions) == 20 for page in opened(wiki).contents(space))
+    monkeypatch.setattr(backup_module, "_MOST_ROWS", 300)
+    # Refused, and never opened with some of them.
+    too_much(opened, wiki)
+
+
+def test_a_ring_that_goes_through_the_trash(opened) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    one, two = wiki.page(space, "One"), wiki.page(space, "Two")
+    thrown = wiki.page(space, "Thrown", parent=two, status="deleted")
+    wiki.find(one).fields["parent"] = Ref("Page", thrown)
+    wiki.find(two).fields["parent"] = Ref("Page", one)
+    wiki.restrict(thrown, "view", "group:staff")
+    wiki.restrict(two, "view", "group:two")
+    # And one that is all in the trash, with a page under each.
+    first, second = (wiki.page(space, name, status="deleted") for name in ("First", "Second"))
+    wiki.find(first).fields["parent"] = Ref("Page", second)
+    wiki.find(second).fields["parent"] = Ref("Page", first)
+    wiki.restrict(first, "view", "group:first")
+    wiki.restrict(second, "view", "group:second")
+    wiki.page(space, "Under first", parent=first)
+    wiki.page(space, "Under second", parent=second)
+    found = pages(opened(wiki), space)
+    assert set(found) == {"One", "Two", "Under first", "Under second"}
+    assert found["Two"].parent_id == one
+    assert holders(found["One"]) == [{"group:staff"}, {"group:two"}]
+    assert holders(found["Two"]) == [{"group:two"}]
+    for title in ("Under first", "Under second"):
+        assert found[title].parent_id is None
+        assert sorted(map(sorted, holders(found[title]))) == [["group:first"], ["group:second"]]
+
+
+def test_a_set_that_two_pages_name_and_nobody_has_keeps_both(opened) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    for title in ("One", "Two"):
+        page = wiki.page(space, title)
+        wiki.find(page).fields["contentPermissionSets"] = [Ref("ContentPermissionSet", "77")]
+    backup = opened(wiki)
+    assert [holders(page) for page in backup.contents(space)] == [[{"unknown"}], [{"unknown"}]]
+    assert told(backup)["restriction.incomplete"] == 2
+
+
+def test_the_holders_of_a_restriction_are_read_once_for_all_its_pages(opened) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    thrown = wiki.page(space, "Thrown", status="deleted")
+    wiki.restrict(thrown, "view", *(f"group:g{number}" for number in range(30)))
+    for number in range(5):
+        wiki.page(space, f"Child {number}", parent=thrown)
+    first, *others = opened(wiki).contents(space)
+    (kept,) = first.restrictions
+    assert len(kept.holders) == 30
+    assert all(page.restrictions[0].holders is kept.holders for page in others)
+
+
+@pytest.mark.parametrize("said", [True, None])
+def test_groups_in_groups_that_multiply_are_refused(
+    opened, monkeypatch: pytest.MonkeyPatch, said: bool | None
+) -> None:
+    def chain(people: int) -> FakeConfluence:
+        wiki = FakeConfluence()
+        wiki.directory(nested=said)
+        wiki.group("g0", *(f"u{number}" for number in range(people)))
+        for number in range(1, 30):
+            wiki.group(f"g{number}", groups=[f"g{number - 1}"])
+        return wiki
+
+    groups = {group.name: group.members for group in opened(chain(2)).groups()}
+    assert len(groups["g29"]) == (2 if said else 0)
+    monkeypatch.setattr(backup_module, "_NESTED_TIMES", 1)
+    monkeypatch.setattr(backup_module, "_MOST_ROWS", 1000)
+    opened(chain(2))
+    # Few pairs of groups, and many people in each.
+    too_much(opened, chain(60))
+
+
+def test_an_answer_far_from_the_comment_that_names_the_page(opened) -> None:
+    wiki = FakeConfluence()
+    page = wiki.page(wiki.space("DEV"), "Page")
+    above = None
+    for _ in range(150):
+        above = wiki.comment(page, parent=above)
+        if wiki.find(above).fields["parent"] is not None:
+            wiki.find(above).fields["containerContent"] = None
+    ring = [wiki.comment(page), wiki.comment(page)]
+    for comment, other in (ring, ring[::-1]):
+        wiki.find(comment).fields |= {"containerContent": None, "parent": Ref("Comment", other)}
+    backup = opened(wiki)
+    assert len(list(backup.comments(page))) == 150
+    assert told(backup)["comment.page_missing"] == 2
+
+
+@pytest.mark.parametrize(
+    ("limit", "most"),
+    [
+        ("_MOST_DIRECTORIES", 2),
+        ("_MOST_MAPPINGS", 2),
+        ("_MOST_LABELS", 5),
+        ("_MOST_ROWS", 25),
+        ("_MOST_TEXT", 700),
+        ("_LONGEST_TEXT", 200),
+    ],
+)
+def test_more_than_any_confluence_holds_is_refused(
+    opened, monkeypatch: pytest.MonkeyPatch, limit: str, most: int
+) -> None:
+    wiki = FakeConfluence()
+    page = wiki.page(wiki.space("DEV"), "x" * 201)
+    for number in range(3):
+        wiki.directory(f"d{number}")
+    for number in range(6):
+        wiki.label(page, f"l{number}")
+    file = wiki.attach(page, "notes.txt")
+    for number in range(26):
+        wiki.comment(page if number % 2 else file, by="anna")
+    opened(wiki)
+    monkeypatch.setattr(backup_module, limit, most)
+    too_much(opened, wiki)
+
+
+def test_more_pages_than_a_space_can_have_are_refused(
+    opened, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    for number in range(30):
+        wiki.page(space, f"Page {number}", None)
+    opened(wiki)
+    monkeypatch.setattr(backup_module, "_MOST_ROWS", 29)
+    too_much(opened, wiki)
+
+
+def test_long_texts_that_somebody_may_have_written_are_cut_and_told(
+    opened, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_module, "_LONGEST_TEXT", 300)
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    page = wiki.page(space, "Page", "<p>" + "b" * 900 + "</p>", note="n" * 900)
+    wiki.template("Minutes", "t" * 900, space=space)
+    wiki.add("ConfluenceBandanaRecord", context="x", key="y", value="v" * 900)
+    wiki.add("Of an app " + "x" * 900)
+    backup = opened(wiki)
+    assert backup.content(page).note == "n" * 300
+    assert len(backup.body(page).text) == 907
+    (template,) = backup.templates()
+    assert len(template.body.text) == 900
+    assert entry(backup, "body.cut").subject == f"content:{page}"
+    assert len(entry(backup, "class.unknown").subject) == 200
+
+
+def test_numbers_in_a_title_count_up_to_a_point(opened) -> None:
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    long = "1a" * 500
+    for title in ("Part 1.10", "Part 1.9", f"{long}2", f"{long}1"):
+        wiki.page(space, title, None)
+    assert len(backup_module._by_title(long)) == 2 * backup_module._NUMBERS + 1
+    assert [title[-4:] for title in pages(opened(wiki), space)][2:] == [" 1.9", "1.10"]

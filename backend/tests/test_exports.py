@@ -26,6 +26,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
 from syna.pages import mirror as page_mirror
 from syna.pages import tasks as page_tasks
+from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row
@@ -210,6 +211,20 @@ async def test_an_export_holds_what_the_requester_can_read(
     assert [event["target_id"] for event in events] == [export["id"]]
     [downloaded] = await api.audit(world.owner, world.acme, action="export.download")
     assert downloaded["actor"]["user_id"] == str(world.admin.id)
+
+
+async def test_a_name_some_disks_refuse_is_no_path_in_an_export(db: AsyncSession, world: World):
+    made = await content(db, world)
+    id, name = made["attachment"]["id"], 'What "now"?.txt'
+    await db.execute(
+        update(Attachment).where(Attachment.id == uuid.UUID(id)).values(file_name=name)
+    )
+    await db.commit()
+    archive = await download(world.admin, await build(await request(world.admin, world.acme)))
+    path = f"attachments/{id}/What _now__.txt"
+    assert archive.read(path) == b"boxes and arrows"
+    [line] = archive.read("attachments/index.jsonl").decode().splitlines()
+    assert (json.loads(line)["path"], json.loads(line)["file_name"]) == (path, name)
 
 
 async def test_conversations_are_exported_only_as_what_they_add_to_the_memory_of_the_requester(

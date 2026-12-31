@@ -4,6 +4,7 @@
 what is between them (which pages match, who may read them, the rows) is the writer's.
 """
 
+import logging
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -15,6 +16,8 @@ from syna.atlassian_import.text.blocks import PLAIN
 from syna.atlassian_import.text.handlers import read_call
 from syna.atlassian_import.text.markup import Node
 from syna.atlassian_import.text.storage import Converter, table_rows
+
+logger = logging.getLogger(__name__)
 
 THIS = ""
 _KEY_LENGTH = 100
@@ -81,8 +84,13 @@ def page_properties(text: Text, links: Links, *, name: str = "") -> list[dict[st
         if name and call.param("id").casefold() != name.casefold():
             continue
         table = next((part for part in call.rich.walk() if part.tag == "table"), None)
-        if table is not None:
+        if table is None:
+            continue
+        try:
             out.extend(row for row in _read(converter, list(table_rows(table))) if row)
+        except Exception:
+            # Texts in texts without end, or a bug of ours: a report can do without a row.
+            logger.exception("The properties of a page could not be read")
     return out
 
 
@@ -134,9 +142,12 @@ class _Names:
         self._links = links
 
     def page(self, space_key: str | None, title: str) -> str | None:
+        # Asked all the same: who gives the links knows then what is named.
+        self._links.page(space_key, title)
         return None
 
     def content(self, content_id: str) -> str | None:
+        self._links.content(content_id)
         return None
 
     def attachment(
@@ -147,6 +158,9 @@ class _Names:
         page_title: str | None = None,
         content_id: str | None = None,
     ) -> File | None:
+        self._links.attachment(
+            name, space_key=space_key, page_title=page_title, content_id=content_id
+        )
         return File("", name)
 
     def files(

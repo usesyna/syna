@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import UTC, date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import (
     ARRAY,
     CTE,
@@ -28,6 +28,7 @@ from sqlalchemy.orm import aliased, load_only
 from syna import permissions
 from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import PropertyType, Schema
+from syna.databases.status_rules import rules_of
 from syna.feed_pagination import FeedCursor, feed_page
 from syna.pages.models import Page
 from syna.permissions import Principal
@@ -66,6 +67,11 @@ class TaskStatus(BaseModel):
     value: str | None
     options: list[TaskStatusOption]
     editable: bool
+    ruled: bool = Field(
+        description="Whether this status has rules: it then goes only where one of its own moves "
+        "leads (`POST /databases/{database_id}/rows/moves`), also when none is listed. Without "
+        "rules it goes anywhere, whatever the other statuses of the database do."
+    )
 
 
 class AssignedTask(HomeAssignedRow):
@@ -570,6 +576,7 @@ async def assigned_rows(
                         for o in status.options
                     ],
                     editable=editable,
+                    ruled=bool(rules_of(status)),
                 )
                 if status
                 else None,

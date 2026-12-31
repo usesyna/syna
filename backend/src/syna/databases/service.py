@@ -30,7 +30,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import change_history, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
-from syna.databases import formula, invited, pull_requests, query, row_access, views
+from syna.databases import (
+    formula,
+    invited,
+    pull_requests,
+    query,
+    row_access,
+    status_rules,
+    views,
+)
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -415,6 +423,20 @@ async def _complete_config(
     cleaned = clean_config(prop.type, config, previous)
     if prop.type is T.PULL_REQUESTS:
         return cleaned | pull_requests.complete_config(schema, config, previous, principal.user_id)
+    if prop.type is T.STATUS:
+        cleaned |= await status_rules.complete_config(
+            session,
+            principal,
+            found.page.workspace_id,
+            schema,
+            prop,
+            cleaned["options"],
+            config,
+            previous,
+        )
+        now = Property(prop.id, prop.name, prop.type, cleaned)
+        if previous is None or cleaned != previous.config:
+            status_rules.ensure_admin(found.access, previous or now, now)
     if prop.type is T.FORMULA:
         _check_formula(schema, cleaned["expression"], prop.name)
     elif prop.type is T.RELATION:
@@ -877,6 +899,8 @@ async def delete_property(
     prop = schema.require(property_id)
     if prop.type is T.TITLE:
         raise invalid("The title property cannot be deleted")
+    status_rules.ensure_admin(found.access, prop)
+    status_rules.ensure_not_named(schema, prop.id)
     if prop.type is T.RELATION and prop.config.get("two_way"):
         await _unpair(session, found, schema, prop)
     prop.deleted_at = datetime.now(UTC).isoformat()
@@ -1240,6 +1264,8 @@ async def convert_property(
         if preview_token is not None:
             raise _preview_required()
         raise invalid("The property already has this type")
+    status_rules.ensure_admin(found.access, old)
+    status_rules.ensure_not_named(schema, old.id)
     if old.type is T.RELATION and not _target(old.config.get("database_id")) <= partners:
         raise _preview_required()
     await _ensure_reads_every_row(session, principal, found)
@@ -1531,6 +1557,8 @@ async def undo_conversion(
         raise _conversion_undo_conflict()
 
     restored = Property.load(backup["before"])
+    status_rules.ensure_admin(found.access, restored, current)
+    status_rules.ensure_not_named(schema, current.id)
     if restored.type is T.RELATION and not await _relation_within_workspace(
         session, found.id, uuid.UUID(restored.config["database_id"])
     ):

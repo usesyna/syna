@@ -16,7 +16,7 @@ from syna.auth.models import User, UserKind
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.crypto import decrypt, encrypt
-from syna.databases import rows, views
+from syna.databases import rows, status_rules, views
 from syna.databases.access import DatabaseAccess, load_database
 from syna.databases.form_schemas import (
     FormChoice,
@@ -585,6 +585,25 @@ async def lock_submission(
     return await open_form(session, view_id=opened.view_id, token=token, principal=principal)
 
 
+async def _mover(
+    session: AsyncSession,
+    editor: DatabaseAccess,
+    answers: dict[str, Any],
+    submitter: Principal | None,
+) -> status_rules.Mover | None:
+    """Who the rules of a status judge: who answers, for a status the form asks for. One the
+    form fixes is of who made it (None)."""
+    asked = status_rules.ruled(Schema(editor.database.properties))
+    if not any(prop.id in answers for prop in asked):
+        return None
+    if submitter is None:
+        return status_rules.Mover(None)
+    access = await permissions.get_project_access(session, submitter, editor.page.project_id)
+    if access is None:
+        return status_rules.Mover(None)
+    return await status_rules.mover_of(session, submitter, access)
+
+
 async def submit(
     session: AsyncSession,
     opened: OpenForm,
@@ -668,10 +687,20 @@ async def submit(
             author_id=submitter.user_id if submitter else None,
             public_form_submission=submitter is None,
             apply_status_defaults=False,
+            mover=await _mover(session, editor, answers, submitter),
         )
     except ApiError as error:
         if error.code == "database.invalid":
             raise invalid() from None
+        if error.code in status_rules.REFUSALS:
+            # Who fills the form in may not see the database: only the field of theirs is named.
+            asked = projection.properties.get(error.params["property_id"])
+            raise ApiError(
+                422,
+                "database_form.status_not_allowed",
+                "A new row cannot start with this status",
+                params={"field": asked.name if asked is not None else None},
+            ) from None
         raise
     if opened.settings.notify_user_ids:
         notices = await registry.create(

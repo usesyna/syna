@@ -16,6 +16,7 @@ def test_every_domain_is_discovered() -> None:
     assert domains.names() == [
         "agents",
         "ask",
+        "atlassian_import",
         "audiences",
         "audit",
         "auth",
@@ -73,7 +74,7 @@ def test_every_domain_is_discovered() -> None:
         "whiteboards",
         "workspaces",
     ]
-    assert len(domains.routers()) == 55
+    assert len(domains.routers()) == 56
     assert {
         "audit_events",
         "users",

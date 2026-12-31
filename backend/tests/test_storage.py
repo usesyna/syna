@@ -527,6 +527,21 @@ def test_file_names_are_sanitized(raw: str | None, expected: str) -> None:
     assert service.safe_file_name(raw) == expected
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ('What "now"? <1:2>|*.txt', 'What "now"? <1:2>|*.txt'),
+        ("../../what?.txt", "what?.txt"),
+        ("two\r\nlines.txt", "two__lines.txt"),
+        ("bill\u202efdp.exe", "bill_fdp.exe"),
+        ("..", "file"),
+        (None, "file"),
+    ],
+)
+def test_the_name_a_file_had_elsewhere_is_shown_as_it_was(raw: str | None, expected: str) -> None:
+    assert service.shown_file_name(raw) == expected
+
+
 async def test_local_storage_rejects_keys_outside_its_root(tmp_path: Path) -> None:
     storage = LocalStorage(tmp_path)
 

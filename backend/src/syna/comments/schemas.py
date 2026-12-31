@@ -190,10 +190,19 @@ class CommentReactionCount(BaseModel):
     mine: bool = Field(description="Whether the caller reacted with this emoji.")
 
 
+class CommentOrigin(BaseModel):
+    author: str
+
+
 class CommentOut(BaseModel):
     id: uuid.UUID
     thread_id: uuid.UUID
     author: CommentUser | None = Field(description="Null when the account was deleted.")
+    origin: CommentOrigin | None = Field(
+        default=None,
+        description="Of a comment brought in from another product, who wrote it there, when they "
+        "have no account here: a name to show as text.",
+    )
     body: list[CommentNode] | None = Field(description="Null for a deleted comment (tombstone).")
     deleted: bool
     edited_at: datetime | None

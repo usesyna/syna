@@ -3,14 +3,13 @@
 import hashlib
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from syna.atlassian_import.model import Text
 from syna.atlassian_import.text import Converted, Json, Links
 from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN
-from syna.atlassian_import.text.macros import hides
-from syna.atlassian_import.text.markup import clean, unescape
+from syna.atlassian_import.text.markup import clean, leave_out, unescape, unseen_in
 from syna.atlassian_import.text.storage import Converter, words_of
 from syna.comments.schemas import MAX_BODY_CHARACTERS, MAX_BODY_NODES
 
@@ -19,10 +18,6 @@ logger = logging.getLogger(__name__)
 _COMMENT_MARKS = frozenset({"bold", "italic", "underline", "strike", "code"})
 _COMMENT_LINK = re.compile(r"(?:https?://|mailto:)")
 _LINK_LENGTH = 2048
-# The names of the macros of a text, without reading it.
-_NAMED = re.compile(
-    r"""ac:name\s*=\s*["']?\s*([\w-]+)|extension-key["'\s]*>\s*([^<\s]+)|\{([a-zA-Z][\w-]*)"""
-)
 
 
 def to_page(text: Text, links: Links, *, seed: str, language: str) -> Converted:
@@ -36,9 +31,19 @@ def to_page(text: Text, links: Links, *, seed: str, language: str) -> Converted:
     return converter.result(content)
 
 
-def to_comment(text: Text, links: Links, *, language: str, site: str) -> Converted:
+def to_comment(
+    text: Text,
+    links: Links,
+    *,
+    language: str,
+    site: str,
+    look: Callable[[Json], object] | None = None,
+) -> Converted:
     converter = Converter(links, b.Ids(""), language)
-    lines = b.as_lines(_convert(converter, text))
+    blocks = _convert(converter, text)
+    if look is not None:
+        look({"type": "doc", "content": blocks})
+    lines = b.as_lines(blocks)
     nodes = [_for_comment(node, converter, site) for node in lines.inline(spaced=True)]
     for block in lines.media:
         kind = b.own(block)["type"]
@@ -62,20 +67,25 @@ def _convert(converter: Converter, text: Text) -> list[Json]:
 
 
 def _words(converter: Converter, text: Text) -> str:
-    names = [match[match.lastindex or 0].lower() for match in _NAMED.finditer(text.text)]
-    hidden = [name for name in names if hides(name)] if text.format != "plain" else []
-    if hidden:
+    if text.format == "plain":
+        return text.text
+    unseen = unseen_in(text.text)
+    if unseen:
         # Not all of its words are for everybody: those the reader leaves in the tree are.
         try:
-            return words_of(converter.read(text))
+            children = converter.read(text)
+            for code, detail, names in leave_out(children):
+                converter.lose(code, "missing", **detail)
+                converter.met.extend((name, "missing") for name in names)
+            return words_of(children)
         except Exception:
             logger.exception("A text with hidden parts could not be read: nothing of it is kept")
             converter.lose("text.hidden", "missing")
-            converter.met.extend((name, "missing") for name in hidden)
+            converter.met.extend((name, "missing") for name in unseen)
             return ""
-    if text.format in ("plain", "wiki"):
+    if text.format == "wiki":
         return text.text
-    source = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", clean(text.text), flags=re.DOTALL)
+    source = re.sub(r"<!\[CDATA\[(.*?)(?:\]\]>|\Z)", r"\1", clean(text.text), flags=re.DOTALL)
     source = re.sub(r"</(?:p|div|li|tr|h[1-6]|pre)>|<br\s*/?>", "\n", source)
     source = re.sub(r"</t[dh]>", " ", source)
     return unescape(re.sub(r"<[a-zA-Z/!][^<>]*>", "", source))

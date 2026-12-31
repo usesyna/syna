@@ -52,7 +52,7 @@ from sqlalchemy.orm import aliased, undefer, undefer_group, with_expression
 
 from syna import events, permissions
 from syna.audiences import service as audiences
-from syna.audiences.models import AudienceMember
+from syna.audiences.models import Audience, AudienceMember
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
@@ -87,6 +87,7 @@ from syna.pages.schemas import (
     PageDisplayOverrides,
     PageLevelChange,
     PageNode,
+    PageOrigin,
     PageOut,
     PageRevisionOut,
     RevisionChangeAuthor,
@@ -461,8 +462,10 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
     found = await get_page(session, principal, page_id)
     page = found.page
     effective, defaults, overrides = await display.resolve(session, page)
-    locked_at, locked_by_id = (
-        await session.execute(select(Page.locked_at, Page.locked_by_id).where(Page.id == page.id))
+    locked_at, locked_by_id, origin = (
+        await session.execute(
+            select(Page.locked_at, Page.locked_by_id, Page.origin).where(Page.id == page.id)
+        )
     ).one()
     return PageOut(
         **_node(page, found.has_children),
@@ -470,6 +473,7 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         version=page.version,
         created_by_id=page.created_by_id,
         updated_by_id=page.updated_by_id,
+        origin=_origin(page, origin),
         created_at=page.created_at,
         trashed_at=page.trashed_at,
         locked_at=locked_at,
@@ -482,6 +486,15 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         cover=cover_out(page),
         verification=await verification.details(session, found),
     )
+
+
+def _origin(page: Page, origin: Mapping[str, Any] | None) -> PageOrigin | None:
+    """The names of the source, each while nobody of here is in its place."""
+    names = {
+        "author": (origin or {}).get("author") if page.created_by_id is None else None,
+        "editor": (origin or {}).get("editor") if page.updated_by_id is None else None,
+    }
+    return PageOrigin(**names) if any(names.values()) else None
 
 
 async def display_overrides(
@@ -1550,6 +1563,19 @@ async def _is_inside(session: AsyncSession, root_id: uuid.UUID, page_id: uuid.UU
     return bool(await session.scalar(select(exists().where(subtree.c.id == page_id))))
 
 
+async def _fits_inside(session: AsyncSession, narrower: uuid.UUID | None, wider: uuid.UUID) -> bool:
+    """Whether pages of one audience came from another product, which has them one inside the
+    other, and everybody in it is in the wider one too."""
+    from syna.pages.privacy import brought_in
+
+    if narrower is None or not await session.scalar(
+        select(Audience.id).where(Audience.id == narrower, brought_in())
+    ):
+        return False
+    members = await audiences.list_audience_members(session, narrower)
+    return bool(members) and members <= await audiences.list_audience_members(session, wider)
+
+
 async def _raise_descendants(session: AsyncSession, page: Page) -> list[uuid.UUID]:
     """Raise the descendants that are below the level of the page; returns their ids."""
     raised = await session.scalars(
@@ -1698,7 +1724,13 @@ async def move_page(
     parent = None
     if parent_id is not None:
         parent = await _get_in_project(session, principal, parent_id, target_project, "Parent")
-        if parent.audience_id is not None and parent.audience_id != page.audience_id:
+        # One that came from another product for fewer people than its parent keeps its place
+        # in it, and may go inside another page that all of them read.
+        if (
+            parent.audience_id is not None
+            and parent.audience_id != page.audience_id
+            and not await _fits_inside(session, page.audience_id, parent.audience_id)
+        ):
             raise ApiError(
                 409,
                 "page.private_parent",
@@ -2474,6 +2506,7 @@ async def _add_revision(
         created_by_id=user_id,
         content_author_id=content_author_id,
         restored_from_id=restored_from_id,
+        origin=None,
         # Not the transaction time: two revisions kept by one change stay in order.
         created_at=datetime.now(UTC),
     )
@@ -2877,7 +2910,7 @@ async def _revisions(session: AsyncSession, principal: Principal, page_id: uuid.
         .outerjoin(User, User.id == PageRevision.created_by_id)
         .outerjoin(author, author.id == PageRevision.content_author_id)
         .where(PageRevision.page_id == page_id)
-        .options(undefer_group("agent"))
+        .options(undefer_group("agent"), undefer(PageRevision.origin))
     )
 
 
@@ -2895,6 +2928,7 @@ def revision_out(
         created_at=revision.created_at,
         created_by_id=revision.created_by_id,
         created_by_name=created_by_name,
+        origin=revision.origin if revision.created_by_id is None else None,
         restored_from_id=revision.restored_from_id if restored_from_shown else None,
     )
 
@@ -3039,7 +3073,11 @@ async def revision_checkpoints(
             (
                 revision.page_version,
                 revision.state,
-                RevisionChangeAuthor(name=author_name, agent=agent, at=revision.created_at),
+                RevisionChangeAuthor(
+                    name=author_name or (revision.origin or {}).get("author"),
+                    agent=agent,
+                    at=revision.created_at,
+                ),
             )
         )
     return checkpoints

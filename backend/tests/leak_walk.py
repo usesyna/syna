@@ -40,6 +40,8 @@ SHARED = "/shared-pages/"
 def scene(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "blobs")
+    monkeypatch.setattr(settings, "atlassian_import_work_dir", tmp_path / "atlassian")
+    monkeypatch.setattr(settings, "atlassian_import_processes", 1)
     monkeypatch.setattr(settings, "synced_blocks_enabled", True)
     for limit in ("RULE_PER_HOUR", "CALLER_PER_HOUR", "WORKSPACE_PER_MINUTE"):
         monkeypatch.setattr(limits, f"AUTOMATION_PREVIEWS_PER_{limit}", 10_000)

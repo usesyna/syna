@@ -331,6 +331,21 @@ async def comments_out(
     refs = await references(session, principal, target, comments)
     pages = {str(p.page_id) for p in refs.pages}
     items = {str(i.item_id) for i in refs.items}
+    # Names from another product, in the place of who has no account here.
+    nameless = [comment.id for comment in comments if comment.author_id is None]
+    origins = (
+        dict(
+            (
+                await session.execute(
+                    select(Comment.id, Comment.origin).where(
+                        Comment.id.in_(nameless), Comment.origin.is_not(None)
+                    )
+                )
+            ).all()
+        )
+        if nameless
+        else {}
+    )
 
     def body_of(comment):
         if comment.body is None:
@@ -347,6 +362,7 @@ async def comments_out(
             id=comment.id,
             thread_id=comment.thread_id,
             author=users.get(comment.author_id),
+            origin=origins.get(comment.id),
             body=body_of(comment),
             deleted=comment.deleted_at is not None,
             edited_at=comment.edited_at,

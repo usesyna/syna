@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -90,9 +92,21 @@ class ImportAsset(Base):
     """An attachment an import stored for a page: it follows the level and trash of the page."""
 
     __tablename__ = "import_assets"
+    __table_args__ = (
+        CheckConstraint("(import_id IS NULL) <> (atlassian_import_id IS NULL)", name="one_import"),
+        Index(
+            None,
+            "atlassian_import_id",
+            postgresql_where=text("atlassian_import_id IS NOT NULL"),
+        ),
+    )
 
-    import_id: Mapped[uuid.UUID] = mapped_column(
+    # The import that stored it: of these pages, or of Confluence and Jira.
+    import_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("imports.id", ondelete="CASCADE"), index=True
+    )
+    atlassian_import_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("atlassian_imports.id", ondelete="CASCADE"), deferred=True
     )
     workspace_id: Mapped[uuid.UUID] = mapped_column(index=True)
     # NULL once the page is purged: the attachment goes then.
@@ -106,3 +120,5 @@ class ImportAsset(Base):
     # the page, also when the page is lowered, never takes it below. NULL while it only
     # follows the page.
     level_floor: Mapped[int | None] = mapped_column(Integer)
+    # As ``Page.origin``: {"author", "version"}, who added the file there and as which version.
+    origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)

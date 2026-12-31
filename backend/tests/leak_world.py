@@ -17,8 +17,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.agents.models import AgentRun
+from syna.atlassian_import.models import AtlassianObject
 from syna.contradictions.models import FactContradiction, Relation
 from syna.contradictions.service import text_revision
+from syna.databases.models import DatabaseRowChange
 from syna.db import SessionLocal
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
@@ -29,12 +31,14 @@ from syna.requests import asking
 from syna.requests.models import AccessRequest
 from syna.workspaces.models import GroupMember, ProjectMember
 
+from . import atlassian_api as atlassian
 from . import slack_support as slack
 from . import test_claude_code as claude_code
 from . import test_exports as exports
 from . import test_skills as skills
 from . import test_synced_blocks as synced_blocks
 from .agents_support import create_agent
+from .atlassian_support import FakeConfluence
 from .bot_support import add_bot, bot_token, install_bot
 from .conftest import PASSWORD, Actor, Api, World
 from .documents import make_zip
@@ -593,6 +597,79 @@ async def build_slack(world: LeakWorld) -> None:
     world.at["slack_message"] = hidden.id("slack_message", message["id"], own)
 
 
+async def build_atlassian(world: LeakWorld) -> None:
+    """A space of a wiki only the author read, brought in by the owner, who did not: the
+    projects are for the admins to know, and what is in this one for the author alone."""
+    hidden, own, at = world.hidden, {"author"}, world.at
+    wiki = FakeConfluence()
+    wiki.user("author", email="author@example.com")
+    name = hidden.word("wikispace", own | MANAGERS)
+    space = at["wiki_space"] = wiki.space("DEEP", name, view=["user:author"])
+    title = hidden.word("wikipage", own)
+    first = f"<p>{hidden.word('wikibefore', own)} dossier</p>"
+    page = wiki.page(space, title, first, by="author")
+    now = f"<p>{hidden.word('wikitext', own)} dossier</p>"
+    wiki.edit(page, now, by="author", note=hidden.word("wikinote", own))
+    wiki.attach(page, f"{hidden.word('wikifile', own)}.txt", b"dossier", by="author")
+    wiki.comment(page, f"<p>{hidden.word('wikicomment', own)} dossier</p>", by="author")
+    wiki.template(hidden.word("wikiform", own), "<p>dossier</p>", space=space)
+    places = {space: {"name": name, "level_rank": 0}}
+    found = await atlassian.bring_in(
+        world.owner, world.acme, wiki.zip(), places=places, parity=True
+    )
+    at["atlassian_import"] = found["id"]
+    async with SessionLocal() as session:
+        ids = dict(
+            (
+                await session.execute(
+                    select(AtlassianObject.kind, AtlassianObject.target_id).order_by(
+                        AtlassianObject.source_id
+                    )
+                )
+            )
+            .tuples()
+            .all()
+        )
+    for name, kind in {
+        "wiki_page": "page",
+        "wiki_first": "version",
+        "wiki_file": "attachment",
+        "wiki_form": "template",
+    }.items():
+        at[name] = hidden.id(name, str(ids[kind]), own)
+    at["wiki_project"] = hidden.id("wiki_project", str(ids["project"]), own | MANAGERS)
+    (thread,) = await atlassian.threads_of(world.author, at["wiki_page"])
+    at["wiki_thread"] = hidden.id("wiki_thread", thread["id"], own)
+
+    # One that waits: its review calls people, groups and spaces by their names of there, for
+    # who started it and nobody else.
+    alone = {"owner"}
+    wiki = FakeConfluence()
+    wiki.user("reviewed", name=hidden.word("wikiperson", alone), email="reviewed@example.com")
+    group = hidden.word("wikigroup", alone)
+    wiki.group(group, "reviewed")
+    space = wiki.space("NEXT", hidden.word("wikinext", alone), view=[f"group:{group}"])
+    wiki.page(space, "Next", by="reviewed")
+    at["review_space"] = space
+    at["reviewed_import"] = (await atlassian.analyzed(world.owner, world.acme, wiki.zip()))["id"]
+
+
+async def build_history(world: LeakWorld) -> None:
+    """What was changed in a row before it was here, as an import of Jira leaves it."""
+    row = {"author"} | MANAGERS
+    said = {key: world.hidden.word(f"rowhistory{key}", row) for key in ("field", "old", "new")}
+    async with SessionLocal() as session:
+        session.add(
+            DatabaseRowChange(
+                row_id=uuid.UUID(world.at["row"]),
+                changed_at=datetime(2026, 1, 2, tzinfo=UTC),
+                author_name=world.hidden.word("rowhistoryauthor", row),
+                items=[said],
+            )
+        )
+        await session.commit()
+
+
 async def build_uses(world: LeakWorld) -> None:
     """Use what is reserved, or will be, in places many people read."""
     at, general = world.at, world.general
@@ -746,6 +823,18 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
             at["cases_helper"]: [str(world.people[n].id) for n in ("editor", "viewer", "limited")],
             at["cases_status"]: status["config"]["options"][0]["id"],
         },
+    )
+    # Rules on a status, which say where each row may go.
+    await property_of(
+        owner,
+        at["cases"],
+        "Stage",
+        "status",
+        options=[{"name": "Open", "group": "to_do"}, {"name": "Closed", "group": "complete"}],
+        rules=[
+            {"name": "Open it", "from": ["none"], "to": "Open"},
+            {"name": "Close it", "from": ["Open"], "to": "Closed"},
+        ],
     )
     at["row_template"] = (
         await send(
@@ -1185,6 +1274,7 @@ async def build_outside(world: LeakWorld, db: AsyncSession) -> None:
     at["import"], at["imported"] = imported["id"], imported["root_page_id"]
     hidden.id("imported", at["imported"], {"author"})
     await build_slack(world)
+    await build_atlassian(world)
 
     # A shared connection writes in the open project and in the private one.
     connection = await connect_source(db, world.base, level_rank=10)
@@ -1359,6 +1449,7 @@ async def build(
 ) -> LeakWorld:
     world = LeakWorld(api, base, Hidden(), await build_people(api, base))
     await build_closed(world)
+    await build_history(world)
     await build_places(world)
     await build_uses(world)
     await run_jobs()

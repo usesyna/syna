@@ -20,7 +20,7 @@ from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN, Marks, with_mark
 from syna.atlassian_import.text.macros import MACROS, Macro, Outcome, guards, hides, known
 from syna.atlassian_import.text.markup import Node, clean, unescape
-from syna.atlassian_import.text.tables import Cell, table_node
+from syna.atlassian_import.text.tables import Cell
 
 if TYPE_CHECKING:
     from syna.atlassian_import.text.storage import Converter, Flow
@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 _ISSUE_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*-\d+")
 # Parameters that name what a macro shows, for the note that stands for it.
 _NAMES = ("title", "name", "diagramname", "label", "text", "filename", "file", "url", "page", "")
+# Those that name a page.
+_PAGES = ("page", "pagetitle", "pagewithexcerpt", "root", "rootpage", "startpage", "parent")
 
 
 @dataclass(slots=True)
@@ -80,6 +82,18 @@ class Call:
                     return inside
         return None
 
+    def elsewhere(self, *names: str) -> Node | None:
+        """The pointer inside one of these parameters, or inside any, that is to another page or
+        to a file of one."""
+        targets = (self.target(name) for name in names or tuple(self.nodes))
+        return next((one for one in targets if one is not None and _is_elsewhere(one)), None)
+
+
+def _is_elsewhere(pointer: Node) -> bool:
+    if pointer.tag == "ri:attachment":
+        return next(pointer.nodes(), None) is not None
+    return pointer.tag in ("ri:page", "ri:blog-post") and bool(pointer.get("ri:content-title"))
+
 
 def read_call(node: Node) -> Call:
     name = node.get("ac:name").strip().lower()
@@ -91,7 +105,9 @@ def read_call(node: Node) -> Call:
             pointer = next((part for part in child.walk() if part.tag.startswith("ri:")), None)
             if pointer is not None:
                 call.nodes.setdefault(key, child)
-                words = words or _pointed(pointer)
+                # How another page is called, or a file of it, is not for everybody who reads
+                # this one: who needs it asks for the pointer.
+                words = "" if _is_elsewhere(pointer) else words or _pointed(pointer)
             call.params.setdefault(key, words)
         elif child.tag == "ac:rich-text-body":
             call._rich = child
@@ -126,6 +142,7 @@ def excerpt_in(tree: Node, name: str) -> list[Node | str] | None:
 
 def macro(c: "Converter", node: Node, marks: Marks, flow: "Flow") -> None:
     call = read_call(node)
+    _point_at_pages(c, call)
     how = call.spec.how if call.spec else "condition" if guards(call.name) else "unknown"
     outcome = _HANDLERS[how](c, call, marks, flow)
     if call.body and not call.looked and how not in ("hidden", "quiet"):
@@ -566,7 +583,7 @@ def _children(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome
         target = Node("ri:page", _named_page(call.param("page", "root", "")))
     if target is not None and target.get("ri:content-title"):
         # The list of another page: a link to it, where the list is.
-        note(c, call, flow)
+        note(c, call, flow, name="")
         c.point(target, "", [], marks, flow)
         if not flow.in_paragraph:
             c.flush(flow)
@@ -683,7 +700,7 @@ def _jira(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
     if found is not None:
         c.add(flow, database_view(c, found))
         return "changed"
-    note(c, call, flow, name=said or call.param("title") or address)
+    note(c, call, flow, name=said or call.param("title") or address or None)
     return "missing"
 
 
@@ -709,7 +726,7 @@ def _user(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
 
 
 def _attachments(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
-    page = _named_page(call.param("page")) if call.param("page") else {}
+    page = _page_param(call)
     files = c.links.files(
         space_key=page.get("ri:space-key") or c.home.space_key,
         page_title=page.get("ri:content-title") or c.home.title,
@@ -832,7 +849,7 @@ def _widget(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
     if not re.match(r"(?:https?:)?//", address) and "." in address and "/" in address:
         address = f"https://{address.lstrip('/')}"
     if not re.match(r"(?:https?:)?//", address):
-        note(c, call, flow, name=address)
+        note(c, call, flow, name=address or None)
         _pour(c, call, marks, flow)
         return "missing"
     show_address(c, flow, address)
@@ -887,7 +904,7 @@ def _button(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
             c.link(flow, marks, [label] if label else [], c.resolve(address), address)
         _pour(c, call, marks, flow)
         return "changed"
-    note(c, call, flow, name=label)
+    note(c, call, flow, name=label or None)
     _pour(c, call, marks, flow)
     return "missing"
 
@@ -918,7 +935,7 @@ def _diagram(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
             found = c.links.attachment(candidate, **where)
             if found is None:
                 continue
-                c.outgoing.append(Outgoing("attachment", candidate, found.url))
+            c.outgoing.append(Outgoing("attachment", candidate, found.url))
             if candidate == name and not re.search(r"\.(?:png|svg|jpe?g|gif)$", name):
                 c.add(flow, c.block(b.media_node("file", found.url, found.name)))
             else:
@@ -926,7 +943,7 @@ def _diagram(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
                 size = int(width[0]) if width and 0 < int(width[0]) < 10_000 else None
                 c.add(flow, c.block(b.image_node(found.url, found.name, width=size)))
             return "changed"
-    note(c, call, flow, name=names[0] if names else "")
+    note(c, call, flow, name=names[0] if names else None)
     return "missing"
 
 
@@ -1007,8 +1024,7 @@ def _plain_table(c: "Converter", rows: list[list[str]], header: bool = True) -> 
         ]
         for index, row in enumerate(rows)
     ]
-    table = table_node(grid)
-    return [c.block(table)] if table is not None else []
+    return c.table(grid)
 
 
 def _csv(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
@@ -1052,6 +1068,19 @@ def _html(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
     return "changed"
 
 
+def _table_places(text: str) -> int:
+    """The most cells the tables of a markdown text may have. Every row is as wide as the first,
+    and up to an empty line each line under a table is one, also with no ``|`` in it."""
+    places = widest = lines = 0
+    for line in (*re.split(r"\r\n?|\n", text), ""):
+        if line.strip(" \t"):
+            widest, lines = max(widest, line.count("|") + 1), lines + 1
+        else:
+            places += widest * lines if widest > 1 else 0
+            widest = lines = 0
+    return places
+
+
 def _markdown(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
     from syna.pages.markdown import Image, markdown_blocks
 
@@ -1066,7 +1095,14 @@ def _markdown(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome
         url, name = c._image_address(target, "")
         return Image(url, name) if url else None
 
-    found = markdown_blocks(clean(text), link=lambda target, wiki: c.resolve(target), image=picture)
+    text = clean(text)
+    places = _table_places(text)
+    if places > c.room:
+        c.lose("table.too_large")
+        c.add(flow, *c.plain(text))
+        return "changed"
+    c.room -= places
+    found = markdown_blocks(text, link=lambda target, wiki: c.resolve(target), image=picture)
     for block in b.walk(found):
         block["attrs"]["id"] = c.ids()
         own = b.own(block)
@@ -1119,18 +1155,47 @@ def _date(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
 
 
 def note(c: "Converter", call: Call, flow: "Flow", name: str | None = None) -> None:
-    """A line that stands where the macro was, with its name."""
+    """A line that stands where the macro was, with its name. One known by another page, or by a
+    file of it, has a link instead: whoever reads this page may not know how that is called."""
+    pointer = None
     if name is None:
-        name = call.param(*_NAMES)
+        key = next((one for one in _NAMES if call.params.get(one) or call.elsewhere(one)), "")
+        name = call.param(key)
+        pointer = call.elsewhere(key) or (None if name else call.elsewhere())
+        if key == "" and pointer is None and (page := _page_here(c, call, name)):
+            name, pointer = "", Node("ri:page", page)
     title = call.spec.title if call.spec else call.name or "?"
     name = " ".join(name.split())[:300]
-    key = "macro_named" if name and name != title else "macro"
+    phrase = "macro_named" if name and name != title else "macro"
     marks = with_mark(with_mark(PLAIN, "italic"), "textColor", {"stringValue": "gray"})
     if not flow.in_paragraph:
         c.flush(flow)
-    c._text(f" {c.phrase(key, title=title, name=name)} ", marks, flow)
+    c._text(f" {c.phrase(phrase, title=title, name=name)} ", marks, flow)
+    if pointer is not None:
+        c.point(pointer, "", [], PLAIN, flow)
     if not flow.in_paragraph and flow.run and call.name not in ("include", "excerpt-include"):
         c.flush(flow)
+
+
+def _page_here(c: "Converter", call: Call, words: str) -> dict[str, str]:
+    """The page these words of a macro name, {} when they are not those of one that is known."""
+    page = _named_page(words) if words else {}
+    if page and (space := call.param("space", "spacekey")):
+        page.setdefault("ri:space-key", space)
+    title = page.get("ri:content-title", "")
+    return page if title and c.has_page(page.get("ri:space-key") or None, title) else {}
+
+
+def _point_at_pages(c: "Converter", call: Call) -> None:
+    """Have what names a page in words, as wiki markup and old macros do, as a pointer to it. The
+    parameter without a name is one when it says the space too: it may be anything else."""
+    for key in (*_PAGES, ""):
+        words = call.params.get(key, "")
+        if key in call.nodes or not (key or re.match(r"~?[A-Za-z0-9._-]+:\s*[^/\s]", words)):
+            continue
+        if page := _page_here(c, call, words):
+            call.nodes[key] = Node("ac:parameter", {}, [Node("ri:page", page)])
+            call.params[key] = ""
 
 
 def _note(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:

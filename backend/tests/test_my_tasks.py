@@ -144,6 +144,7 @@ async def test_configured_select_completion_and_settings_validation(world: World
             {**shipped, "completes_task": True},
         ],
         "editable": True,
+        "ruled": False,
     }
     assert not await tasks(world.editor, status_name="Shipped")
     await update_row(world.editor, row, {state["id"]: shipped["id"]})
@@ -334,3 +335,42 @@ async def test_task_cursor_and_revision_survive_completion_on_an_older_page(worl
     last = await feed(third["next_cursor"])
     assert last["tasks"][0]["id"] == last_row["id"]
     assert last["next_cursor"] is None
+
+
+async def test_a_task_says_whether_its_own_status_has_rules(world: World) -> None:
+    """Without that, "no rules" and "no move from here" are the same empty list, as soon as
+    another status of the database has rules."""
+    db = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, db, "Owner", "person")
+    stage = await add_property(world.owner, db, "Stage", "status")
+    approval = await add_property(world.owner, db, "Approval", "status")
+    # Both stand where the only rule leads, so nothing leads on from there.
+    values = {prop["id"]: prop["config"]["options"][1]["id"] for prop in (stage, approval)}
+    values[person["id"]] = [str(world.editor.id)]
+    row = await create_row(world.owner, db, "Ship", values=values)
+
+    async def set_rules(prop: dict) -> None:
+        first, second, *_ = (option["id"] for option in prop["config"]["options"])
+        rules = [{"name": "Go on", "from": [first], "to": second}]
+        saved = await world.owner.client.patch(
+            f"/databases/{db['id']}/properties/{prop['id']}",
+            json={"config": {**prop["config"], "rules": rules}},
+        )
+        assert saved.is_success, saved.text
+
+    async def ruled() -> bool:
+        [task] = await tasks(world.editor)
+        assert task["status"]["property_id"] == stage["id"]
+        return task["status"]["ruled"]
+
+    async def moves() -> list[dict] | None:
+        answer = await world.editor.client.post(
+            f"/databases/{db['id']}/rows/moves", json={"row_ids": [row["id"]]}
+        )
+        return (answer.json()["rows"] or {}).get(row["id"])
+
+    assert (await ruled(), await moves()) == (False, None)
+    await set_rules(approval)
+    assert (await ruled(), await moves()) == (False, [])
+    await set_rules(stage)
+    assert (await ruled(), await moves()) == (True, [])

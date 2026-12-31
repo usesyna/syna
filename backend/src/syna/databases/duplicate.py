@@ -16,6 +16,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from fastapi import status
 from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,7 @@ from syna.databases import pull_requests, row_access, rows, views
 from syna.databases.access import DatabaseAccess
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, PropertyType, Schema, without_source
+from syna.errors import ApiError
 from syna.pages import dependencies
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
@@ -59,6 +61,11 @@ async def copy_database(
 
     The caller checked that the database is simple and that it reads every row it copies.
     """
+    if source.page.audience_id is not None and source.database.restricted_to is None:
+        # Brought in for some people only: a copy would be open to the project.
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "page.private_copy", "Private pages cannot be duplicated"
+        )
     [page] = await pages.create_pages(
         session,
         principal,
@@ -178,6 +185,7 @@ async def _copy_rows(
             level_rank=row_page.level_rank,
             full_width=row_page.full_width,
             copied=True,
+            settled=True,
         )
         copy = await session.get_one(Page, row_id)
         copy.show_subpages = row_page.show_subpages

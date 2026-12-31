@@ -12,8 +12,10 @@ from datetime import UTC, datetime
 from syna.ask.models import AskUnanswered
 from syna.db import SessionLocal
 
+from . import atlassian_api as atlassian
 from . import slack_support as slack
 from . import test_skills as skills
+from .atlassian_support import FakeConfluence
 from .bot_support import add_bot, bot_token, install_bot
 from .documents import make_zip
 from .leak_world import (
@@ -42,7 +44,7 @@ KINDS: dict[str, tuple[str, str]] = {
     ),
     "database": ("tasks cases log", "deals secret_database foreign_database"),
     "row": (
-        "task limited_row next_task last_task open_trashed_row",
+        "task limited_row next_task last_task open_trashed_row open_row",
         "row deal trashed_row foreign_row",
     ),
     "project": ("general shut", "secret beta foreign_project"),
@@ -434,6 +436,11 @@ async def _offers(world: LeakWorld) -> None:
         },
     )
     at["waiting_slack"] = (await slack.analyzed(owner, acme, data))["id"]
+    # The export of one space, which names a group and does not say who is in it.
+    wiki = FakeConfluence(scope="space", base_url="https://other.example.com")
+    wiki.user("ada", email="ada@example.com")
+    wiki.space("ONE", view=["group:crew"])
+    at["waiting_atlassian"] = (await atlassian.analyzed(owner, acme, wiki.zip()))["id"]
 
 
 # What is waiting for a decision, or was left half done, by who asks.
@@ -1151,6 +1158,11 @@ ASKS: dict[str, list[Ask]] = {
             }
         ),
     ],
+    # Of the database that has a hidden row beside the open one, and rules on a status.
+    "POST /databases/{database_id}/rows/moves": [
+        Ask({"row_ids": ["@open_row"]}, path="database_id=cases"),
+        Ask({"row_ids": ["@open_row"]}, by="editor", path="database_id=cases"),
+    ],
     "POST /databases/{database_id}/rows/bulk-update": [
         Ask({"row_ids": ["@task", "@next_task"], "values": VALUES})
     ],
@@ -1510,6 +1522,11 @@ ASKS: dict[str, list[Ask]] = {
             path="kind=project target_id=general",
         )
     ],
+    "PATCH /atlassian-imports/{import_id}": [
+        # The first person of an invented wiki has this key.
+        Ask({"people": {f"{1:032x}": "@author"}}, by="owner", path="import_id=waiting_atlassian"),
+        Ask({"groups": {"crew": "@partners"}}, by="owner", path="import_id=waiting_atlassian"),
+    ],
     "PATCH /slack-imports/{import_id}": [
         Ask({"people": {"U1": "@author"}}, by="owner", path="import_id=waiting_slack"),
         Ask(
@@ -1534,7 +1551,7 @@ HIDDEN = {
     "file_id": "row_file closed_file foreign_file",
     "grant_id": "grant_given grant_tasks",
     "group_id": "foreign_group",
-    "import_id": "slack_import import",
+    "import_id": "slack_import import atlassian_import",
     "item_id": "row_fact deal_mirror",
     "page_id": "private_html imported deal_page",
     "property_id": "deals_note foreign_property",
@@ -1560,6 +1577,8 @@ READERS |= {
     "grant_tasks": {"guest"},
     "import": ROW,
     "slack_import": {"owner"},
+    # Any admin may take it out; the rest of it is of who started it.
+    "atlassian_import": MANAGERS,
     "private_first": OWN,
     "row_first": ROW,
     "deal_first": ROW,

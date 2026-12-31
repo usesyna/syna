@@ -1,4 +1,5 @@
 from functools import lru_cache
+from os import cpu_count
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -68,6 +69,19 @@ class Settings(BaseSettings):
     import_max_unpacked_mb: int = Field(default=2000, gt=0)
     # An export of Slack has a file for each day of each channel.
     slack_import_max_files: int = Field(default=200_000, gt=0)
+    # Imports of Confluence and Jira. An upload may be this large; a larger backup is left by
+    # the operator in ``<atlassian_import_dir>/<workspace id>/``, where only the admins of that
+    # workspace find it. Unset: uploads only.
+    atlassian_import_max_mb: int = Field(default=4096, gt=0)
+    atlassian_import_dir: Path | None = None
+    # Where the index of a backup is kept while it is imported: about as large as its XML.
+    atlassian_import_work_dir: Path = ROOT_DIR / "data" / "atlassian"
+    atlassian_import_max_files: int = Field(default=5_000_000, gt=0)
+    atlassian_import_max_unpacked_mb: int = Field(default=1_000_000, gt=0)
+    # An attachment larger than this stays as its name (``upload_max_mb`` is for what people add).
+    atlassian_import_max_attachment_mb: int = Field(default=1024, gt=0)
+    # Processes that convert the texts of a backup while one writes them; 1: none besides it.
+    atlassian_import_processes: int = Field(default=max(1, min(4, (cpu_count() or 1) - 1)), gt=0)
     # Workspace exports: how long a finished export can be downloaded, and the
     # largest export (content before compression).
     export_retention_hours: int = Field(default=24, gt=0)

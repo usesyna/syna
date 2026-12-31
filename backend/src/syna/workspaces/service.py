@@ -1209,15 +1209,18 @@ async def create_project(
     icon: str | None = None,
     include_name_in_audit: bool = True,
     by_system: bool = False,
+    project_id: uuid.UUID | None = None,
 ) -> Project:
     """Create a project, for who the workspace lets (``Action.CREATE_PROJECTS``): who is not an
     admin of the workspace administers the project. ``by_system``: one the server needs, whose
-    creation nobody asked for as such."""
+    creation nobody asked for as such. ``project_id``: the id it has, one that comes from what
+    it is made for (an import that starts again finds it)."""
     if not by_system:
         await permissions.ensure_may(session, actor, Action.CREATE_PROJECTS)
     await ensure_level_exists(session, actor.workspace_id, default_level_rank)
     permissions.ensure_can_assign_level(actor, default_level_rank)
     project = Project(
+        **({"id": project_id} if project_id else {}),
         workspace_id=actor.workspace_id,
         name=name,
         icon=icon,

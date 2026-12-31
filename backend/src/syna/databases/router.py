@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +28,7 @@ from syna.databases import (
     rows,
     service,
     spreadsheet,
+    status_rules,
     synced,
     views,
 )
@@ -72,6 +74,8 @@ from syna.databases.schemas import (
     DatabaseImportOutcome,
     DatabaseLinkablePage,
     DatabaseMerge,
+    DatabaseMoves,
+    DatabaseMovesQuery,
     DatabaseOut,
     DatabasePropertyConversion,
     DatabasePropertyConvert,
@@ -85,6 +89,8 @@ from syna.databases.schemas import (
     DatabaseQueries,
     DatabaseQuery,
     DatabaseQueryResult,
+    DatabaseRowChangeOut,
+    DatabaseRowChanges,
     DatabaseRowCreate,
     DatabaseRowDetail,
     DatabaseRowFilled,
@@ -117,6 +123,7 @@ from syna.errors import ApiError, responses
 from syna.pages import display, document
 from syna.pages import service as pages
 from syna.pages.markdown import page_content
+from syna.pages.models import Page, PageKind
 from syna.pages.realtime import DocumentTooLarge, rooms
 from syna.pages.template_catalog import Language
 from syna.permissions import (
@@ -196,6 +203,7 @@ async def _property(
 ) -> DatabasePropertyOut:
     computer = Computer(session, Reader(found.principal))
     shown = await views.visible_rollup_property(computer, Schema(found.database.properties), prop)
+    shown = await status_rules.visible(session, found.principal, found.page.workspace_id, shown)
     return DatabasePropertyOut.model_validate(shown.dump())
 
 
@@ -243,6 +251,9 @@ async def _database_out(
     layout = await display.layout_default(session, page.project_id)
     computer = Computer(session, Reader(principal))
     shown = [await views.visible_rollup_property(computer, schema, prop) for prop in schema.all]
+    shown = [
+        await status_rules.visible(session, principal, page.workspace_id, prop) for prop in shown
+    ]
     restricted_to = found.database.restricted_to
     # Only an external person knows of some alone, and they never change who it is kept for.
     known = restricted_to and await people.seen(session, principal, page.workspace_id)
@@ -1191,6 +1202,22 @@ async def get_database_row(
     return await _row_out(session, principal, found.id)
 
 
+@router.get("/database-rows/{row_id}/changes")
+async def list_database_row_changes(
+    found: ReadableRow,
+    session: SessionDep,
+    before: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> DatabaseRowChanges:
+    """What was changed in an imported row before it was here, the latest first. ``before``:
+    ``next_before`` of the page read last."""
+    changes, more = await rows.imported_changes(session, found.id, before=before, limit=limit)
+    return DatabaseRowChanges(
+        changes=[DatabaseRowChangeOut.model_validate(one, from_attributes=True) for one in changes],
+        next_before=changes[-1].id if more else None,
+    )
+
+
 @router.patch("/database-rows/{row_id}")
 async def update_database_row(
     payload: DatabaseRowUpdate, found: EditableRow, principal: PrincipalDep, session: SessionDep
@@ -1386,6 +1413,38 @@ async def write_spreadsheet(
         await replay.save()
     await session.commit()
     return result
+
+
+@router.post("/databases/{database_id}/rows/moves")
+async def list_status_moves(
+    payload: DatabaseMovesQuery,
+    found: LiveDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseMoves:
+    """Where the caller may take the statuses with rules, in up to 500 rows: for a board, which
+    offers only the columns a card can go to and a new one can start in. Rows the caller cannot
+    read are left out."""
+    schema = Schema(found.database.properties)
+    readable = await session.scalars(
+        select(Page.id).where(
+            Page.id.in_(payload.row_ids),
+            Page.parent_id == found.id,
+            Page.kind == PageKind.ROW,
+            Reader(principal).rows_visible(found.id),
+        )
+    )
+    return DatabaseMoves(
+        start=await rows.start_moves(session, principal, found.access, schema),
+        rows=await rows.row_moves(
+            session,
+            principal,
+            found.access,
+            schema,
+            list(readable),
+            project_id=found.page.project_id,
+        ),
+    )
 
 
 @router.post("/databases/{database_id}/rows/bulk-update", response_model_exclude_none=True)

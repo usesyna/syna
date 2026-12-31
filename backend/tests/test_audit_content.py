@@ -365,6 +365,9 @@ NAMES_NO_CONTENT = {
     "incomplete",
     # The address of a server a person linked, and that a session is one of a link.
     "linked", "server",
+    # An import of Confluence or Jira: how its backup is read, and how much came and stayed.
+    "groups_by_hand", "kept", "kept_pages", "nested_groups", "outcomes",
+    "people_active", "places", "timezone",
     # An invitation, a membership or a group: until when, for whom, and who may add to it.
     "ends_on", "external", "group_ids", "people_duty_adds",
     # The model somebody chose.

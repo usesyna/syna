@@ -83,6 +83,7 @@ MADE_IN: dict[str, dict[str, str]] = {
     "Project": {
         "workspaces/service.py:create_project": "ensure_may",
         "workspaces/service.py:create_workspace": "the first project of a new workspace",
+        "atlassian_import/jira/backup.py:projects": "a project of Jira, as its backup says it",
     },
     "PublicLink": {"sharing/service.py:create_link": "_ensure_confirmed"},
     "PublicSite": {
@@ -110,7 +111,10 @@ MADE_IN: dict[str, dict[str, str]] = {
         "exports/service.py:_write_rows": "in an export that was asked for",
     },
     # The one place a project is written without the switch, and who uses it.
-    "by_system": {"workspaces/trash.py:move_to_trash": "a workspace always has a project"},
+    "by_system": {
+        "workspaces/trash.py:move_to_trash": "a workspace always has a project",
+        "atlassian_import/places.py:make": "of an import, which only admins run",
+    },
 }
 
 

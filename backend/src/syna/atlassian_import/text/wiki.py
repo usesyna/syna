@@ -12,13 +12,14 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Protocol
 
 from syna.atlassian_import.text.macros import hides, known
-from syna.atlassian_import.text.markup import Node, clean, unescape
+from syna.atlassian_import.text.markup import MAX_LENGTH, Node, clean, unescape
 
-# The two ends of a mark; nothing a person types.
-_OPEN, _SHUT = "\ue000", "\ue001"
+# The two ends of a mark, and a bar that parts nothing; nothing a person types.
+_OPEN, _SHUT, _BAR = "\ue000", "\ue001", "\ue002"
 _HELD = re.compile(f"{_OPEN}(\\d+){_SHUT}")
 # A backslash before a sign makes it plain; two are a line break.
 _FREE = r"(?<!(?<!\\)\\)"
@@ -65,7 +66,15 @@ _DEPTH = 12
 _LIST_DEPTH = 20
 _MACRO_DEPTH = 20
 
-_FORCED = re.compile(r"\{([*_+^~-])\}([^\n]+?)\{\1\}")
+# In braces a sign is markup also in the middle of a word, where alone it is text: "m{^}2{^}",
+# and with braces only where it touches the word: "m{^}2^", "_re_{_}do".
+_BRACED = re.compile(r"\{(?:[*_+^~-]|\?\?)\}")
+_FORCED = re.compile(
+    r"(?<!\\)\{(?P<sign>[*_+^~-]|\?\?)\}(?P<words>[^\n]+?)"
+    r"(?:\{(?P=sign)\}|(?<=[^\s{])(?P=sign)(?!\w|\}|\{(?P=sign)\}))"
+    r"|(?<![\w\\{*_+^~?-])(?P<first>[*_+^~-]|\?\?)(?=\S)"
+    r"(?P<inside>(?:(?!(?P=first)(?!\w))[^\n]){1,300}?)(?<=\S)\{(?P=first)\}"
+)
 _LINK_SCHEME = re.compile(r"(?i)(?:https?|ftps?|file|mailto|tel|sip|notes|irc|smb):|//|www\.|\\\\")
 # "[words|[https://example.com]]", as people write it by hand.
 _DOUBLED = re.compile(r"(?<!\\)\[([^\[\]|\n]+)\|\[(https?://[^\[\]|\s]+)\]\]")
@@ -73,13 +82,15 @@ _FILE_NAME = re.compile(r"(?i)\.[a-z0-9]{2,5}$")
 # What a backslash before it makes a plain sign.
 _SIGN = r"[*_?+^~{}\[\]|!#-]"
 _ESCAPED = re.compile(rf"\\({_SIGN})")
+_PICTURE = r"(?<![\w!])!(?P<image>[^\s!|][^!|\n]{0,500})(?:\|(?P<options>[^!\n]{0,500}))?!(?!\w)"
+_PICTURES = re.compile(_PICTURE)
 _ATOM = re.compile(
     r"(?P<newline>\\\\(?=\s|$))"
     rf"|\\(?P<escaped>{_SIGN})"
     r"|(?<!\{\{)\{\{(?P<mono>[^\n]{0,3000}?)\}\}(?!\})"
     r"|\[(?P<link>[^\[\]\n]{1,3000}"
     r"|(?:[^\[\]\n]|\[[^\[\]\n|]*\]){1,500}\|(?:https?://|mailto:)[^\s\[\]|]+)\]"
-    r"|(?<![\w!])!(?P<image>[^\s!|][^!|\n]{0,500})(?:\|(?P<options>[^!\n]{0,500}))?!(?!\w)"
+    rf"|{_PICTURE}"
     rf"|(?P<url>(?<![\w/])(?:https?|ftp)://[^\s<>\"'|\[\]{{}}\\{_OPEN}{_SHUT}]+)"
     r"|(?<![\w)])(?P<face>:-?\)|:-?\(|:-?P(?!\w)|:-?D(?!\w)|;-?\)"
     r"|\((?:[yn/x!+?*i-]|\*[rgby]|on|off|flag|flagoff)\))(?!\w)"
@@ -125,15 +136,11 @@ _PHRASES = {
     "~": "sub",
     "??": "cite",
 }
-# A pair of signs that hugs its words and stands apart from other words.
-# What is raised or lowered follows a letter ("x^2^").
-_OPENS = re.compile(
-    r"(?:(?<![\w\\])([*_+-])(?!\1)|(?<![\w\\])(\?\?)(?!\?)|(?<!\\)([\^~])(?!\3))(?=\S)"
-)
+# A pair of signs that hugs its words and stands apart from other words: "2^10", "1.2~3" and
+# "a_b_c" are what they look like, in Jira too.
+_OPENS = re.compile(r"(?<![\w\\])(?:([*_+^~-])(?!\1)|(\?\?)(?!\?))(?=\S)")
 _CLOSES = {
-    sign: re.compile(
-        rf"(?<=\S){re.escape(sign)}(?!{re.escape(sign[0])})" + ("" if sign in "^~" else r"(?!\w)")
-    )
+    sign: re.compile(rf"(?<=\S){re.escape(sign)}(?!{re.escape(sign[0])})(?!\w)")
     for sign in _PHRASES
 }
 # A phrase longer than this is two signs that have nothing to do with each other.
@@ -166,9 +173,16 @@ class _Frame:
 
 def parse(source: str, names: Known | None = None, *, confluence: bool = False) -> Node:
     """The tree of a text in wiki markup. ``confluence``: ``[Title]`` is a link also when no
-    page has that title; in Jira it is a word in brackets."""
-    text = clean(source).replace(_OPEN, "").replace(_SHUT, "")
+    page has that title; in Jira it is a word in brackets. Of a text too long, as in ``markup``."""
+    text = clean(source)
+    whole_text = len(text) <= MAX_LENGTH
+    text = text[:MAX_LENGTH].translate(dict.fromkeys(map(ord, (_OPEN, _SHUT, _BAR))))
     reader = _Reader(names, confluence)
+    if not whole_text:
+        # A macro without its end is words in braces, and here the end may be past the cut.
+        guard = next((match for match in _GUARD.finditer(text) if hides(match[1])), None)
+        if guard is not None:
+            text = text[: guard.start()] + reader.hold(_macro(guard[1].lower(), guard[2]))
     return Node("#document", {}, reader.blocks(reader.read_macros(text)))
 
 
@@ -247,14 +261,25 @@ class _Reader:
                 return at
             return lower.index(f"{{{name}}}", at) + len(name) + 2
 
-        def closed(name: str, at: int) -> re.Match[str] | None:
+        # Those that hide, in order, and by name with the place each has there: looking for an end
+        # in the text again would take, with many names, all of it for each.
+        guards: list[tuple[str, int, re.Match[str]]] = []
+        named: dict[str, list[re.Match[str]]] = {}
+        at = 0
+        while match := _GUARD.search(text, at):
+            name, at = match[1].lower(), match.end()
+            if hides(name):
+                same = named.setdefault(name, [])
+                same.append(match)
+                guards.append((name, len(same), match))
+            else:
+                at = after_body(name, at)
+
+        def closed(name: str, after: int) -> re.Match[str] | None:
             """The end of a macro that hides: its own, when others of its name are in it."""
             opened, last = 1, None
-            while match := _GUARD.search(text, at):
-                other, at = match[1].lower(), match.end()
-                if other != name:
-                    at = after_body(other, at)
-                elif match[2] is not None:
+            for match in islice(named[name], after, None):
+                if match[2] is not None:
                     opened += 1
                 elif _closes(match):
                     opened, last = opened - 1, match
@@ -263,19 +288,15 @@ class _Reader:
             return last
 
         parts: list[str] = []
-        taken = at = 0
-        while match := _GUARD.search(text, at):
-            name, params, at = match[1].lower(), match[2], match.end()
-            if not hides(name):
-                at = after_body(name, at)
+        taken = 0
+        for name, place, match in guards:
+            if match.start() < taken or ends.get(name, -1) < match.end():
                 continue
-            if ends.get(name, -1) < at:
+            end = closed(name, place)
+            if match[2] is None and end and {_before(match), _before(end)} <= _GLUED:
                 continue
-            end = closed(name, at)
-            if params is None and end and {_before(match), _before(end)} <= _GLUED:
-                continue
-            parts += (text[taken : match.start()], self.hold(_macro(name, params)))
-            taken = at = end.end() if end else len(text)
+            parts += (text[taken : match.start()], self.hold(_macro(name, match[2])))
+            taken = end.end() if end else len(text)
         return "".join([*parts, text[taken:]])
 
     def _holding(self, frame: _Frame) -> Node:
@@ -295,13 +316,14 @@ class _Reader:
     # --- What holds signs of its own ---
 
     def protect(self, text: str) -> str:
-        text = _FORCED.sub(
-            lambda match: self.hold(
-                Node(_PHRASES[match[1]], {}, self.inline(self.protect(match[2])))
-            ),
-            text,
-        )
+        if _BRACED.search(text):
+            text = _FORCED.sub(self._forced, text)
         return _ATOM.sub(self._atom, _DOUBLED.sub(r"[\1|\2]", text))
+
+    def _forced(self, match: re.Match[str]) -> str:
+        sign = match["sign"] or match["first"]
+        words = self.inline(self.protect(match["words"] or match["inside"]))
+        return self.hold(_phrase(sign, words))
 
     def _atom(self, match: re.Match[str]) -> str:
         kind = match.lastgroup
@@ -340,10 +362,14 @@ class _Reader:
         return self.hold("[") + _ATOM.sub(self._atom, inner) + self.hold("]")
 
     def _link(self, inner: str) -> Node | None:
-        parts = [part.strip() for part in inner.split("|")]
+        # The bar before the options of a picture is not the one before the address.
+        inner = _PICTURES.sub(self._one_part, inner)
+        parts = [part.strip().replace(_BAR, "|") for part in inner.split("|")]
         alias, target = (None, parts[0]) if len(parts) == 1 else (parts[0], parts[1])
         if not target or _OPEN in "".join(parts[alias is not None :]):
             # Nothing, or no name: a macro is in it.
+            return None
+        if alias is None and _PICTURES.fullmatch(target):
             return None
         label = self._label(alias) if alias else []
         if _LINK_SCHEME.match(target):
@@ -364,7 +390,18 @@ class _Reader:
             return node
         if re.fullmatch(r"[^\s@]+@[^\s@]+\.[a-z]{2,}", target, re.IGNORECASE):
             return Node("a", {"href": f"mailto:{target}"}, label or [target])
-        return self._page_link(target, label)
+        found = self._page_link(target, label)
+        if found is None and any(
+            isinstance(node, Node) and node.tag == "ac:image" for node in label
+        ):
+            # A picture that leads nowhere: the address is said beside it.
+            return Node("a", {"href": unescape(target)}, label)
+        return found
+
+    def _one_part(self, match: re.Match[str]) -> str:
+        if self._image(match["image"], match["options"] or "") is None:
+            return match[0]
+        return match[0].replace("|", _BAR)
 
     def _label(self, text: str) -> list[Node | str]:
         before, self.in_label = self.in_label, True
@@ -543,7 +580,7 @@ class _Reader:
         taken = 0
         ends: dict[str, list[int]] = {}
         for match in _OPENS.finditer(text) if depth < _DEPTH else ():
-            start, begin, sign = match.start(), match.end(), match[1] or match[2] or match[3]
+            start, begin, sign = match.start(), match.end(), match[1] or match[2]
             if start < taken or (start and text[start - 1] == sign[0]):
                 # Inside the phrase before, or one of a row of signs ("--flag", "****").
                 continue
@@ -554,7 +591,7 @@ class _Reader:
                 continue
             end = ends[sign][at]
             out.extend(self._say(text[taken:start]))
-            out.append(Node(_PHRASES[sign], {}, self.inline(text[begin:end], depth + 1)))
+            out.append(_phrase(sign, self.inline(text[begin:end], depth + 1)))
             taken = end + len(sign)
         out.extend(self._say(text[taken:]))
         return out
@@ -567,6 +604,11 @@ class _Reader:
                 yield self.held[int(part)]
             elif part:
                 yield unescape(_DASHES.sub(lambda match: _DASH[match[1]], part))
+
+
+def _phrase(sign: str, words: list[Node | str]) -> Node:
+    """``sign``: kept for the words no small character exists for, which read as others without."""
+    return Node(_PHRASES[sign], {"sign": sign} if sign in "^~" else {}, words)
 
 
 def _before(match: re.Match[str]) -> str:

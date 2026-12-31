@@ -61,17 +61,17 @@ REFUSES = {
 # The names of ``LeakWorld.at`` that stand for each parameter of a path.
 IDS = {
     "unrouted_id": "secret_item",
-    "project_id": "general secret beta",
+    "project_id": "general secret beta wiki_project",
     "page_id": "hub below private child private_html row row_page level_page task tasks cases "
     "beta_page secret_page trashed trashed_row imported html agent_page kept after "
-    "deal deal_page deals trashed_deal given not_given",
+    "deal deal_page deals trashed_deal given not_given wiki_page wiki_form",
     "database_id": "tasks cases deals",
     "row_id": "task row open_row trashed_row deal trashed_deal",
     "conversation_id": "channel closed_channel direct row_channel deal_channel slack_channel",
     "message_id": "message closed_message direct_message linked slack_message",
-    "thread_id": "thread private_thread row_thread deal_thread",
+    "thread_id": "thread private_thread row_thread deal_thread wiki_thread",
     "whiteboard_id": "board new_board",
-    "attachment_id": "row_file deal_file given_file channel_file closed_file",
+    "attachment_id": "row_file deal_file given_file channel_file closed_file wiki_file",
     "bot_id": "bot",
     "agent_id": "agent",
     "run_id": "agent_run",
@@ -79,7 +79,7 @@ IDS = {
     "named_mirror fact note meeting imported_item secret_item event secret_file open_file",
     "export_id": "export_owner export_admin",
     "import_id": "import",
-    "revision_id": "hub_first private_first row_first deal_first",
+    "revision_id": "hub_first private_first row_first deal_first wiki_first",
     "rule_id": "private_rule row_rule hub_rule deal_rule deals_rule",
     "connection_id": "connection",
     "contradiction_id": "contradiction private_contradiction row_contradiction deal_contradiction "
@@ -103,6 +103,14 @@ PATHS: dict[str, dict[str, str]] = {
     "/public/sites/check/s/{path}": {"path": "site"},
     "/skills/{skill_id}/draft-revisions/{revision}": {"revision": "skill_revision"},
     "/slack-imports/{import_id}": {"import_id": "slack_import"},
+    **{
+        f"/atlassian-imports/{{import_id}}{tail}": {"import_id": "atlassian_import reviewed_import"}
+        for tail in ("", "/people", "/report", "/report/totals", "/changed-here", "/parity")
+    },
+    "/atlassian-imports/{import_id}/places/{place_id}/readers": {
+        "import_id": "atlassian_import reviewed_import",
+        "place_id": "wiki_space review_space",
+    },
     "/ask/conversations/{conversation_id}": {"conversation_id": "ask_editor ask_author"},
     "/ask/conversations/{conversation_id}/proposals": {"conversation_id": "ask_editor ask_author"},
     "/auth/invites/{token}": {"token": "invite"},
@@ -274,6 +282,9 @@ POSTS: dict[str, list[dict]] = {
         {},
         {"calculations": {"title": "count"}},
         {"group_by": "@tasks_case tasks_deal cases_owner deals_who"},
+    ],
+    "/databases/{database_id}/rows/moves": [
+        {"row_ids": ["@row", "@open_row", "@deal", "@task", "@trashed_row"]}
     ],
     "/databases/{database_id}/formula/check": [{"expression": 'prop("Case")'}],
     "/conversations/{conversation_id}/retention/preview": [
@@ -749,6 +760,11 @@ WRITES = """
 /skills/{skill_id}/suspend
 /skills/{skill_id}/trash
 /skills/{skill_id}/usage
+/atlassian-imports/{import_id}/cancel
+/atlassian-imports/{import_id}/confirm
+/atlassian-imports/{import_id}/parity
+/atlassian-imports/{import_id}/read-again
+/atlassian-imports/{import_id}/remove
 /slack-imports/{import_id}/cancel
 /slack-imports/{import_id}/confirm
 /slack-imports/{import_id}/remove
@@ -767,6 +783,8 @@ WRITES = """
 /workspaces/{workspace_id}/access-reviews
 /workspaces/{workspace_id}/access-reviews/entries/{entry_id}
 /workspaces/{workspace_id}/agents
+/workspaces/{workspace_id}/atlassian-imports
+/workspaces/{workspace_id}/atlassian-imports/from-server
 /workspaces/{workspace_id}/automation-rules
 /workspaces/{workspace_id}/automation-webhooks
 /workspaces/{workspace_id}/bots

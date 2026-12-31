@@ -5867,6 +5867,1582 @@
         "title": "AssignedTask",
         "type": "object"
       },
+      "AtlassianAnalysis": {
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "groups": {
+            "description": "The groups to match by hand. Empty once the import is confirmed.",
+            "items": {
+              "$ref": "#/components/schemas/AtlassianGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "looked_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianLookedAt"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the backup was too large to convert every text before the choices: the losses inside the texts are then counted on a part of them, and may be more."
+          },
+          "losses": {
+            "description": "What does not come across as it was: what the backup leaves out, and what an import of all of it would lose or change.",
+            "items": {
+              "$ref": "#/components/schemas/AtlassianLoss"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
+          "people_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianPeopleCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once the import is confirmed."
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/AtlassianPlace"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "product_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Version"
+          },
+          "scope": {
+            "description": "`site`, or `space` for the export of one space.",
+            "title": "Scope",
+            "type": "string"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "to_accept": {
+            "description": "Codes of losses that may open something to more people than there: the import can be confirmed once each is accepted.",
+            "items": {
+              "type": "string"
+            },
+            "title": "To Accept",
+            "type": "array"
+          },
+          "unsaid_people": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianUnsaidPeople"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A question for the admin, when the backup does not say who could still log in, as that of one space. Null when it says it, and once the import is confirmed."
+          }
+        },
+        "required": [
+          "product_version",
+          "scope",
+          "base_url",
+          "taken_at",
+          "counts",
+          "people_counts",
+          "unsaid_people",
+          "places",
+          "groups",
+          "losses",
+          "looked_at",
+          "to_accept"
+        ],
+        "title": "AtlassianAnalysis",
+        "type": "object"
+      },
+      "AtlassianBackupFile": {
+        "properties": {
+          "modified_at": {
+            "format": "date-time",
+            "title": "Modified At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size_bytes",
+          "modified_at"
+        ],
+        "title": "AtlassianBackupFile",
+        "type": "object"
+      },
+      "AtlassianChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "description": "What of `to_accept` the caller knows and accepts.",
+            "items": {
+              "const": "restriction.unknown_page",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Accept",
+            "type": "array"
+          },
+          "groups": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "By name in the source, of `analysis.groups`: a group of the workspace.",
+            "maxProperties": 5000,
+            "title": "Groups",
+            "type": "object"
+          },
+          "parity": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether to make the document of parity after the import.",
+            "title": "Parity"
+          },
+          "people": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "By id in the source; null leaves a name.",
+            "maxProperties": 50000,
+            "title": "People",
+            "type": "object"
+          },
+          "people_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a backup with `unsaid_people`: that all of them could still log in there. Until it is said none of them comes in, neither now nor when they join.",
+            "title": "People Active"
+          },
+          "places": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AtlassianPlaceChoiceInput"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "By id in the source; null leaves it out.",
+            "maxProperties": 20000,
+            "title": "Places",
+            "type": "object"
+          }
+        },
+        "title": "AtlassianChoices",
+        "type": "object"
+      },
+      "AtlassianEarlierProject": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the caller does not see it.",
+            "title": "Name"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "trashed": {
+            "description": "In the trash: this space or project is left out.",
+            "title": "Trashed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project_id",
+          "name",
+          "trashed"
+        ],
+        "title": "AtlassianEarlierProject",
+        "type": "object"
+      },
+      "AtlassianFromServer": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folder or ZIP with the attachments, when they are not in the backup.",
+            "title": "Files"
+          },
+          "name": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "nested_groups": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.",
+            "title": "Nested Groups"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.",
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AtlassianFromServer",
+        "type": "object"
+      },
+      "AtlassianGroup": {
+        "description": "A group the backup names without saying who is in it.",
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The group of here the admin said it is: who is in it when the import is confirmed reads what the group read there. Null: it lets nobody in.",
+            "title": "Group Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianGroupSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A group of here with the same name. Nothing says that they are the same people: it counts for nothing until it is chosen."
+          }
+        },
+        "required": [
+          "name",
+          "group_id",
+          "suggested"
+        ],
+        "title": "AtlassianGroup",
+        "type": "object"
+      },
+      "AtlassianGroupSuggestion": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AtlassianGroupSuggestion",
+        "type": "object"
+      },
+      "AtlassianImportOut": {
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the backup is read."
+          },
+          "can_remove": {
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "can_resume": {
+            "title": "Can Resume",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stopped, as a code.",
+            "title": "Error"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Once it is removed, what stayed because somebody had changed it, by kind.",
+            "title": "Kept",
+            "type": "object"
+          },
+          "mine": {
+            "description": "Whether the caller started it, and can open it.",
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "parity": {
+            "description": "The signed document that counts again what came in, made after the import.",
+            "enum": [
+              "none",
+              "making",
+              "ready",
+              "failed"
+            ],
+            "title": "Parity",
+            "type": "string"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Product"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reading": {
+            "$ref": "#/components/schemas/AtlassianReading"
+          },
+          "report": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "propertyNames": {
+                "$ref": "#/components/schemas/OutcomeState"
+              },
+              "type": "object"
+            },
+            "description": "Once it is done, the elements of the source by kind and what became of them.",
+            "title": "Report",
+            "type": "object"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AtlassianImportState"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "product",
+          "state",
+          "created_at",
+          "created_by_id",
+          "created_by_name",
+          "finished_at",
+          "mine",
+          "can_remove",
+          "workspace_id",
+          "file_name",
+          "size_bytes",
+          "reading",
+          "analysis",
+          "progress",
+          "report",
+          "kept",
+          "error",
+          "can_resume",
+          "parity"
+        ],
+        "title": "AtlassianImportOut",
+        "type": "object"
+      },
+      "AtlassianImportState": {
+        "description": "As those of an import of Slack (``syna.slack_import.models``).",
+        "enum": [
+          "analyzing",
+          "analyzed",
+          "running",
+          "done",
+          "failed",
+          "removing",
+          "removed",
+          "remove_failed",
+          "cancelled"
+        ],
+        "title": "AtlassianImportState",
+        "type": "string"
+      },
+      "AtlassianImportSummary": {
+        "description": "What every admin of the workspace sees of an import.",
+        "properties": {
+          "can_remove": {
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mine": {
+            "description": "Whether the caller started it, and can open it.",
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Product"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/AtlassianImportState"
+          }
+        },
+        "required": [
+          "id",
+          "product",
+          "state",
+          "created_at",
+          "created_by_id",
+          "created_by_name",
+          "finished_at",
+          "mine",
+          "can_remove"
+        ],
+        "title": "AtlassianImportSummary",
+        "type": "object"
+      },
+      "AtlassianLookedAt": {
+        "properties": {
+          "converted": {
+            "description": "The pages or issues converted, taken from all the places.",
+            "title": "Converted",
+            "type": "integer"
+          },
+          "texts": {
+            "description": "The pages or issues of the whole backup.",
+            "title": "Texts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "converted",
+          "texts"
+        ],
+        "title": "AtlassianLookedAt",
+        "type": "object"
+      },
+      "AtlassianLoss": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OutcomeState"
+          },
+          "text": {
+            "description": "What it means, in the language of the request.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state",
+          "count",
+          "text"
+        ],
+        "title": "AtlassianLoss",
+        "type": "object"
+      },
+      "AtlassianOnPage": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "AtlassianOnPage",
+        "type": "object"
+      },
+      "AtlassianOutcomeOut": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a file, a field, a person or a space, as it is called here, when the caller may know it. A space that was left out has the name it had in the source.",
+            "title": "Name"
+          },
+          "on_page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianOnPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of what is not a page: the one it is on, or the database a field is of, when the caller may read it."
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page it is, when the caller may read it.",
+            "title": "Page Id"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OutcomeState"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "source_id",
+          "place",
+          "state",
+          "code",
+          "text",
+          "detail",
+          "page_id",
+          "title",
+          "on_page",
+          "name"
+        ],
+        "title": "AtlassianOutcomeOut",
+        "type": "object"
+      },
+      "AtlassianPeopleCounts": {
+        "properties": {
+          "by_hand": {
+            "title": "By Hand",
+            "type": "integer"
+          },
+          "inactive": {
+            "title": "Inactive",
+            "type": "integer"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "without_account": {
+            "title": "Without Account",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "matched",
+          "by_hand",
+          "without_account",
+          "inactive"
+        ],
+        "title": "AtlassianPeopleCounts",
+        "type": "object"
+      },
+      "AtlassianPeoplePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AtlassianPerson"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AtlassianPeoplePage",
+        "type": "object"
+      },
+      "AtlassianPerson": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "matched_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "address",
+                  "hand"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched By"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The member what they wrote is attributed to. Null: it keeps their name.",
+            "title": "User Id"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "username",
+          "email",
+          "active",
+          "user_id",
+          "matched_by"
+        ],
+        "title": "AtlassianPerson",
+        "type": "object"
+      },
+      "AtlassianPlace": {
+        "description": "A space of Confluence or a project of Jira.",
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianPlaceChoice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: it is left out."
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "What is in it, by kind.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "earlier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianEarlierProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project an earlier import made for it: this one adds what is new."
+          },
+          "elements": {
+            "description": "Pages or issues.",
+            "title": "Elements",
+            "type": "integer"
+          },
+          "everyone": {
+            "description": "Everybody with an account read it.",
+            "title": "Everyone",
+            "type": "boolean"
+          },
+          "extra_if_open": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of `readers_if_open`, how many the backup does not say that read it there.",
+            "title": "Extra If Open"
+          },
+          "id": {
+            "description": "Its id in the source.",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nobody": {
+            "description": "Pages or issues nobody could ever open here: left out.",
+            "title": "Nobody",
+            "type": "integer"
+          },
+          "personal": {
+            "title": "Personal",
+            "type": "boolean"
+          },
+          "readers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianReaderCount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who read it. Null once the import is confirmed."
+          },
+          "readers_if_open": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many members would read it if it were `open`, at the level chosen: to be told before they are let in. Null when it cannot be opened, or once the import is confirmed.",
+            "title": "Readers If Open"
+          },
+          "restricted": {
+            "description": "Pages or issues kept for some of its readers.",
+            "title": "Restricted",
+            "type": "integer"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtlassianTarget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it goes, once confirmed."
+          },
+          "untold": {
+            "description": "The backup does not say who read it. It is left out, unless the choice says that it was `open`, or one of its groups is matched to one of here.",
+            "title": "Untold",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "personal",
+          "archived",
+          "elements",
+          "counts",
+          "restricted",
+          "nobody",
+          "everyone",
+          "untold",
+          "readers_if_open",
+          "extra_if_open",
+          "readers",
+          "choice",
+          "earlier",
+          "target"
+        ],
+        "title": "AtlassianPlace",
+        "type": "object"
+      },
+      "AtlassianPlaceChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "level_rank": {
+            "minimum": 0.0,
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open it to everybody in the workspace, also who had no account in the source. Only for one that `everyone` read there, which otherwise is for those who had an account there and have one here, and for one the backup does not tell who read (`untold`), which otherwise is left out. Of any other it changes nothing.",
+            "title": "Open"
+          }
+        },
+        "required": [
+          "name",
+          "level_rank",
+          "open"
+        ],
+        "title": "AtlassianPlaceChoice",
+        "type": "object"
+      },
+      "AtlassianPlaceChoiceInput": {
+        "additionalProperties": false,
+        "properties": {
+          "level_rank": {
+            "minimum": 0.0,
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open it to everybody in the workspace, also who had no account in the source. Only for one that `everyone` read there, which otherwise is for those who had an account there and have one here, and for one the backup does not tell who read (`untold`), which otherwise is left out. Of any other it changes nothing.",
+            "title": "Open"
+          }
+        },
+        "required": [
+          "name",
+          "level_rank"
+        ],
+        "title": "AtlassianPlaceChoice",
+        "type": "object"
+      },
+      "AtlassianProgress": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the space or project it is in.",
+            "title": "Place"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phase",
+          "place",
+          "done",
+          "total"
+        ],
+        "title": "AtlassianProgress",
+        "type": "object"
+      },
+      "AtlassianReaderCount": {
+        "properties": {
+          "below_level": {
+            "description": "Of `with_account`, those whose clearance is under the level chosen for it: they will not read it here.",
+            "title": "Below Level",
+            "type": "integer"
+          },
+          "some": {
+            "default": 0,
+            "description": "Not in `total`: who does not read the whole project and reads some issues of it, those they reported, have in charge or are named in.",
+            "title": "Some",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "with_account": {
+            "title": "With Account",
+            "type": "integer"
+          },
+          "without_account": {
+            "description": "They get in the day they join, by their address.",
+            "title": "Without Account",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "with_account",
+          "without_account",
+          "below_level",
+          "some"
+        ],
+        "title": "AtlassianReaderCount",
+        "type": "object"
+      },
+      "AtlassianReaderOut": {
+        "properties": {
+          "below_level": {
+            "description": "Their clearance is under the level chosen for the place: they will not read it here.",
+            "title": "Below Level",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: they have no account here yet.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "user_id",
+          "below_level"
+        ],
+        "title": "AtlassianReaderOut",
+        "type": "object"
+      },
+      "AtlassianReadersPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AtlassianReaderOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AtlassianReadersPage",
+        "type": "object"
+      },
+      "AtlassianReading": {
+        "additionalProperties": false,
+        "description": "What only the admin knows of how to read a backup.",
+        "properties": {
+          "nested_groups": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.",
+            "title": "Nested Groups"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.",
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "timezone",
+          "nested_groups"
+        ],
+        "title": "AtlassianReading",
+        "type": "object"
+      },
+      "AtlassianReadingInput": {
+        "additionalProperties": false,
+        "description": "What only the admin knows of how to read a backup.",
+        "properties": {
+          "nested_groups": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.",
+            "title": "Nested Groups"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.",
+            "title": "Timezone"
+          }
+        },
+        "title": "AtlassianReading",
+        "type": "object"
+      },
+      "AtlassianReportPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AtlassianOutcomeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `after` for what follows.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "AtlassianReportPage",
+        "type": "object"
+      },
+      "AtlassianStart": {
+        "properties": {
+          "backups": {
+            "description": "The files in it now.",
+            "items": {
+              "$ref": "#/components/schemas/AtlassianBackupFile"
+            },
+            "title": "Backups",
+            "type": "array"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the operator of the server leaves the backups of this workspace. Null when they named no folder.",
+            "title": "Folder"
+          },
+          "folders": {
+            "description": "The folders in it: a backup that was unpacked, or its attachments.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "max_mb": {
+            "description": "How large an upload may be.",
+            "title": "Max Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_mb",
+          "folder",
+          "backups",
+          "folders"
+        ],
+        "title": "AtlassianStart",
+        "type": "object"
+      },
+      "AtlassianTarget": {
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is left out: `trashed`.",
+            "title": "Skipped"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "state",
+          "skipped"
+        ],
+        "title": "AtlassianTarget",
+        "type": "object"
+      },
+      "AtlassianTotal": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OutcomeState"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "state",
+          "code",
+          "count",
+          "text"
+        ],
+        "title": "AtlassianTotal",
+        "type": "object"
+      },
+      "AtlassianUnsaidPeople": {
+        "description": "The people a backup names without saying who of them had left or could log in.",
+        "properties": {
+          "active": {
+            "description": "Whether the admin said that they all could still log in (`people_active`). Until then none of them comes in by address.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "with_account": {
+            "description": "Those who have an account here with the same address.",
+            "title": "With Account",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "with_account",
+          "active"
+        ],
+        "title": "AtlassianUnsaidPeople",
+        "type": "object"
+      },
       "AttachmentOut": {
         "properties": {
           "content_type": {
@@ -8713,6 +10289,46 @@
         "title": "Body_add_gif",
         "type": "object"
       },
+      "Body_create_atlassian_import": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "nested_groups": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether who is in a group inside another counted as in the outer one there. Null: as the backup says, and no when it does not.",
+            "title": "Nested Groups"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time zone of the old server, such as `Europe/Rome`: the dates of a backup have none, and not every backup says it.",
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_create_atlassian_import",
+        "type": "object"
+      },
       "Body_create_import": {
         "properties": {
           "file": {
@@ -11534,6 +13150,19 @@
         "title": "CommentLinkMark",
         "type": "object"
       },
+      "CommentOrigin": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author"
+        ],
+        "title": "CommentOrigin",
+        "type": "object"
+      },
       "CommentOut": {
         "properties": {
           "agent": {
@@ -11646,6 +13275,17 @@
             "title": "Id",
             "type": "string"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a comment brought in from another product, who wrote it there, when they have no account here: a name to show as text."
+          },
           "reactions": {
             "items": {
               "$ref": "#/components/schemas/CommentReactionCount"
@@ -11663,6 +13303,7 @@
           "id",
           "thread_id",
           "author",
+          "origin",
           "body",
           "deleted",
           "edited_at",
@@ -16272,6 +17913,67 @@
         "title": "DatabaseMerge",
         "type": "object"
       },
+      "DatabaseMoves": {
+        "properties": {
+          "rows": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatabaseStatusMove"
+                  },
+                  "type": "array"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By row; a row the caller cannot read is left out. Null when no status of the database has rules: every change is allowed.",
+            "title": "Rows"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DatabaseStatusMove"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a new row, with nothing else filled in, may start when the caller adds it. Null when no status of the database has rules.",
+            "title": "Start"
+          }
+        },
+        "required": [
+          "start",
+          "rows"
+        ],
+        "title": "DatabaseMoves",
+        "type": "object"
+      },
+      "DatabaseMovesQuery": {
+        "properties": {
+          "row_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Row Ids",
+            "type": "array"
+          }
+        },
+        "title": "DatabaseMovesQuery",
+        "type": "object"
+      },
       "DatabaseOut": {
         "properties": {
           "breadcrumbs": {
@@ -16817,7 +18519,7 @@
         "type": "object"
       },
       "DatabasePropertyOut": {
-        "description": "A property of a database.\n\n``config`` depends on ``type``: ``number``: ``{format, precision}``;\n``select``, ``multi_select``: ``{options: [{id, name, color}]}``; ``status``:\n``{options: [{id, name, color, group}], default_option_id}``; ``date``:\n``{date_format, time_format}``; ``relation``: ``{database_id, two_way,\nrelated_property_id}``; ``rollup``: ``{relation_property_id,\ntarget_property_id, function, filter}``; ``formula``: ``{expression}``;\n``unique_id``: ``{prefix}``; ``pull_requests``: ``{}``, or ``{status_property_id,\nopened_option_id, merged_option_id}`` to move a status when one opens or merges; the\nothers: ``{}``.\n\nA rollup's optional filter uses the view filter tree (and/or groups and\nproperty/operator/value conditions) with property ids of the related database.\nFunctions are count, count_values, count_unique, count_empty, count_not_empty,\npercent_empty, percent_not_empty, sum, average, median, range, min, max,\nearliest, latest, date_range, count_checked, count_unchecked, percent_checked,\npercent_unchecked, show_original and show_unique.",
+        "description": "A property of a database.\n\n``config`` depends on ``type``: ``number``: ``{format, precision}``;\n``select``, ``multi_select``: ``{options: [{id, name, color}]}``; ``status``:\n``{options: [{id, name, color, group}], default_option_id}``; ``date``:\n``{date_format, time_format}``; ``relation``: ``{database_id, two_way,\nrelated_property_id}``; ``rollup``: ``{relation_property_id,\ntarget_property_id, function, filter}``; ``formula``: ``{expression}``;\n``unique_id``: ``{prefix}``; ``pull_requests``: ``{}``, or ``{status_property_id,\nopened_option_id, merged_option_id}`` to move a status when one opens or merges; the\nothers: ``{}``.\n\nA ``status`` may also have ``rules``, which say the only changes allowed of it:\n``[{id, name, from, to, when, who, required, set}]``. ``from``: option ids, or null for\nany; ``none`` among them is a row without a status, so the rule says where new rows start.\n``to``: an option id. ``when``: null, or ``{property_id, option_ids}`` of another select,\nfor the rows with one of these. ``who``: any of ``{kind: user | group, id}``, ``{kind:\nadmins | creator}``, ``{kind: person, property_id}`` and ``{kind: all, of: [...]}``; empty\nfor everyone who edits. ``required``: ids of the properties to fill in. ``set``: ``[{\nproperty_id, value}]``, or ``{property_id, source}`` with ``mover``, ``creator``, ``now``,\n``today`` or a property id. Only admins of the project change a status with rules. A\nperson the caller may not know of is ``{kind: user, id: null, hidden: true}``, and is kept\nwhen sent back.\n\nA rollup's optional filter uses the view filter tree (and/or groups and\nproperty/operator/value conditions) with property ids of the related database.\nFunctions are count, count_values, count_unique, count_empty, count_not_empty,\npercent_empty, percent_not_empty, sum, average, median, range, min, max,\nearliest, latest, date_range, count_checked, count_unchecked, percent_checked,\npercent_unchecked, show_original and show_unique.",
         "properties": {
           "config": {
             "additionalProperties": true,
@@ -17288,6 +18990,141 @@
         "title": "DatabaseRowAgent",
         "type": "object"
       },
+      "DatabaseRowChangeItem": {
+        "properties": {
+          "field": {
+            "description": "As the product the row comes from calls it.",
+            "title": "Field",
+            "type": "string"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The property it is here, if any.",
+            "title": "Property Id"
+          }
+        },
+        "required": [
+          "field",
+          "property_id",
+          "old",
+          "new"
+        ],
+        "title": "DatabaseRowChangeItem",
+        "type": "object"
+      },
+      "DatabaseRowChangeOut": {
+        "properties": {
+          "author_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Id"
+          },
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of who has no account here.",
+            "title": "Author Name"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DatabaseRowChangeItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "changed_at",
+          "author_id",
+          "author_name",
+          "items"
+        ],
+        "title": "DatabaseRowChangeOut",
+        "type": "object"
+      },
+      "DatabaseRowChanges": {
+        "properties": {
+          "changes": {
+            "description": "The latest first.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseRowChangeOut"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "changes",
+          "next_before"
+        ],
+        "title": "DatabaseRowChanges",
+        "type": "object"
+      },
       "DatabaseRowCreate": {
         "properties": {
           "before_id": {
@@ -17421,6 +19258,12 @@
             "title": "Database Id",
             "type": "string"
           },
+          "has_changes": {
+            "default": false,
+            "description": "Whether it came with a history: `/database-rows/{row_id}/changes` reads it.",
+            "title": "Has Changes",
+            "type": "boolean"
+          },
           "history_revision": {
             "title": "History Revision",
             "type": "string"
@@ -17444,6 +19287,21 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
+          },
+          "moves": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DatabaseStatusMove"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the caller may take each status with rules from here, or null when no status has any.",
+            "title": "Moves"
           },
           "number": {
             "anyOf": [
@@ -17567,7 +19425,9 @@
           "values",
           "history_revision",
           "role",
-          "users"
+          "moves",
+          "users",
+          "has_changes"
         ],
         "title": "DatabaseRowDetail",
         "type": "object"
@@ -18025,6 +19885,12 @@
             "title": "Database Id",
             "type": "string"
           },
+          "has_changes": {
+            "default": false,
+            "description": "Whether it came with a history: `/database-rows/{row_id}/changes` reads it.",
+            "title": "Has Changes",
+            "type": "boolean"
+          },
           "history_revision": {
             "title": "History Revision",
             "type": "string"
@@ -18048,6 +19914,21 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
+          },
+          "moves": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DatabaseStatusMove"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the caller may take each status with rules from here, or null when no status has any.",
+            "title": "Moves"
           },
           "number": {
             "anyOf": [
@@ -18174,7 +20055,9 @@
           "values",
           "history_revision",
           "role",
+          "moves",
           "users",
+          "has_changes",
           "previous"
         ],
         "title": "DatabaseRowUpdateResult",
@@ -18272,6 +20155,66 @@
           "above_level"
         ],
         "title": "DatabaseSourceOut",
+        "type": "object"
+      },
+      "DatabaseStatusMove": {
+        "description": "A change of a status that has rules (`config.rules` of the property).",
+        "properties": {
+          "missing": {
+            "description": "Ids of the properties to fill in.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "option_id": {
+            "description": "The option it leads to.",
+            "title": "Option Id",
+            "type": "string"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the rule.",
+            "title": "Rule"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the option new rows start in.",
+            "title": "Rule Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MoveState",
+            "description": "`allowed` for the caller now, `incomplete` until the `missing` properties are filled in (they may be sent with the change), `not_yours` when it is for other people. An option that no rule leads to from here is not listed."
+          }
+        },
+        "required": [
+          "property_id",
+          "option_id",
+          "state",
+          "rule_id",
+          "rule",
+          "missing"
+        ],
+        "title": "DatabaseStatusMove",
         "type": "object"
       },
       "DatabaseSummary": {
@@ -33427,6 +35370,16 @@
         "title": "MoveImportedItems",
         "type": "object"
       },
+      "MoveState": {
+        "enum": [
+          "allowed",
+          "incomplete",
+          "not_yours",
+          "no_rule"
+        ],
+        "title": "MoveState",
+        "type": "string"
+      },
       "MyCommentThread": {
         "description": "A thread the caller started, replied to or was mentioned in, on something they can\nread now.",
         "properties": {
@@ -34610,6 +36563,15 @@
         "title": "OriginFacet",
         "type": "object"
       },
+      "OutcomeState": {
+        "enum": [
+          "same",
+          "changed",
+          "missing"
+        ],
+        "title": "OutcomeState",
+        "type": "string"
+      },
       "PageAccessList": {
         "description": "Who can see a page and why.",
         "properties": {
@@ -35412,6 +37374,17 @@
             "title": "Node",
             "type": "string"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the page was brought in from another product."
+          },
           "page_layout": {
             "anyOf": [
               {
@@ -35539,6 +37512,7 @@
           "version",
           "created_by_id",
           "updated_by_id",
+          "origin",
           "created_at",
           "trashed_at",
           "locked_at",
@@ -36079,6 +38053,17 @@
             "title": "Node",
             "type": "string"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the page was brought in from another product."
+          },
           "page_layout": {
             "anyOf": [
               {
@@ -36233,6 +38218,7 @@
           "version",
           "created_by_id",
           "updated_by_id",
+          "origin",
           "created_at",
           "trashed_at",
           "locked_at",
@@ -36340,6 +38326,40 @@
           "updated_at"
         ],
         "title": "PageNode",
+        "type": "object"
+      },
+      "PageOrigin": {
+        "description": "Who wrote a page in the product it comes from, by name, where they have no account\nhere: text to show, that somebody wrote there.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "editor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who changed it last.",
+            "title": "Editor"
+          }
+        },
+        "required": [
+          "author",
+          "editor"
+        ],
+        "title": "PageOrigin",
         "type": "object"
       },
       "PageOut": {
@@ -36452,6 +38472,17 @@
             "description": "What the node is: a page, or a whiteboard under a page.",
             "title": "Node",
             "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the page was brought in from another product."
           },
           "page_layout": {
             "anyOf": [
@@ -36572,6 +38603,7 @@
           "version",
           "created_by_id",
           "updated_by_id",
+          "origin",
           "created_at",
           "trashed_at",
           "locked_at",
@@ -36631,6 +38663,17 @@
       },
       "PagePrivacy": {
         "properties": {
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PagePrivacyOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a page brought in from another product, who it was kept for there. Names to show and nothing else: `people` says who reads it. Gone once somebody chooses here."
+          },
           "owner_id": {
             "anyOf": [
               {
@@ -36653,7 +38696,8 @@
         },
         "required": [
           "owner_id",
-          "people"
+          "people",
+          "origin"
         ],
         "title": "PagePrivacy",
         "type": "object"
@@ -36699,6 +38743,33 @@
           "mode"
         ],
         "title": "PagePrivacyChange",
+        "type": "object"
+      },
+      "PagePrivacyOrigin": {
+        "description": "Who a page that came from another product was kept for there, by name.",
+        "properties": {
+          "groups": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "people": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "groups"
+        ],
+        "title": "PagePrivacyOrigin",
         "type": "object"
       },
       "PagePrivacyPreview": {
@@ -37077,6 +39148,17 @@
             ],
             "title": "Label"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRevisionOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a version brought in from another product, who wrote it there, when they have no account here."
+          },
           "restored_from_id": {
             "anyOf": [
               {
@@ -37110,6 +39192,7 @@
           "created_at",
           "created_by_id",
           "created_by_name",
+          "origin",
           "restored_from_id",
           "text",
           "content",
@@ -37126,6 +39209,19 @@
         ],
         "title": "PageRevisionKind",
         "type": "string"
+      },
+      "PageRevisionOrigin": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author"
+        ],
+        "title": "PageRevisionOrigin",
+        "type": "object"
       },
       "PageRevisionOut": {
         "properties": {
@@ -37212,6 +39308,17 @@
             ],
             "title": "Label"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRevisionOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a version brought in from another product, who wrote it there, when they have no account here."
+          },
           "restored_from_id": {
             "anyOf": [
               {
@@ -37241,6 +39348,7 @@
           "created_at",
           "created_by_id",
           "created_by_name",
+          "origin",
           "restored_from_id"
         ],
         "title": "PageRevisionOut",
@@ -37989,6 +40097,15 @@
         ],
         "title": "Person",
         "type": "object"
+      },
+      "PersonFilter": {
+        "enum": [
+          "matched",
+          "by_hand",
+          "without_account",
+          "inactive"
+        ],
+        "type": "string"
       },
       "PersonWithAccess": {
         "properties": {
@@ -38755,6 +40872,14 @@
           "internal_error"
         ],
         "title": "ProblemCode",
+        "type": "string"
+      },
+      "Product": {
+        "enum": [
+          "confluence",
+          "jira"
+        ],
+        "title": "Product",
         "type": "string"
       },
       "ProfileUpdate": {
@@ -55252,6 +57377,11 @@
             "title": "Property Id",
             "type": "string"
           },
+          "ruled": {
+            "description": "Whether this status has rules: it then goes only where one of its own moves leads (`POST /databases/{database_id}/rows/moves`), also when none is listed. Without rules it goes anywhere, whatever the other statuses of the database do.",
+            "title": "Ruled",
+            "type": "boolean"
+          },
           "value": {
             "anyOf": [
               {
@@ -55268,7 +57398,8 @@
           "property_id",
           "value",
           "options",
-          "editable"
+          "editable",
+          "ruled"
         ],
         "title": "TaskStatus",
         "type": "object"
@@ -62454,6 +64585,1390 @@
         "summary": "Get Ask Verified Answer",
         "tags": [
           "ask"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}": {
+      "get": {
+        "description": "What is in the backup, the choices, the progress and what came in.",
+        "operationId": "get_atlassian_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Atlassian Import",
+        "tags": [
+          "atlassian import"
+        ]
+      },
+      "patch": {
+        "description": "Match people to members and choose the spaces or projects; what is not named stays as\nit is. A match by hand gives what they wrote an author, and opens nothing to them.",
+        "operationId": "update_atlassian_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtlassianChoices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Atlassian Import",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/cancel": {
+      "post": {
+        "description": "Drop an import that brought nothing in, with its backup.",
+        "operationId": "cancel_atlassian_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Cancel Atlassian Import",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/changed-here": {
+      "get": {
+        "description": "What somebody changed or commented here since, by kind: removing the import leaves it,\nwith the pages that hold it.",
+        "operationId": "count_atlassian_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Count Atlassian Changes",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Count Atlassian Changes",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/confirm": {
+      "post": {
+        "description": "Bring in what was chosen, in the background. One that failed goes on from there.",
+        "operationId": "confirm_atlassian_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Confirm Atlassian Import",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/parity": {
+      "get": {
+        "description": "The document of parity: a page to read, the same as data, signed, with a line for each\nelement of the source, and the program that checks it without Syna.",
+        "operationId": "download_atlassian_parity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "A ZIP."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Download Atlassian Parity",
+        "tags": [
+          "atlassian import"
+        ]
+      },
+      "post": {
+        "description": "Make the document again after it failed, while the backup is still there.",
+        "operationId": "make_atlassian_parity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Make Atlassian Parity",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/people": {
+      "get": {
+        "description": "The people of the backup, by name, with the member each one is matched to.",
+        "operationId": "list_atlassian_people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PersonFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Only"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianPeoplePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Atlassian People",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/places/{place_id}/readers": {
+      "get": {
+        "description": "Who read a space or a project, and who of them has an account here. Of one that is open\nto everyone, everybody of the source.",
+        "operationId": "list_atlassian_readers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "title": "Place Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianReadersPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Atlassian Readers",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/read-again": {
+      "post": {
+        "description": "Read the backup again (`analyzing`) with another time zone, or counting its groups in\nanother way. What was chosen stays.",
+        "operationId": "read_atlassian_import_again",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtlassianReadingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Read Atlassian Import Again",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/remove": {
+      "post": {
+        "description": "Delete for good what the import brought in and nobody changed, in the background. Any\nadmin may.",
+        "operationId": "remove_atlassian_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Atlassian Import",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/report": {
+      "get": {
+        "description": "What became of each element of the source. ``q``: the start of its id there, or words of\nthe title of a page the caller may read.",
+        "operationId": "list_atlassian_outcomes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 24,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OutcomeState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Place"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianReportPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Atlassian Outcomes",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/atlassian-imports/{import_id}/report/totals": {
+      "get": {
+        "description": "The outcomes counted by kind, state and code.",
+        "operationId": "list_atlassian_totals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AtlassianTotal"
+                  },
+                  "title": "Response List Atlassian Totals",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Atlassian Totals",
+        "tags": [
+          "atlassian import"
         ]
       }
     },
@@ -79740,6 +83255,97 @@
         ]
       }
     },
+    "/api/v1/database-rows/{row_id}/changes": {
+      "get": {
+        "description": "What was changed in an imported row before it was here, the latest first. ``before``:\n``next_before`` of the page read last.",
+        "operationId": "list_database_row_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseRowChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Database Row Changes",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/database-rows/{row_id}/duplicate": {
       "post": {
         "description": "Copy the row, as the caller sees it, right after it: title, values, cover and body.",
@@ -83832,6 +87438,88 @@
           }
         ],
         "summary": "Merge Database Rows",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/rows/moves": {
+      "post": {
+        "description": "Where the caller may take the statuses with rules, in up to 500 rows: for a board, which\noffers only the columns a card can go to and a new one can start in. Rows the caller cannot\nread are left out.",
+        "operationId": "list_status_moves",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseMovesQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseMoves"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Status Moves",
         "tags": [
           "databases"
         ]
@@ -123306,6 +126994,366 @@
         "summary": "Review Ask Unanswered",
         "tags": [
           "ask"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/atlassian-imports": {
+      "get": {
+        "description": "The imports of the workspace, newest first. What is in one is only for who started it.",
+        "operationId": "list_atlassian_imports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AtlassianImportSummary"
+                  },
+                  "title": "Response List Atlassian Imports",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Atlassian Imports",
+        "tags": [
+          "atlassian import"
+        ]
+      },
+      "post": {
+        "description": "Upload a backup of Confluence or Jira. A job reads it (`analyzing`, then `analyzed`):\nnothing is written until it is confirmed.",
+        "operationId": "create_atlassian_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_atlassian_import"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Atlassian Import",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/atlassian-imports/from-server": {
+      "post": {
+        "description": "As an upload, of a file or a folder the operator left on the server. It is only read.",
+        "operationId": "create_atlassian_import_from_server",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtlassianFromServer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Atlassian Import From Server",
+        "tags": [
+          "atlassian import"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/atlassian-imports/start": {
+      "get": {
+        "description": "Where a backup may come from: how large an upload may be, and what the operator of the\nserver left for this workspace.",
+        "operationId": "start_atlassian_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlassianStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Start Atlassian Import",
+        "tags": [
+          "atlassian import"
         ]
       }
     },

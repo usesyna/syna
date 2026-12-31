@@ -222,6 +222,57 @@ async def add_to_projects(
     await _work_out(session, workspace_id, [user_id])
 
 
+async def add_to_project(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    roles: Mapping[uuid.UUID, Role],
+    *,
+    added_by_id: uuid.UUID | None = None,
+) -> set[uuid.UUID]:
+    """Add many people to one project by hand, each with a role in it. Who was added to it by
+    hand already keeps what they have. Returns those who were added; the caller announces it."""
+    if not roles:
+        return set()
+    there = set(
+        await session.scalars(
+            select(ProjectMember.user_id).where(
+                ProjectMember.project_id == project_id,
+                matches_ids(ProjectMember.user_id, roles.keys()),
+                ProjectMember.by_hand,
+            )
+        )
+    )
+    new = {user_id: role for user_id, role in sorted(roles.items()) if user_id not in there}
+    if not new:
+        return set()
+    row = postgresql.insert(ProjectMember)
+    await session.execute(
+        row.on_conflict_do_update(
+            index_elements=["project_id", "user_id"],
+            # There by a group alone: they are added by hand too, as in ``add_to_projects``.
+            set_={
+                "by_hand": True,
+                "given_role": row.excluded.given_role,
+                "added_by_id": row.excluded.added_by_id,
+            },
+        ),
+        [
+            {
+                "workspace_id": workspace_id,
+                "project_id": project_id,
+                "user_id": user_id,
+                "role": role,
+                "given_role": role,
+                "added_by_id": added_by_id,
+            }
+            for user_id, role in new.items()
+        ],
+    )
+    await _work_out(session, workspace_id, new.keys())
+    return set(new)
+
+
 async def take_from_projects(
     session: AsyncSession,
     workspace_id: uuid.UUID,

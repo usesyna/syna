@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraint
 from syna.databases.charts import ChartBucketKey, ChartResult
 from syna.databases.models import DatabaseViewLayout, RowPageLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
+from syna.databases.status_rules import MoveState
 from syna.errors import ErrorResponse
 from syna.pages.models import ChangeWriter
 from syna.pages.schemas import PageBreadcrumb, PageCover, PageLayoutDefault
@@ -49,6 +50,18 @@ class DatabasePropertyOut(BaseModel):
     ``unique_id``: ``{prefix}``; ``pull_requests``: ``{}``, or ``{status_property_id,
     opened_option_id, merged_option_id}`` to move a status when one opens or merges; the
     others: ``{}``.
+
+    A ``status`` may also have ``rules``, which say the only changes allowed of it:
+    ``[{id, name, from, to, when, who, required, set}]``. ``from``: option ids, or null for
+    any; ``none`` among them is a row without a status, so the rule says where new rows start.
+    ``to``: an option id. ``when``: null, or ``{property_id, option_ids}`` of another select,
+    for the rows with one of these. ``who``: any of ``{kind: user | group, id}``, ``{kind:
+    admins | creator}``, ``{kind: person, property_id}`` and ``{kind: all, of: [...]}``; empty
+    for everyone who edits. ``required``: ids of the properties to fill in. ``set``: ``[{
+    property_id, value}]``, or ``{property_id, source}`` with ``mover``, ``creator``, ``now``,
+    ``today`` or a property id. Only admins of the project change a status with rules. A
+    person the caller may not know of is ``{kind: user, id: null, hidden: true}``, and is kept
+    when sent back.
 
     A rollup's optional filter uses the view filter tree (and/or groups and
     property/operator/value conditions) with property ids of the related database.
@@ -426,10 +439,69 @@ class DatabaseRowOut(BaseModel):
     values: dict[str, Any]
 
 
+class DatabaseStatusMove(BaseModel):
+    """A change of a status that has rules (`config.rules` of the property)."""
+
+    property_id: str
+    option_id: str = Field(description="The option it leads to.")
+    state: MoveState = Field(
+        description="`allowed` for the caller now, `incomplete` until the `missing` properties "
+        "are filled in (they may be sent with the change), `not_yours` when it is for other "
+        "people. An option that no rule leads to from here is not listed."
+    )
+    rule_id: str | None = Field(description="Null for the option new rows start in.")
+    rule: str | None = Field(description="The name of the rule.")
+    missing: list[str] = Field(description="Ids of the properties to fill in.")
+
+
+class DatabaseMovesQuery(BaseModel):
+    row_ids: list[uuid.UUID] = Field(default=[], max_length=500)
+
+
+class DatabaseMoves(BaseModel):
+    start: list[DatabaseStatusMove] | None = Field(
+        description="Where a new row, with nothing else filled in, may start when the caller "
+        "adds it. Null when no status of the database has rules."
+    )
+    rows: dict[uuid.UUID, list[DatabaseStatusMove]] | None = Field(
+        description="By row; a row the caller cannot read is left out. Null when no status of "
+        "the database has rules: every change is allowed."
+    )
+
+
 class DatabaseRowDetail(DatabaseRowOut):
     history_revision: str
     role: Role
+    moves: list[DatabaseStatusMove] | None = Field(
+        default=None,
+        description="Where the caller may take each status with rules from here, or null when "
+        "no status has any.",
+    )
     users: list[DatabaseUser] = Field(description="Names of the people the cells refer to.")
+    has_changes: bool = Field(
+        default=False,
+        description="Whether it came with a history: `/database-rows/{row_id}/changes` reads it.",
+    )
+
+
+class DatabaseRowChangeItem(BaseModel):
+    field: str = Field(description="As the product the row comes from calls it.")
+    property_id: str | None = Field(None, description="The property it is here, if any.")
+    old: str | None
+    new: str | None
+
+
+class DatabaseRowChangeOut(BaseModel):
+    id: uuid.UUID
+    changed_at: datetime
+    author_id: uuid.UUID | None
+    author_name: str | None = Field(description="Of who has no account here.")
+    items: list[DatabaseRowChangeItem]
+
+
+class DatabaseRowChanges(BaseModel):
+    changes: list[DatabaseRowChangeOut] = Field(description="The latest first.")
+    next_before: uuid.UUID | None
 
 
 class DatabaseRowFilled(BaseModel):

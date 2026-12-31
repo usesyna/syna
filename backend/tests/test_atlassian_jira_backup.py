@@ -481,6 +481,37 @@ def test_a_disabled_account_and_one_that_is_gone(read: Read) -> None:
     assert (people[gone].name, people[gone].active, people[gone].email) == ("gone", False, None)
 
 
+def test_the_groups_that_let_people_in(read: Read) -> None:
+    jira = only_people()
+    anna, bruno = jira.user("anna"), jira.user("bruno")
+    jira.group("Everyone", [anna])
+    jira.group("agents", [anna])
+    jira.group("others", [bruno])
+    jira.application("jira-software", "everyone", "ghosts")
+    jira.application("jira-servicedesk", "agents", "Everyone")
+    # Rows that do not say of what, or whom.
+    jira.add("LicenseRoleGroup", licenseRoleName="jira-core")
+    jira.add("LicenseRoleGroup", groupId="others")
+
+    backup = read(jira)
+    assert backup.entrance() == ("Everyone", "ghosts", "agents")
+    groups = {one.name: one for one in backup.groups()}
+    assert set(backup.entrance()) <= set(groups)
+    assert (groups["ghosts"].known, groups["ghosts"].members) == (False, frozenset())
+    assert [one.subject for one in lost(backup, "group.unknown")] == ["group:ghosts"]
+    assert not lost(backup, "application.access_unknown")
+    # Who has no access is still active: they did not leave.
+    assert all(one.active for one in backup.people())
+
+
+def test_a_backup_that_does_not_say_who_may_log_in(read: Read) -> None:
+    jira, anna, _, _ = two_people()
+    jira.group("developers", [anna])
+    backup = read(jira)
+    assert backup.entrance() == ()
+    assert lost(backup, "application.access_unknown")
+
+
 # --- Who may read: levels, those of Jira and those made here ---
 
 
@@ -1044,6 +1075,34 @@ def test_a_project(small: tuple[Site, JiraReader]) -> None:
     assert set(project_of(backup, "OPS").workflows.values()) == {"jira"}
 
 
+def test_the_last_number_a_project_gave(read: Read) -> None:
+    jira = Jira()
+    # The last ones were deleted.
+    deleted = jira.project("DEL", counter=90)
+    jira.issue(deleted, "One")
+    # The counter is behind the issues, as on a real site.
+    behind = jira.project("BEHIND", counter=41)
+    jira.issue(behind, "One", number=63)
+    # The last ones were moved, one before the project had its key of now; one is gone since.
+    moved = jira.project("NOW", original_key="OLD-ONE", counter=2)
+    jira.issue(deleted, "Two", former_keys=["NOW-7", "OLD-ONE-9", "ELSEWHERE-500", "NOW-x"])
+    jira.add("MovedIssueKey", oldIssueKey="NOW-12", issueId="777")
+    usual = jira.project("USUAL")
+    jira.issue(usual, "One", number=5)
+    unsaid = jira.project("UNSAID")
+    jira.issue(unsaid, "One", number=8)
+    jira.rows["Project"][-1].pop("counter")
+    jira.project("EMPTY")
+
+    assert read(jira).last_numbers() == {
+        deleted: 90,
+        behind: 63,
+        moved: 12,
+        usual: 5,
+        unsaid: 8,
+    }
+
+
 def test_the_types_and_the_workflows_of_a_project(read: Read) -> None:
     jira = Jira()
     app = jira.project("APP", types=[BUG, TASK])
@@ -1078,6 +1137,60 @@ def test_fields_and_their_options(small: tuple[Site, JiraReader]) -> None:
         ("France", "Paris"),
     }
     assert fields[found.fields["points"]].type.endswith(":float")
+
+
+def projects_of_options(backup: JiraReader, field: str) -> dict[str, object]:
+    """By the name of each option; "unsaid" when it has not the key."""
+    found = next(one for one in backup.fields() if one.id == field)
+    return {one["name"]: one.get("projects", "unsaid") for one in found.options}
+
+
+def test_the_options_of_all_projects_and_of_some(read: Read) -> None:
+    jira = Jira()
+    app, ops, closed = jira.project("APP"), jira.project("OPS"), jira.project("CLOSED")
+    everywhere = jira.custom_field("Area", "select", ["Screens"])
+    some = jira.custom_field("Customer", "select", ["Acme"], projects=[closed, app])
+    # The options for all are not for a project that has its own.
+    both = jira.custom_field("Kind", "select", ["Usual"])
+    jira.context(both, {"Secret": ["Below"]}, projects=[closed])
+    gone = jira.custom_field("Old", "select", ["Of nobody here"], projects=["777"])
+
+    backup = read(jira)
+    assert projects_of_options(backup, everywhere) == {"Screens": None}
+    assert projects_of_options(backup, some) == {"Acme": [app, closed]}
+    assert projects_of_options(backup, both) == {
+        "Usual": [app, ops],
+        "Secret": [closed],
+        "Below": [closed],
+    }
+    assert projects_of_options(backup, gone) == {"Of nobody here": []}
+
+
+@pytest.mark.parametrize("row", [None, {"project": ""}, {"projectcategory": "10000"}])
+def test_options_the_backup_does_not_say_whose_they_are(read: Read, row: dict | None) -> None:
+    jira = Jira()
+    closed = jira.project("CLOSED")
+    field = jira.custom_field("Customer", "select", ["Acme"])
+    context = jira.rows["ConfigurationContext"][-1]
+    assert context["key"] == field
+    if row is None:
+        jira.rows["ConfigurationContext"].remove(context)
+    else:
+        context |= row
+    assert projects_of_options(read(jira), field) == {"Acme": "unsaid"}
+
+    # And those for all, when somebody else has their own and it is not said who.
+    jira.context(field, ["Usual"])
+    jira.context(field, ["Secret"], projects=[closed])
+    expected = {"Acme": "unsaid", "Usual": [] if row is None else "unsaid", "Secret": [closed]}
+    assert projects_of_options(read(jira), field) == expected
+
+
+def test_options_whose_context_is_not_joined_to_the_field(read: Read) -> None:
+    jira = only_people()
+    field = jira.custom_field("Customer", "select", ["Acme"])
+    jira.rows["FieldConfigSchemeIssueType"].pop()
+    assert projects_of_options(read(jira), field) == {"Acme": "unsaid"}
 
 
 def test_sprints_and_boards(small: tuple[Site, JiraReader]) -> None:

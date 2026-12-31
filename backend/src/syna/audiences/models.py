@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base
@@ -34,6 +36,10 @@ class Audience(Base):
     # no level of its own, so a token limited to some projects or capped at a level
     # never reaches it (see syna.permissions.audiences_reached).
     direct: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Of content brought in from another product, who it was kept for there, as it was written:
+    # {"people": [names], "groups": [names]}. To show to who may see its members, never to
+    # decide who reads. Deferred so that earlier data migrations can still load an audience.
+    origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
 
 
 class AudienceMember(Base):

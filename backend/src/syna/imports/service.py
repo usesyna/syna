@@ -15,7 +15,7 @@ from typing import IO, Any
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -29,6 +29,7 @@ from syna.databases.properties import TITLE_ID, is_empty
 from syna.db import SessionLocal, matches_ids
 from syna.errors import ApiError
 from syna.files.extract import detect
+from syna.files.models import MemoryFile
 from syna.imports import tables
 from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportAsset, ImportState
@@ -905,8 +906,55 @@ events.subscribe(_resume_imports, actions=("workspace.restore", "project.restore
 # --- Imported attachments follow their pages ---------------------------------
 
 
+# Whom a file is for, when it follows its page. One of an import of files stays for who reads it:
+# rows and pages that show it decide that together (``databases.row_access``). One that is in the
+# memory too is read as its item says.
+_READERS_OF_FILE = case(
+    (
+        or_(
+            ImportAsset.atlassian_import_id.is_(None),
+            exists().where(MemoryFile.attachment_id == Attachment.id),
+        ),
+        Attachment.audience_id,
+    ),
+    else_=Page.audience_id,
+)
+
+
+async def settle_files(
+    session: AsyncSession, atlassian_import_id: uuid.UUID, project_id: uuid.UUID
+) -> int:
+    """Put the files an import brought in a project where their pages are, if one is not: at
+    least as confidential, for the same people. Returns how many were not."""
+    settled = await session.scalars(
+        update(Attachment)
+        .where(
+            Attachment.id == ImportAsset.attachment_id,
+            ImportAsset.page_id == Page.id,
+            ImportAsset.atlassian_import_id == atlassian_import_id,
+            or_(Page.project_id == project_id, Attachment.project_id == project_id),
+            or_(
+                Attachment.level_rank < Page.level_rank,
+                Attachment.project_id != Page.project_id,
+                Attachment.trashed_at.is_distinct_from(Page.trashed_at),
+                Attachment.audience_id.is_distinct_from(_READERS_OF_FILE),
+            ),
+        )
+        .values(
+            level_rank=func.greatest(Attachment.level_rank, Page.level_rank),
+            project_id=Page.project_id,
+            trashed_at=Page.trashed_at,
+            audience_id=_READERS_OF_FILE,
+        )
+        .returning(Attachment.id)
+        .execution_options(synchronize_session=False)
+    )
+    return len(settled.all())
+
+
 async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
-    """Keep the attachments an import stored at the project, level and trash state of their page."""
+    """Keep the attachments an import stored at the project, level and trash state of their page,
+    and those of another product for the people it is kept for."""
     if event.workspace_id is None:
         return
     if event.action == "page.purge":
@@ -928,6 +976,7 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
             Attachment.level_rank != Page.level_rank,
             Attachment.project_id != Page.project_id,
             Attachment.trashed_at.is_distinct_from(Page.trashed_at),
+            Attachment.audience_id.is_distinct_from(_READERS_OF_FILE),
         ),
     ]
     page_ids = event.payload.get("page_ids")
@@ -969,12 +1018,24 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
     await session.execute(
         update(Attachment)
         .where(*conditions)
-        .values(level_rank=level, project_id=Page.project_id, trashed_at=Page.trashed_at)
+        .values(
+            level_rank=level,
+            project_id=Page.project_id,
+            trashed_at=Page.trashed_at,
+            audience_id=_READERS_OF_FILE,
+        )
         .execution_options(synchronize_session=False)
     )
 
 
 events.subscribe(
     _follow_pages,
-    actions=("page.change_level", "page.move", "page.trash", "page.restore", "page.purge"),
+    actions=(
+        "page.change_level",
+        "page.change_privacy",
+        "page.move",
+        "page.trash",
+        "page.restore",
+        "page.purge",
+    ),
 )
