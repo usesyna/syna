@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from syna import permissions
+from syna.auth.before_body import SignedInFirst
 from syna.auth.models import User
 from syna.auth.principal import SessionPrincipalDep
 from syna.db import SessionDep
@@ -18,7 +19,7 @@ from syna.permissions import Role
 from syna.slack_import import service
 from syna.slack_import.models import SlackImport, SlackImportState
 
-router = APIRouter(tags=["slack import"])
+router = APIRouter(tags=["slack import"], route_class=SignedInFirst)
 
 
 class SlackPlace(BaseModel):

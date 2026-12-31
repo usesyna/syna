@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from syna.auth.before_body import SignedInFirst
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
@@ -17,7 +18,7 @@ from syna.pages.realtime import rooms
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service as storage
 
-router = APIRouter(tags=["imports"])
+router = APIRouter(tags=["imports"], route_class=SignedInFirst)
 
 _MULTIPART_OVERHEAD = 64 * 1024
 

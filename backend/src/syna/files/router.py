@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Depends, Form, Query, Request, UploadFile, 
 from pydantic import BaseModel, Field
 
 from syna import permissions
+from syna.auth.before_body import SignedInFirst
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
@@ -28,7 +29,7 @@ from syna.memory.schemas import MemoryItemOut
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service as storage
 
-router = APIRouter(tags=["files"])
+router = APIRouter(tags=["files"], route_class=SignedInFirst)
 
 # Room for the multipart envelope around the files.
 _MULTIPART_OVERHEAD = 256 * 1024

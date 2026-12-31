@@ -552,6 +552,23 @@ async def still_valid(session: AsyncSession, principal: Principal) -> bool:
     return await oauth_access_holds(session, principal)
 
 
+async def _principal_from_bearer(session: AsyncSession, token: str) -> Principal | None:
+    if token.startswith(OAUTH_ACCESS_PREFIX):
+        return await principal_from_link_token(session, token)
+    if token.startswith(APP_ACCESS_PREFIX):
+        return await principal_from_app_token(session, token)
+    return await principal_from_access_token(session, token)
+
+
+async def somebody_calls(session: AsyncSession, request: Request) -> bool:
+    """Whether the request carries credentials that hold, before anything else of it is read."""
+    bearer = await _bearer(request)
+    if bearer is not None:
+        return await _principal_from_bearer(session, bearer.credentials) is not None
+    cookie = await _cookie(request)
+    return bool(cookie) and await principal_from_session_token(session, cookie) is not None
+
+
 @declares(401, writes=(403,))
 async def optional_principal(
     request: Request,
@@ -567,12 +584,7 @@ async def optional_principal(
     """
     principal = None
     if bearer is not None:
-        if bearer.credentials.startswith(OAUTH_ACCESS_PREFIX):
-            principal = await principal_from_link_token(session, bearer.credentials)
-        elif bearer.credentials.startswith(APP_ACCESS_PREFIX):
-            principal = await principal_from_app_token(session, bearer.credentials)
-        else:
-            principal = await principal_from_access_token(session, bearer.credentials)
+        principal = await _principal_from_bearer(session, bearer.credentials)
         if principal is None:
             raise ApiError(
                 status.HTTP_401_UNAUTHORIZED,
