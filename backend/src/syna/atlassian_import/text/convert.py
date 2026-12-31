@@ -9,8 +9,9 @@ from syna.atlassian_import.model import Text
 from syna.atlassian_import.text import Converted, Json, Links
 from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN
+from syna.atlassian_import.text.macros import hides
 from syna.atlassian_import.text.markup import clean, unescape
-from syna.atlassian_import.text.storage import Converter
+from syna.atlassian_import.text.storage import Converter, words_of
 from syna.comments.schemas import MAX_BODY_CHARACTERS, MAX_BODY_NODES
 
 logger = logging.getLogger(__name__)
@@ -18,6 +19,10 @@ logger = logging.getLogger(__name__)
 _COMMENT_MARKS = frozenset({"bold", "italic", "underline", "strike", "code"})
 _COMMENT_LINK = re.compile(r"(?:https?://|mailto:)")
 _LINK_LENGTH = 2048
+# The names of the macros of a text, without reading it.
+_NAMED = re.compile(
+    r"""ac:name\s*=\s*["']?\s*([\w-]+)|extension-key["'\s]*>\s*([^<\s]+)|\{([a-zA-Z][\w-]*)"""
+)
 
 
 def to_page(text: Text, links: Links, *, seed: str, language: str) -> Converted:
@@ -31,10 +36,10 @@ def to_page(text: Text, links: Links, *, seed: str, language: str) -> Converted:
     return converter.result(content)
 
 
-def to_comment(text: Text, links: Links, *, language: str) -> Converted:
+def to_comment(text: Text, links: Links, *, language: str, site: str) -> Converted:
     converter = Converter(links, b.Ids(""), language)
     lines = b.as_lines(_convert(converter, text))
-    nodes = [_for_comment(node, converter) for node in lines.inline(spaced=True)]
+    nodes = [_for_comment(node, converter, site) for node in lines.inline(spaced=True)]
     for block in lines.media:
         kind = b.own(block)["type"]
         if kind not in ("image", "video", "audio", "embed"):
@@ -51,14 +56,23 @@ def _convert(converter: Converter, text: Text) -> list[Json]:
     except Exception:
         # A bug of ours, not something of the page: its words are worth more than its shape.
         logger.exception("A text could not be converted: only its words are kept")
+        converter.forget()
         converter.lose("text.failed")
-        converter.outgoing.clear()
-        converter.met.clear()
-        converter.markers.clear()
-        return converter.plain(_words(text))
+        return converter.plain(_words(converter, text))
 
 
-def _words(text: Text) -> str:
+def _words(converter: Converter, text: Text) -> str:
+    names = [match[match.lastindex or 0].lower() for match in _NAMED.finditer(text.text)]
+    hidden = [name for name in names if hides(name)] if text.format != "plain" else []
+    if hidden:
+        # Not all of its words are for everybody: those the reader leaves in the tree are.
+        try:
+            return words_of(converter.read(text))
+        except Exception:
+            logger.exception("A text with hidden parts could not be read: nothing of it is kept")
+            converter.lose("text.hidden", "missing")
+            converter.met.extend((name, "missing") for name in hidden)
+            return ""
     if text.format in ("plain", "wiki"):
         return text.text
     source = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", clean(text.text), flags=re.DOTALL)
@@ -70,7 +84,7 @@ def _words(text: Text) -> str:
 # --- Comments ---------------------------------------------------------------
 
 
-def _for_comment(node: Json, converter: Converter) -> Json | None:
+def _for_comment(node: Json, converter: Converter, site: str) -> Json | None:
     """An inline node as comments may hold it."""
     if node["type"] == "text":
         marks: list[Json] = []
@@ -79,6 +93,8 @@ def _for_comment(node: Json, converter: Converter) -> Json | None:
                 marks.append(mark)
             elif mark["type"] == "link":
                 href = str(mark["attrs"]["href"])
+                if site and href.startswith("/") and not href.startswith("//"):
+                    href = site + href
                 if _COMMENT_LINK.match(href) and len(href) <= _LINK_LENGTH:
                     marks.append({"type": "link", "attrs": {"href": href}})
                 else:

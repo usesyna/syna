@@ -9,6 +9,7 @@ import re
 import uuid
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Any
 
 from syna.atlassian_import.text import Json
@@ -68,16 +69,11 @@ def text_node(text: str, marks: Marks) -> Json:
 def merged(nodes: Iterable[Json]) -> list[Json]:
     """Runs next to each other with the same marks as one."""
     out: list[Json] = []
-    for node in nodes:
-        last = out[-1] if out else None
-        if (
-            last
-            and node["type"] == "text" == last["type"]
-            and node.get("marks") == last.get("marks")
-        ):
-            out[-1] = {**last, "text": last["text"] + node["text"]}
-        else:
-            out.append(node)
+    for (is_text, _), group in groupby(nodes, lambda n: (n["type"] == "text", n.get("marks"))):
+        run = list(group)
+        if is_text and len(run) > 1:
+            run = [{**run[0], "text": "".join(node["text"] for node in run)}]
+        out.extend(run)
     return out
 
 
@@ -129,7 +125,7 @@ def _strip_end(nodes: list[Json]) -> None:
 
 def words_of(nodes: Iterable[Json]) -> str:
     return "".join(
-        node["text"] if node["type"] == "text" else " " if node["type"] == "hardBreak" else ""
+        " " if node["type"] == "hardBreak" else node.get("text") or node["attrs"].get("date") or ""
         for node in nodes
     )
 
@@ -297,6 +293,7 @@ class Lines:
 
 _INDENT = "\u00a0\u00a0\u00a0"
 _BOLD = {"type": "bold"}
+_RULE = "─" * 10
 
 
 def as_lines(blocks: list[Json]) -> Lines:
@@ -374,7 +371,10 @@ def _lines(blocks: list[Json], indent: str, out: Lines) -> None:
         elif kind in ("image", "file", "video", "audio", "embed", "bookmark", "button"):
             out.kinds.add(kind)
             _media_line(kind, attrs, block, indent, out)
-        elif kind in ("divider", "tabs"):
+        elif kind == "divider":
+            out.kinds.add(kind)
+            out.add([*_lead(indent), text_node(_RULE, PLAIN)])
+        elif kind == "tabs":
             out.kinds.add(kind)
         else:
             # The list of the sub-pages, a table of contents, a database: they hold no word.

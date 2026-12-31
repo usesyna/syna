@@ -84,8 +84,8 @@ MACROS: dict[str, Macro] = dict([
     *_all("div span indent pre ul ol li legend lozenge", "body", "changed", "Styled Text"),
     *_all("bgcolor highlight", "color", "same", "Background Colour", background="true"),
     *_all("link link-window", "link", "changed", "Link"),
-    *_all("htmlcomment comment", "hidden", "same", "Comment"),
-    *_all("style css-stylesheet", "hidden", "changed", "Style"),
+    *_all("htmlcomment comment", "hidden", "missing", "Comment"),
+    *_all("style css-stylesheet", "hidden", "missing", "Style"),
     *_all("tasklist dynamictasklist dynamictasklist2", "tasklist", "changed", "Dynamic Task List"),
     # Other pages, people, files.
     *_all("include", "include", "changed", "Include Page"),
@@ -272,8 +272,11 @@ def known(name: str) -> Macro | None:
 
 # Words in the name of a macro nobody here knows that say it hid its body from some.
 _GUARDS = re.compile(
-    r"secret|passw|private|protect|restrict|confidential|encrypt|vault|visib|permission"
-    r"|(?:show|hide|view)[-_ ]?(?:if|to|for|from)\b"
+    r"secret|secure|passw|private|protect|restrict|confidential|encrypt|vault|visib|permission"
+    r"|audience|\bhid(?:e|den)\b|only[-_ ]?for\b"
+    r"|(?:show|hide|view)[-_ ]?(?:if|to|for|from|users?|groups?)\b"
+    r"|\bif[-_ ]?(?:user|group|member|admin|anonymous|logged)"
+    r"|(?:user|group|member|admin|staff|internal)s?[-_ ]?only\b"
 )
 
 
@@ -281,6 +284,13 @@ def guards(name: str) -> bool:
     """Whether an unknown macro may have shown its body only to some of the readers of the page:
     then it is treated as those that are known to."""
     return known(name) is None and _GUARDS.search(name.strip().lower()) is not None
+
+
+def hides(name: str) -> bool:
+    """Whether the body of a macro never comes, because only some may have read it. Both readers
+    (``markup``, ``wiki``) skip it, so nothing after them can show it by mistake."""
+    macro = known(name)
+    return guards(name) if macro is None else macro.how == "condition"
 
 
 def macros_in(text: Text) -> Iterator[Use]:
@@ -310,7 +320,7 @@ def outcome(name: str, *, body: bool = False) -> Outcome:
     may be missing when the import runs, and then it ends one step below this."""
     macro = known(name)
     if macro is not None:
-        return macro.outcome
+        return "missing" if body and macro.how == "hidden" else macro.outcome
     if guards(name):
         return "missing"
     return "changed" if body else "missing"

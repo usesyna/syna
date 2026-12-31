@@ -10,19 +10,27 @@ import html
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import chain
+
+from syna.atlassian_import.text.macros import hides
 
 # Deeper than any page a person wrote: what comes below hangs from the last level, so that a
 # page of unclosed tags does not end the stack of who walks the tree.
 MAX_DEPTH = 90
 
+_CDATA = r"<!\[CDATA\[(?P<cdata>.*?)"
 _TOKEN = re.compile(
     r"<!--.*?(?:-->|\Z)"
-    r"|<!\[CDATA\[(?P<cdata>.*?)(?:\]\]>|(?=</ac:plain-text-)|\Z)"
+    rf"|{_CDATA}\]\]>"
     r"|<(?P<close>/?)(?P<tag>[a-zA-Z][\w:.-]*)"
     r"(?P<attrs>(?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*)>"
     r"|<[!?][^<>]*>"
     r"|(?P<text>[^<]+|<)",
     re.DOTALL,
+)
+# After the last "]]>" of a text: a section still open there was cut.
+_CUT = re.compile(
+    _TOKEN.pattern.replace(rf"{_CDATA}\]\]>", rf"{_CDATA}(?:(?=</ac:plain-text-)|\Z)"), re.DOTALL
 )
 _ATTRIBUTE = re.compile(r"([^\s=/\"'<>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+)))?")
 _ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});")
@@ -35,6 +43,7 @@ _VOID = frozenset(
 )
 # Their text is not for readers.
 _RAW = frozenset({"script", "style"})
+_MACROS = frozenset({"ac:structured-macro", "ac:macro"})
 _CELLS = frozenset({"td", "th"})
 _SECTIONS = frozenset({"thead", "tbody", "tfoot"})
 # An end tag of the text never closes what is around one of these.
@@ -113,17 +122,29 @@ def unescape(text: str) -> str:
 
 
 def parse(source: str) -> Node:
-    """The tree of a text already :func:`clean`."""
+    """The tree of a text already :func:`clean`. What only some could read is not in it: such
+    macros are there without their body, at any depth and also when their end is missing."""
     root = Node("#document", end=len(source))
     opened = [root]
     # Elements too deep to open, by tag: their ends close nothing.
     skipped: dict[str, int] = {}
     raw: str | None = None
-    for token in _TOKEN.finditer(source):
+    # Macros open since the one whose body nobody may read here, itself included.
+    hidden = 0
+    whole = source.rfind("]]>") + 3 if "]]>" in source else 0
+    for token in chain(_TOKEN.finditer(source, 0, whole), _CUT.finditer(source, whole)):
         tag = token["tag"]
         if raw is not None:
             if tag and token["close"] and tag.lower() == raw:
                 raw = None
+            continue
+        if hidden:
+            tag = (tag or "").lower()
+            alone = tag and token["attrs"].rstrip().endswith("/")
+            if tag in _MACROS:
+                hidden += -1 if token["close"] else 0 if alone else 1
+            elif tag in _RAW and not token["close"] and not alone:
+                raw = tag
             continue
         if tag is None:
             text = token["cdata"]
@@ -161,6 +182,8 @@ def parse(source: str) -> Node:
             continue
         if tag in _RAW:
             raw = tag
+        elif tag in _MACROS and hides(node.get("ac:name")):
+            hidden = 1
         elif len(opened) < MAX_DEPTH:
             opened.append(node)
         else:

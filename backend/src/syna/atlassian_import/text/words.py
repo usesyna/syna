@@ -1,5 +1,7 @@
 """The few words and signs the import adds of its own, or draws in another way."""
 
+import re
+
 _PHRASES = {
     "en": {
         "macro": "[Confluence macro not carried over: {title}]",
@@ -76,6 +78,42 @@ EMOTICONS = {
     "flag": "🚩",
     "flag-off": "🏳️",
 }
+
+# What the name of a small picture says it is, without the words that say how it looks. The files
+# Confluence draws its emoticons with have names of their own: "check" for the tick.
+_SIGNS = {
+    **{name.replace("-", ""): sign for name, sign in EMOTICONS.items()},
+    **dict.fromkeys(("check", "checked", "yes", "ok", "done", "success"), "✅"),
+    **dict.fromkeys(("error", "x", "no", "fail", "failed", "wrong"), "❌"),
+    **dict.fromkeys(("warn", "alert", "caution", "attention"), "⚠️"),
+    **dict.fromkeys(("info", "i"), "\u2139\ufe0f"),
+    **dict.fromkeys(("help",), "❓"),
+    **dict.fromkeys(("exclamation", "important"), "❗"),
+    **dict.fromkeys(("add",), "\u2795"),
+    **dict.fromkeys(("forbidden",), "\u2796"),
+    **dict.fromkeys(("lightbulb", "lightbulbon", "lightbulboff", "bulb", "idea"), "💡"),
+    **dict.fromkeys(("star", "favourite", "favorite"), "⭐"),
+    **dict.fromkeys(("thumbup", "like"), "👍"),
+    **dict.fromkeys(("thumbdown", "dislike"), "👎"),
+    **dict.fromkeys(("biggrin",), "😀"),
+    **dict.fromkeys(("tongue",), "😛"),
+}
+_LOOKS = re.compile(
+    r"icons?|ico|small|mini|tiny|sign|symbol|mark|circle|round|emoticons?|emoji|img|image|px|green"
+    r"|red|yellow|blue|gr[ae]y|orange|black|white|atlassian"
+)
+_FILE_END = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|bmp|ico)$", re.IGNORECASE)
+_NAME_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+")
+
+
+def sign_of(name: str) -> str | None:
+    """The character for an emoticon or a small picture whose name tells what it is, such as
+    "tick", "icon-check-16x16.png" or ":cross_mark:"."""
+    name = re.sub(r"\d+x\d+", " ", _FILE_END.sub("", name.strip()))
+    words = [word.lower() for word in _NAME_WORD.findall(name)]
+    said = "".join(word for word in words if not _LOOKS.fullmatch(word))
+    return _SIGNS.get(said) or _SIGNS.get(said.removesuffix("mark"))
+
 
 _ABOVE = str.maketrans("0123456789+-=()niª", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱª")
 _BELOW = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")

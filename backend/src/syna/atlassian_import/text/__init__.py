@@ -84,8 +84,11 @@ class Links(Protocol):
     # The comment thread of an inline marker (``ac:ref`` of ``ac:inline-comment-marker``).
     def thread(self, marker: str) -> str | None: ...
 
-    # The page id of a database made for a macro. ``kind``: "page-properties-report", "jira",
-    # "content-by-label", "task-report"... ``params`` are those of the macro, as written.
+    # The database made for a macro, "<page id>" (its first view) or "<page id>/<view id>".
+    # ``kind``: "page-properties-report", "jira", "content-by-label", "task-report"... ``params``
+    # are those of the macro, with their names in lower case: ``properties.report_of`` reads
+    # those of a report. For "jira", ``jqlquery`` and ``filterid`` are there also when only the
+    # address of the macro says them.
     def database(self, kind: str, params: Mapping[str, str]) -> str | None: ...
 
 
@@ -120,7 +123,8 @@ class Converted:
     # ``Links.thread`` knew none for them: a comment whose marker is not here has lost its
     # passage and goes on the whole page.
     markers: list[str] = field(default_factory=list)
-    # Every macro met and how it ended here: (name, "same" | "changed" | "missing").
+    # Every macro met and how it ended here: (name, "same" | "changed" | "missing"). Those that
+    # hid their body (``macros.hides``) are all here, also from where nothing shows them.
     macros: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -136,12 +140,15 @@ def to_page(text: Text, links: Links, *, seed: str = "", language: str = "en") -
     return convert.to_page(text, links, seed=seed, language=language)
 
 
-def to_comment(text: Text, links: Links, *, language: str = "en") -> Converted:
+def to_comment(text: Text, links: Links, *, language: str = "en", site: str = "") -> Converted:
     """The body of a comment: ``.content`` is a list of inline nodes, empty when the source has
-    no words. It can be longer than one comment may be: see :func:`comment_parts`."""
+    no words. It can be longer than one comment may be: see :func:`comment_parts`.
+
+    ``site`` is the address of this Syna, without a slash at the end: a comment only takes whole
+    addresses, so without it a link to a page or a file of Syna keeps its words alone."""
     from syna.atlassian_import.text import convert
 
-    return convert.to_comment(text, links, language=language)
+    return convert.to_comment(text, links, language=language, site=site)
 
 
 def comment_parts(nodes: list[Json]) -> list[list[Json]]:

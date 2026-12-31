@@ -14,11 +14,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from syna.atlassian_import.model import Text
 from syna.atlassian_import.text import Json, Outgoing
 from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN, Marks, with_mark
-from syna.atlassian_import.text.macros import MACROS, Macro, Outcome, guards, known
-from syna.atlassian_import.text.markup import Node, clean, parse
+from syna.atlassian_import.text.macros import MACROS, Macro, Outcome, guards, hides, known
+from syna.atlassian_import.text.markup import Node, clean, unescape
 from syna.atlassian_import.text.tables import Cell, table_node
 
 if TYPE_CHECKING:
@@ -38,8 +39,28 @@ class Call:
     params: dict[str, str] = field(default_factory=dict)
     # The same, for those that hold a pointer (``ri:page``, ``ri:attachment``) or a link.
     nodes: dict[str, Node] = field(default_factory=dict)
-    rich: Node | None = None
-    plain: str | None = None
+    _rich: Node | None = None
+    _plain: str | None = None
+    # Whether somebody asked for the body: one nobody looked at still has its words to give.
+    looked: bool = False
+
+    @property
+    def rich(self) -> Node | None:
+        self.looked |= self._rich is not None
+        return self._rich
+
+    @property
+    def plain(self) -> str | None:
+        self.looked |= bool(self._plain)
+        return self._plain
+
+    @property
+    def body(self) -> bool:
+        """Whether it holds words or anything else to show."""
+        if self._plain and self._plain.strip():
+            return True
+        parts = self._rich.children if self._rich else ()
+        return any(isinstance(part, Node) or part.strip() for part in parts)
 
     def param(self, *names: str) -> str:
         """The first of these parameters that says something."""
@@ -73,9 +94,9 @@ def read_call(node: Node) -> Call:
                 words = words or _pointed(pointer)
             call.params.setdefault(key, words)
         elif child.tag == "ac:rich-text-body":
-            call.rich = child
+            call._rich = child
         elif child.tag == "ac:plain-text-body":
-            call.plain = (call.plain or "") + child.text()
+            call._plain = (call._plain or "") + child.text()
     return call
 
 
@@ -107,10 +128,28 @@ def macro(c: "Converter", node: Node, marks: Marks, flow: "Flow") -> None:
     call = read_call(node)
     how = call.spec.how if call.spec else "condition" if guards(call.name) else "unknown"
     outcome = _HANDLERS[how](c, call, marks, flow)
+    if call.body and not call.looked and how not in ("hidden", "quiet"):
+        # It has none in Confluence: here it is what somebody wrote in the wrong place.
+        _pour(c, call, marks, flow)
+    if how == "condition":
+        # Counted when the text was read.
+        return
     c.met.append((call.name, outcome))
     if outcome != "same":
         code = f"macro.{'unknown' if call.spec is None else outcome}"
         c.lose(code, outcome, macro=call.name[:80])
+
+
+def count_hidden(c: "Converter", children: list[Node | str]) -> None:
+    """Every macro of a text that lost its body because only some could read it: here, and not
+    where it is shown, since one inside a title or a piece of code is shown nowhere."""
+    for child in children:
+        for node in child.walk() if isinstance(child, Node) else ():
+            if node.tag in ("ac:structured-macro", "ac:macro") and hides(node.get("ac:name")):
+                name = node.get("ac:name").strip().lower()
+                code = "macro.missing" if known(name) else "macro.unknown"
+                c.met.append((name, "missing"))
+                c.lose(code, "missing", macro=name[:80])
 
 
 # --- Text and boxes ---------------------------------------------------------
@@ -448,12 +487,16 @@ def _aside(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
 
 def _footnote(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
     """A note at the foot of the page, or over a word: in brackets where it is called."""
-    inline = b.as_lines(_inside(c, call, marks)).inline()
+    lines = b.as_lines(_inside(c, call, marks))
+    inline = lines.inline()
     aside = call.param("text", "tooltip", "footnote")
     if aside and inline and call.spec and call.spec.title == "Tooltip":
         # The body is what the reader points at.
         _pour(c, call, marks, flow)
         inline = []
+    else:
+        # What has no words goes after the sentence.
+        flow.icons.extend(lines.media)
     if not inline and aside:
         inline = [b.text_node(" ".join(aside.split()), marks)]
     if inline:
@@ -597,16 +640,20 @@ def _excerpt_include(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> 
 
 
 def _report(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
-    page_id = c.links.database(call.option("kind"), call.params)
-    if page_id is None:
+    found = c.links.database(call.option("kind"), call.params)
+    if found is None:
         note(c, call, flow)
         return "missing"
-    c.add(flow, database_view(c, page_id))
+    c.add(flow, database_view(c, found))
     return "changed"
 
 
-def database_view(c: "Converter", page_id: str) -> Json:
-    return c.block({"type": "databaseView", "attrs": {"databaseId": page_id, "viewId": ""}})
+def database_view(c: "Converter", found: str) -> Json:
+    """``found``: as :meth:`Links.database` says it, "<database>" or "<database>/<view>"."""
+    database_id, _, view_id = found.partition("/")
+    return c.block(
+        {"type": "databaseView", "attrs": {"databaseId": database_id, "viewId": view_id}}
+    )
 
 
 def _jira(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
@@ -624,17 +671,28 @@ def _jira(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
         return "changed" if found else "missing"
     params = dict(call.params)
     address = call.param("url") or (alone if "://" in alone else "")
-    if address:
-        query = parse_qs(urlsplit(address).query)
-        params.setdefault("jqlquery", (query.get("jqlQuery") or query.get("jql") or [""])[-1])
-    elif alone:
-        params.setdefault("jqlquery", alone)
-    page_id = c.links.database("jira", params)
-    if page_id is not None:
-        c.add(flow, database_view(c, page_id))
+    query = _address_query(address)
+    said = call.param("jqlquery", "jql") or query.get("jqlquery") or query.get("jql") or ""
+    if said := said or (alone if not address else ""):
+        params["jqlquery"] = said
+    if number := call.param("filterid") or query.get("filter") or query.get("requestid"):
+        params["filterid"] = number
+    # How many there are, in a sentence: a table of them is something else.
+    counts = call.param("count").lower() == "true"
+    found = None if counts else c.links.database("jira", params)
+    if found is not None:
+        c.add(flow, database_view(c, found))
         return "changed"
-    note(c, call, flow, name=params.get("jqlquery") or call.param("title") or address)
+    note(c, call, flow, name=said or call.param("title") or address)
     return "missing"
+
+
+def _address_query(address: str) -> dict[str, str]:
+    try:
+        query = parse_qs(urlsplit(unescape(address)).query)
+    except ValueError:
+        return {}
+    return {name.lower(): values[-1] for name, values in query.items()}
 
 
 def _user(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
@@ -984,7 +1042,7 @@ def _chart(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
 
 def _html(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
     source = call.plain if call.plain is not None else ""
-    found = c.blocks(parse(clean(source)).children, marks) if source.strip() else []
+    found = c.blocks(c.read(Text("storage", source)), marks) if source.strip() else []
     if call.rich is not None:
         found.extend(c.blocks(call.rich.children, marks))
     if not found:
@@ -1020,7 +1078,7 @@ def _markdown(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome
 
 def _wiki(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
     text = call.plain if call.plain is not None else call.rich.text() if call.rich else ""
-    parts = c.wiki_tree(text, confluence=True).children
+    parts = c.read(Text("wiki", text), confluence=True)
     if "inline" in call.name and len(parts) == 1 and isinstance(parts[0], Node):
         parts = parts[0].children if parts[0].tag == "p" else parts
     c.visit_all(parts, marks, flow)
@@ -1096,7 +1154,8 @@ def _condition(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcom
 
 
 def _hidden(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:
-    return call.spec.outcome if call.spec else "missing"
+    """Nothing to see, there or here. A body was hidden from everybody, and the report says it."""
+    return "missing" if call.body or call.spec is None else call.spec.outcome
 
 
 def _unknown(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome:

@@ -5,6 +5,7 @@ would refuse fails whatever the test is about. All the texts are invented.
 """
 
 import json
+import re
 import time
 import urllib.parse
 import uuid
@@ -26,6 +27,7 @@ from syna.atlassian_import.text import (
     to_comment,
     to_page,
 )
+from syna.atlassian_import.text.properties import Report, page_properties, report_of
 from syna.comments.schemas import MAX_BODY_CHARACTERS, MAX_BODY_NODES, CommentWrite
 from syna.pages import document
 
@@ -657,7 +659,157 @@ def test_the_icons_of_the_site_are_no_pictures():
         f'<p>a<img src="{icons}/linkext7.gif"/> <img src="{icons}/emoticons/smile.png"/></p>'
     )
     assert outline(found) == ["paragraph: a 🙂"]
-    assert not found.lost
+    # The arrow beside a link says nothing, and the report says it is gone.
+    assert [(loss.code, loss.severity) for loss in found.lost] == [("image.address", "missing")]
+
+
+_ICONS = {
+    f'<ac:image><ri:url ri:value="{WIKI}/images/icons/emoticons/check.png"/></ac:image>': "✅",
+    f'<ac:image><ri:url ri:value="{WIKI}/images/icons/emoticons/error.gif"/></ac:image>': "❌",
+    f'<img src="{WIKI}/images/icons/emoticons/help_16.png"/>': "❓",
+    '<img class="emoticon" src="/s/en/1/_/images/icons/emoticons/add.svg"/>': "\u2795",
+    '<img src="/images/icons/emoticons/star_yellow.png?v=2"/>': "⭐",
+    f'<img src="{WIKI}/images/icons/emoticons/hammock.png"/>': ":hammock:",
+    '<img src="https://jira.example.com/jira/images/icons/priority_major.gif"/>': ":major:",
+    '<img class="emoticon emoticon-cross" src="https://cdn.example.com/1.png"/>': "❌",
+    '<img class="emoticon" src="https://cdn.example.com/1.png" alt="(party)"/>': "(party)",
+    '<img src="https://cdn.example.com/emoji/64x64/2705.png" alt=":done:"/>': "✅",
+    '<img src="https://pic.example.com/icon-warning-16x16.png" width="16"/>': "⚠️",
+    '<ac:image ac:height="20"><ri:attachment ri:filename="greenTick.png"/></ac:image>': "✅",
+    '<ac:emoticon ac:name="blue-star" ac:emoji-shortname=":cross_mark:"/>': "❌",
+    '<ac:emoticon ac:name="blue-star" ac:emoji-shortname=":our_logo:"/>': ":our_logo:",
+}
+
+
+@pytest.mark.parametrize("icon", _ICONS)
+@pytest.mark.parametrize(
+    "place",
+    [
+        "<p>{}</p>",
+        "<table><tbody><tr><td>{}</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>",
+        "<ul><li><p>{}</p></li></ul>",
+        "<pre>{}</pre>",
+        "<details><summary>{}</summary></details>",
+        '<p><a href="https://example.com">{}</a></p>',
+    ],
+)
+def test_a_small_picture_is_the_sign_it_shows(place: str, icon: str):
+    text = place.format(icon)
+    for found in (convert_page(text), to_comment(Text("storage", text), Site())):
+        assert _ICONS[icon] in json.dumps(found.content, ensure_ascii=False)
+        assert not codes(found) - {"attachment.missing"}
+
+
+def test_a_picture_that_is_no_sign_stays_a_picture():
+    for text in (
+        '<img src="https://pic.example.com/images/icons/plan.png"/>',
+        '<img src="https://pic.example.com/check.png" width="400"/>',
+        '<img src="https://pic.example.com/star.png"/>',
+        '<img src="https://pic.example.com/emoji/2024.png"/>',
+    ):
+        assert outline(convert_page(text))[0].startswith("image"), text
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "{}",
+        "<p>a {}</p>",
+        "<table><tbody><tr><td>{}</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>",
+        "<table><tbody><tr><th>{}</th></tr><tr><td><ul><li>{}</li></ul></td></tr></tbody></table>",
+        "<table><caption>{}</caption><tbody><tr><td>b</td></tr></tbody></table>",
+        "<h2>{}</h2>",
+        "<ul><li>{}</li></ul>",
+        "<pre>a {}</pre>",
+        "<details><summary>{}</summary>b</details>",
+        '<ac:link><ri:page ri:content-title="Plan"/><ac:link-body>{}</ac:link-body></ac:link>',
+        '<ac:image><ri:attachment ri:filename="a.png"/><ac:caption>{}</ac:caption></ac:image>',
+        '<ac:structured-macro ac:name="footnote"><ac:rich-text-body>{}</ac:rich-text-body>'
+        "</ac:structured-macro>",
+    ],
+)
+@pytest.mark.parametrize(
+    "thing",
+    [
+        "<hr/>",
+        '<time datetime="2024-05-06"/>',
+        "<img/>",
+        '<img src="data:image/png;base64,AAAA"/>',
+        '<img src="/images/icons/linkext7.gif"/>',
+        '<iframe src="https://example.com/f"></iframe>',
+        '<input type="checkbox" checked="checked"/>',
+        "<ac:emoticon/>",
+        '<ac:link><ri:user ri:userkey="nobody"/></ac:link>',
+        '<ac:structured-macro ac:name="toc"/>',
+        '<ac:structured-macro ac:name="children"/>',
+    ],
+)
+def test_what_holds_no_words_is_there_or_in_the_report(place: str, thing: str):
+    def shown(found: Converted) -> str:
+        return re.sub(r'"id": "[^"]*"', "", json.dumps(found.content))
+
+    with_it, without = place.replace("{}", thing), place.replace("{}", "")
+    for found, empty in (
+        (convert_page(with_it), convert_page(without)),
+        (
+            to_comment(Text("storage", with_it), Site()),
+            to_comment(Text("storage", without), Site()),
+        ),
+    ):
+        assert shown(found) != shown(empty) or codes(found) - codes(empty)
+
+
+def test_a_link_in_code_is_under_it():
+    marker = '<ac:inline-comment-marker ac:ref="known">guide</ac:inline-comment-marker>'
+    found = convert_page(
+        f'<pre>git clone <a href="https://git.example.com/a.git">git.example.com/a.git</a>\n'
+        f'see the <a href="https://docs.example.com/a?b=1&amp;c=2">{marker}</a> '
+        '<a href="mailto:help@example.com">us</a></pre><p>after</p>'
+    )
+    assert outline(found) == [
+        "codeBlock: git clone git.example.com/a.git\nsee the guide us",
+        "paragraph: guide us",
+        "paragraph: after",
+    ]
+    linked = [
+        (name, marks) for name, marks in runs(found.content) if any("link" in m for m in marks)
+    ]
+    assert linked == [
+        ("guide", ["link=https://docs.example.com/a?b=1&c=2"]),
+        ("us", ["link=mailto:help@example.com"]),
+    ]
+    assert [(loss.code, loss.detail["count"]) for loss in found.lost] == [("link.no_place", 3)]
+    assert len(found.links) == 3
+
+
+def test_the_address_of_a_link_is_never_dropped():
+    address = "https://docs.example.com/guide"
+    link = f'<a href="{address}">guide</a>'
+    picture = "<ac:image>{}<ac:caption><p>the {}</p></ac:caption></ac:image>"
+    own = f'<ri:url ri:value="{WIKI}/images/icons/emoticons/check.png"/>'
+    for text in (
+        f"<pre>the {link}</pre>",
+        f"<table><tbody><tr><td><pre>the {link}</pre></td><td>b</td></tr></tbody></table>",
+        picture.format('<ri:attachment ri:filename="a.png"/>', link),
+        picture.format(own, link),
+        f'<p><a href="{address}"><time datetime="2024-05-06"/></a></p>',
+        f'<map><area href="{address}" alt="guide"/></map>',
+    ):
+        for found in (convert_page(text), to_comment(Text("storage", text), Site())):
+            assert address in json.dumps(found.content), text
+            assert [link.href for link in found.links if link.kind == "web"].count(address) == 1
+
+
+def test_the_caption_of_an_icon_stays():
+    icon = f'<ri:url ri:value="{WIKI}/images/icons/emoticons/check.png"/>'
+    found = convert_page(f"<ac:image>{icon}<ac:caption><p>Ready</p></ac:caption></ac:image>")
+    assert outline(found) == ["paragraph: ✅ Ready"]
+
+
+def test_a_button_of_a_form_is_no_word_of_the_page():
+    form = '<form><input type="hidden" value="k"/><input type="submit" value="Go"/></form>'
+    found = convert_page(macro("html", plain=form))
+    assert outline(found) == ["paragraph: [Confluence macro not carried over: HTML]"]
 
 
 def test_emoticons_dates_and_placeholders():
@@ -755,8 +907,11 @@ def test_the_table_of_the_macros_says_what_happens(name: str):
     found = convert_page(f"<p>before</p>{call}<p>after</p>", site)
     lines = outline(found)
     assert (lines[0], lines[-1]) == ("paragraph: before", "paragraph: after")
+    held = bool(given.get("body") or given.get("plain"))
     if spec.how != "widget" or spec.outcome == "same":
-        assert dict(found.macros)[name] == macros.outcome(name) == spec.outcome
+        assert dict(found.macros)[name] == macros.outcome(name, body=held)
+        # What hides its words from everybody is not what it was once it has some.
+        assert macros.outcome(name) == spec.outcome or spec.how == "hidden"
     said = [loss for loss in found.lost if loss.detail.get("macro") == name]
     assert bool(said) == (dict(found.macros)[name] != "same")
     (use, *_) = macros.macros_in(Text("storage", call))
@@ -942,6 +1097,22 @@ def test_jira():
     assert site.asked == [("jira", {"jqlquery": "project = OPS"})]
 
 
+def test_the_issues_of_a_query():
+    view = str(uuid.UUID(int=9))
+    site = Site(databases={"jira": f"{REPORT}/{view}"})
+    address = "https://jira.example.com/issues/?jql=project%20%3D%20OPS&amp;filter=12"
+    found = convert_page(macro("jiraissues", url=address, columns="key,summary"), site)
+    assert one(found, "databaseView")["attrs"] == {"databaseId": REPORT, "viewId": view}
+    ((_, asked),) = site.asked
+    assert (asked["jqlquery"], asked["filterid"]) == ("project = OPS", "12")
+    assert asked["columns"] == "key,summary"
+    # The number of them is no table.
+    counted = convert_page(f"<p>{macro('jira', jql='project = OPS', count='true')} open</p>", site)
+    assert nodes(counted.content, "databaseView") == []
+    assert "project = OPS" in words(counted.content)
+    assert counted.macros == [("jira", "missing")]
+
+
 def test_a_report_without_a_database_says_what_it_was():
     found = convert_page(macro("detailssummary", cql="label = decision"))
     assert outline(found) == [
@@ -1062,14 +1233,198 @@ def test_tabs(group: str, tab: str):
     ]
 
 
-def test_what_only_some_could_read_does_not_come():
+GUARDS = ("show-if", "secret", "acme-hide-from-group", "protected-content", "members-only")
+
+
+def _says(found: Converted, word: str) -> bool:
+    return word in json.dumps(found.content) + repr(found.lost) + repr(found.links)
+
+
+def _missing(found: Converted) -> list[str]:
+    return [loss.detail.get("macro", "") for loss in found.lost if loss.severity == "missing"]
+
+
+@pytest.mark.parametrize("name", [*GUARDS, "hide-if", "private"])
+def test_what_only_some_could_read_does_not_come(name: str):
     """A page of Syna has the same readers for all of it: a part some of them could not read in
-    Confluence is not in the page, nor in the report."""
-    for name in ("show-if", "hide-if", "secret", "acme-hide-from-group", "protected-content"):
-        found = convert_page(f"<p>a</p>{macro(name, '<p>salary</p>', group='board')}")
-        assert "salary" not in json.dumps(found.content) + repr(found.lost)
-        assert found.macros == [(name, "missing")] == [(name, macros.outcome(name, body=True))]
-        assert "some people" in words(found.content)
+    Confluence is not in the page, nor in the report, and the report says it is missing."""
+    found = convert_page(f"<p>a</p>{macro(name, '<p>salary</p>', group='board')}<p>b</p>")
+    assert not _says(found, "salary")
+    assert _missing(found) == [name]
+    assert found.macros == [(name, "missing")] == [(name, macros.outcome(name, body=True))]
+    assert "some people" in words(found.content)
+    assert words(found.content).endswith("b")
+
+
+@pytest.mark.parametrize("name", GUARDS)
+@pytest.mark.parametrize(
+    "around",
+    [
+        "<table><tbody><tr><td>{}</td></tr></tbody></table>",
+        "<ul><li>a<ul><li>{}</li></ul></li></ul>",
+        "<h2>t {}</h2>",
+        "<pre>{}</pre>",
+        '<p><a href="https://example.com">{}</a></p>',
+        "<ac:link><ac:link-body>{}</ac:link-body></ac:link>",
+        '<p><ac:inline-comment-marker ac:ref="known">{}</ac:inline-comment-marker></p>',
+        "<div>" * 120 + "{}" + "</div>" * 120,
+        # Handlers that take the words of what is inside them, whatever it is.
+        *(
+            f'<ac:structured-macro ac:name="{outer}"><ac:rich-text-body>{{}}'
+            "</ac:rich-text-body></ac:structured-macro>"
+            for outer in (
+                "code",
+                "markdown",
+                "csv",
+                "tasklist",
+                "wiki",
+                "excerpt",
+                "toc",
+                "redirect",
+            )
+        ),
+        '<ac:structured-macro ac:name="panel"><ac:parameter ac:name="title">{}</ac:parameter>'
+        "<ac:rich-text-body><p>a</p></ac:rich-text-body></ac:structured-macro>",
+    ],
+)
+def test_it_does_not_come_from_inside_something_else(name: str, around: str):
+    for given in ({"body": "<p>salary</p>"}, {"plain": "salary"}):
+        text = around.format(macro(name, **given))
+        found = convert_page(text)
+        assert not _says(found, "salary")
+        assert name in _missing(found)
+        assert (name, "missing") in found.macros
+        comment = to_comment(Text("storage", text), Site())
+        assert not _says(comment, "salary")
+        assert name in _missing(comment)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # Others inside it, one of its own name, ends that are not ends.
+        macro("panel", "<p>a</p>") + "<p>salary</p>",
+        macro("show-if", "<p>a</p>") + "<p>salary</p>",
+        '<ac:structured-macro ac:name="toc"/><p>salary</p>',
+        "</td></div></p><p>salary</p>",
+        "<!-- </ac:structured-macro> --><p>salary</p>",
+        macro("code", plain="</ac:structured-macro>") + "<p>salary</p>",
+        macro("code", plain="</ac:plain-text-body></ac:structured-macro>") + "<p>salary</p>",
+    ],
+)
+def test_it_ends_where_its_own_end_is(body: str):
+    found = convert_page(macro("show-if", body) + "<p>after</p>")
+    assert not _says(found, "salary")
+    assert words(found.content).endswith("after")
+    # One that never ends goes on to the end of the page.
+    cut = macro("show-if", body).removesuffix("</ac:rich-text-body></ac:structured-macro>")
+    assert not _says(convert_page(cut), "salary")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{show-if:group=board}salary{show-if} after",
+        "{show-if:group=a}a{show-if:group=b}b{show-if}salary{show-if} after",
+        "{secret}salary{secret} after",
+        "password:{secret}salary{secret} after",
+        "{acme-hide-from-group:x}\nsalary\n{acme-hide-from-group}\nafter",
+        "{show-if:x}{code}{show-if}{code} salary{show-if} after",
+        "{secret}see {{secret}} salary{secret} after",
+        "{{{secret}salary{secret}}} after",
+        "costs ${secret}salary{secret} after",
+        "a\\\\{secret}salary{secret} after",
+        "[{secret}salary{secret}] after",
+        "[a|Plan|{secret}salary{secret}] after",
+        "{secret}see ${secret} salary{secret} after",
+        "{{secret:group=x}}salary{secret} after",
+        "|a|{secret}salary{secret}|\nafter",
+        "{panel}{show-if:x}salary{panel} salary {show-if} after",
+        "{panel:title=a}\n" * 30 + "{show-if:x}salary{show-if}\n" + "{panel}\n" * 30 + "after",
+    ],
+)
+def test_it_does_not_come_from_wiki_markup(text: str):
+    inside = macro("unmigrated-wiki-markup", plain=text)
+    for found in (wiki(text), convert_page(inside)):
+        assert not _says(found, "salary")
+        assert len(_missing(found)) == 1
+        assert "after" in words(found.content)
+
+
+def test_words_in_braces_are_not_a_macro_that_hides():
+    for text in (
+        "curl -u {user}:{password}@a and {user}:{password}@b",
+        '{"p": "{password}", "q": "{password}"}',
+        "?key={secret}&a=1 or ?key={secret}",
+        "echo ${secret} and ${secret}",
+        "use {{secret}} and {{secret}} twice",
+        "only {secret} once",
+    ):
+        found = wiki(text)
+        assert found.lost == []
+        assert words(found.content) == text.replace("{{secret}}", "secret")
+
+
+def test_it_does_not_come_with_another_page():
+    guarded = macro("show-if", macro("excerpt", "<p>salary</p>"))
+    for body in (guarded, macro("excerpt", macro("secret", "<p>salary</p>"))):
+        for name in ("include", "excerpt-include"):
+            found = convert_page(
+                macro(name, _="Shared"), Site(bodies={"Shared": Text("storage", body)})
+            )
+            assert not _says(found, "salary")
+            assert _missing(found)
+
+
+def test_it_does_not_come_from_the_new_editor():
+    def extension(key: str) -> str:
+        return (
+            '<ac:adf-extension><ac:adf-node type="bodied-extension">'
+            f'<ac:adf-attribute key="extension-key">{key}</ac:adf-attribute>'
+            "<ac:adf-content><p>salary</p></ac:adf-content></ac:adf-node>"
+            "<ac:adf-fallback><p>salary</p></ac:adf-fallback></ac:adf-extension>"
+        )
+
+    found = convert_page(extension("show-if"))
+    assert not _says(found, "salary")
+    assert _missing(found) == ["show-if"]
+    assert "salary" in words(convert_page(extension("acme-box")).content)
+
+
+@pytest.mark.parametrize("name", GUARDS)
+def test_it_does_not_come_after_a_bug_of_ours(name: str, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(convert.Converter, "convert", lambda self, text: 1 / 0)
+    for kind, text in (
+        ("storage", f"<p>one</p>{macro(name, '<p>salary</p>')}<p>two</p>"),
+        ("wiki", f"one\n{{{name}:x}}salary{{{name}}}\ntwo"),
+    ):
+        found = convert_page(text, kind=kind)
+        assert " ".join(outline(found)).replace("paragraph: ", "").split() == ["one", "two"]
+        assert _missing(found) == [name]
+    monkeypatch.setattr(convert.Converter, "tree", lambda self, text, **_: 1 / 0)
+    found = convert_page(text, kind="wiki")
+    assert words(found.content) == ""
+    assert codes(found) == {"text.failed", "text.hidden"}
+    assert set(found.macros) == {(name, "missing")}
+
+
+@pytest.mark.parametrize("name", sorted(macros.MACROS))
+def test_a_body_is_on_the_page_or_the_report_says_it_is_not(name: str):
+    """Also for the macros that have none in Confluence, where somebody typed one."""
+    for text in (macro(name, "<p>zebra</p>"), macro(name, plain="zebra")):
+        for found in (convert_page(text), to_comment(Text("storage", text), Site())):
+            assert "zebra" in json.dumps(found.content) or name in _missing(found)
+    assert "zebra" in json.dumps((held := wiki(f"{{{name}}}zebra{{{name}}}")).content) or (
+        name in _missing(held)
+    )
+
+
+def test_a_hidden_comment_is_in_the_report():
+    found = convert_page("<p>a</p>" + macro("htmlcomment", plain="to do"))
+    assert outline(found) == ["paragraph: a"]
+    assert _missing(found) == ["htmlcomment"]
+    # Without words there is nothing to say.
+    assert convert_page(macro("scroll-pagebreak")).lost == []
 
 
 def test_an_unknown_macro_keeps_its_body_or_leaves_its_name():
@@ -1257,6 +1612,31 @@ def test_a_comment_is_one_run_of_text():
     CommentWrite(body=found.content)
 
 
+def test_a_comment_links_inside_syna_with_the_whole_address():
+    text = Text(
+        "storage",
+        f'<p><a href="{WIKI}/display/DOC/Plan">a</a> <a href="//example.com/x">b</a> '
+        '<ac:link><ri:attachment ri:filename="deck.pdf"/><ac:link-body>c</ac:link-body></ac:link>'
+        "</p>",
+    )
+
+    def linked(found: Converted) -> list[str]:
+        marks = [mark for node in found.content for mark in node.get("marks", ())]
+        CommentWrite(body=found.content)
+        return [mark["attrs"]["href"] for mark in marks if mark["type"] == "link"]
+
+    found = to_comment(text, Site(), site="https://syna.example.com")
+    assert linked(found) == [
+        f"https://syna.example.com/pages/{PLAN}",
+        "https://example.com/x",
+        f"https://syna.example.com{file_url('deck.pdf')}",
+    ]
+    assert found.lost == []
+    without = to_comment(text, Site())
+    assert linked(without) == ["https://example.com/x"]
+    assert codes(without) == {"comment.link"}
+
+
 def test_a_comment_without_words_is_empty():
     found = to_comment(Text("storage", "<p> </p>"), Site())
     assert found.content == [] == comment_parts(found.content)
@@ -1277,3 +1657,123 @@ def test_a_comment_too_long_is_cut_where_a_line_ends():
     assert said == "\n".join(lines).split()
     endless = comment_parts(to_comment(Text("plain", "x" * 25_000), Site()).content)
     assert sum(len(words(node)) for part in endless for node in part) == 25_000
+
+
+# --- Page properties --------------------------------------------------------
+
+
+def test_the_properties_of_a_page():
+    down = (
+        "<table><tbody><tr><th>Owner:</th><td>"
+        '<ac:link><ri:user ri:userkey="key-ada"/></ac:link></td></tr>'
+        '<tr><th>State</th><td><ac:structured-macro ac:name="status">'
+        '<ac:parameter ac:name="title">DONE</ac:parameter></ac:structured-macro></td></tr>'
+        '<tr><th>Due</th><td><time datetime="2024-03-01"/></td></tr>'
+        "<tr><th>Links</th><td><ul><li>one</li>"
+        '<li><ac:link><ri:page ri:content-title="Plan"/></ac:link></li></ul></td></tr>'
+        "<tr><th>State</th><td>again</td></tr></tbody></table>"
+    )
+    across = (
+        "<table><tbody><tr><th>Owner</th><th>State</th></tr>"
+        "<tr><td>Bo</td><td>OPEN</td></tr><tr><td>Cy</td><td></td></tr></tbody></table>"
+    )
+    text = Text(
+        "storage",
+        macro("details", f"<p>before</p>{down}", hidden="true")
+        + macro("details", across, id="second")
+        + macro("show-if", macro("details", "<table><tr><th>Pay</th><td>9</td></tr></table>")),
+    )
+    first = {"Owner": "@Ada", "State": "DONE", "Due": "2024-03-01", "Links": "• one\n• Plan"}
+    second = [{"Owner": "Bo", "State": "OPEN"}, {"Owner": "Cy", "State": ""}]
+    assert page_properties(text, Site()) == [first, *second]
+    assert page_properties(text, Site(), name="Second") == second
+    assert page_properties(Text("wiki", "{details}\n||Owner|Bo|\n{details}"), Site()) == [
+        {"Owner": "Bo"}
+    ]
+    assert page_properties(Text("storage", macro("details", "<p>no table</p>")), Site()) == []
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ('label = "Plan" and space = currentSpace()', Report((("plan",),), spaces=("",))),
+        ('label = "a" and label = "b"', Report((("a",), ("b",)))),
+        (
+            'label in ("a","b") and space in ("OPS", DOC)',
+            Report((("a", "b"),), spaces=("OPS", "DOC")),
+        ),
+        ("(label = a or label = b) and type = page", Report((("a", "b"),), types=("page",))),
+        ("parent = 42 AND type = page order by title", Report(parents=("42",), types=("page",))),
+        ("ancestor = currentContent()", Report(ancestors=("",))),
+        ("label = a and label != b and label not in (c)", Report((("a",),), without=("b", "c"))),
+        # What would give other pages is not read at all.
+        ("label = a and label = b or label = c", None),
+        ("label = a or space = OPS", None),
+        ("label = a and creator = currentUser()", None),
+        ('label = a and title ~ "x"', None),
+        ("label = a and lastmodified > now('-1w')", None),
+        ("label = a and type = comment", None),
+        ("space = OPS and space = DOC", None),
+        ("label = 'my:favourite'", None),
+        ("space != OPS", None),
+        ("label = ", None),
+        ("label = a)", None),
+        ("(" * 3000 + "label = a", None),
+        ('label = "a', None),
+    ],
+)
+def test_the_pages_a_report_asks_for(query: str, expected: Report | None):
+    assert report_of("page-properties-report", {"cql": query}) == expected
+
+
+def test_a_report_of_before_the_queries():
+    here = report_of("page-properties-report", {"label": "plan", "headings": 'A, "b, c",D:'})
+    assert here == Report((("plan",),), spaces=("",), headings=("A", "b, c", "D"))
+    listed = report_of(
+        "content-by-label",
+        {"labels": "a, b", "spaces": "OPS", "sort": "modified", "reverse": "true"},
+    )
+    assert listed == Report((("a", "b"),), spaces=("OPS",), sort="modified", descending=True)
+    both = report_of("content-by-label", {"labels": "a b", "operator": "AND", "spaces": "@all"})
+    assert both == Report((("a",), ("b",)))
+    for params in ({}, {"labels": "a", "author": "bo"}, {"labels": "a", "spaces": "@favourite"}):
+        assert report_of("content-by-label", params) is None
+    assert report_of("task-report", {"cql": "label = a"}) is None
+
+
+# --- As Jira writes it ------------------------------------------------------
+
+
+def test_code_about_storage_format():
+    said = "<ac:plain-text-body>a</ac:plain-text-body></ac:structured-macro>"
+    found = convert_page(macro("code", plain=said) + "<p>b</p>")
+    assert outline(found) == [f"codeBlock: {said}", "paragraph: b"]
+    # A section that was cut ends where its macro does.
+    cut = macro("code", plain="a").replace("]]>", "") + "<p>b</p>"
+    assert outline(convert_page(cut)) == ["codeBlock: a", "paragraph: b"]
+
+
+def test_what_the_editor_of_jira_writes():
+    """Shapes met in public issues, with other words."""
+    found = wiki("{color:#d19a66}{{color}{color:#98c379}id{color}{color:#d19a66}}{color} {{color}}")
+    assert words(found.content) == "{id} color"
+    assert "{color" not in words(found.content)
+    assert runs(wiki("a {{}}[b|https://example.com] {{c}}").content) == [
+        ("a ", []),
+        ("b", ["link=https://example.com"]),
+        (" ", []),
+        ("c", ["code"]),
+    ]
+    assert runs(wiki("[a|[https://example.com]] b").content) == [
+        ("a", ["link=https://example.com"]),
+        (" b", []),
+    ]
+    assert runs(wiki("[the map[] order|https://example.com/x] b").content) == [
+        ("the map[] order", ["link=https://example.com/x"]),
+        (" b", []),
+    ]
+    assert words(wiki("[{color:red}Plan{color}] b").content) == "[Plan] b"
+    assert runs(wiki(r"{{m\{a: \[1\]\}}} and C:\dir").content) == [
+        ("m{a: [1]}", ["code"]),
+        (" and C:\\dir", []),
+    ]

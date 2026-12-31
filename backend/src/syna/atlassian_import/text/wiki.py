@@ -14,13 +14,22 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from syna.atlassian_import.text.macros import known
+from syna.atlassian_import.text.macros import hides, known
 from syna.atlassian_import.text.markup import Node, clean, unescape
 
 # The two ends of a mark; nothing a person types.
 _OPEN, _SHUT = "\ue000", "\ue001"
 _HELD = re.compile(f"{_OPEN}(\\d+){_SHUT}")
-_MACRO = re.compile(r"(?<![\\{$])\{([a-zA-Z][\w-]*)(?::([^{}\n]*))?\}")
+# A backslash before a sign makes it plain; two are a line break.
+_FREE = r"(?<!(?<!\\)\\)"
+_NAME = r"\{([a-zA-Z][\w-]*)(?::([^{}\n]*))?\}"
+# A coloured brace is written "{color:red}{{color}" by the editor of Jira.
+_MACRO = re.compile(rf"{_FREE}(?:(?<![{{$])|(?<=\{{)(?=\{{color\}}(?!\}}))){_NAME}")
+# The same for a macro that hides its body: after any sign ("${secret}100{secret}"), but not a
+# name alone in monospaced text ("{{secret}}").
+_GUARD = re.compile(rf"{_FREE}(?:(?<!\{{)|(?=\{{[\w-]+(?::|\}}(?!\}})))){_NAME}")
+# Before a word in braces that stands for a value: "?key={secret}", "{user}:{password}".
+_GLUED = frozenset(":=/@&?\"'")
 # Handlers whose body is not markup, and those whose body is.
 _RAW = frozenset({"code", "source", "math", "math_inline", "csv", "html", "markdown", "hidden"})
 _HOLDS = frozenset(
@@ -32,7 +41,6 @@ _HOLDS = frozenset(
         "chart",
         "color",
         "column",
-        "condition",
         "excerpt",
         "expand",
         "footnote",
@@ -59,12 +67,18 @@ _MACRO_DEPTH = 20
 
 _FORCED = re.compile(r"\{([*_+^~-])\}([^\n]+?)\{\1\}")
 _LINK_SCHEME = re.compile(r"(?i)(?:https?|ftps?|file|mailto|tel|sip|notes|irc|smb):|//|www\.|\\\\")
+# "[words|[https://example.com]]", as people write it by hand.
+_DOUBLED = re.compile(r"(?<!\\)\[([^\[\]|\n]+)\|\[(https?://[^\[\]|\s]+)\]\]")
 _FILE_NAME = re.compile(r"(?i)\.[a-z0-9]{2,5}$")
+# What a backslash before it makes a plain sign.
+_SIGN = r"[*_?+^~{}\[\]|!#-]"
+_ESCAPED = re.compile(rf"\\({_SIGN})")
 _ATOM = re.compile(
     r"(?P<newline>\\\\(?=\s|$))"
-    r"|\\(?P<escaped>[*_?+^~{}\[\]|!#-])"
-    r"|\{\{(?P<mono>[^\n]{1,3000}?)\}\}(?!\})"
-    r"|\[(?P<link>[^\[\]\n]{1,3000})\]"
+    rf"|\\(?P<escaped>{_SIGN})"
+    r"|(?<!\{\{)\{\{(?P<mono>[^\n]{0,3000}?)\}\}(?!\})"
+    r"|\[(?P<link>[^\[\]\n]{1,3000}"
+    r"|(?:[^\[\]\n]|\[[^\[\]\n|]*\]){1,500}\|(?:https?://|mailto:)[^\s\[\]|]+)\]"
     r"|(?<![\w!])!(?P<image>[^\s!|][^!|\n]{0,500})(?:\|(?P<options>[^!\n]{0,500}))?!(?!\w)"
     rf"|(?P<url>(?<![\w/])(?:https?|ftp)://[^\s<>\"'|\[\]{{}}\\{_OPEN}{_SHUT}]+)"
     r"|(?<![\w)])(?P<face>:-?\)|:-?\(|:-?P(?!\w)|:-?D(?!\w)|;-?\)"
@@ -174,6 +188,7 @@ class _Reader:
 
     def read_macros(self, text: str) -> str:
         """The text with each macro held aside, those inside others first."""
+        text = self._without_guarded(text)
         lower = text.lower()
         ends: dict[str, int] = {}
         frames = [_Frame("", None, "")]
@@ -213,6 +228,56 @@ class _Reader:
             _give_up(frames)
         return "".join(frames[0].parts)
 
+    def _without_guarded(self, text: str) -> str:
+        """The text with each macro that hid its body held aside without it. Before all others:
+        a body that is not closed well, or lies too deep, would be text again."""
+        # Where each macro closes last: an end that is behind closes nothing.
+        ends: dict[str, int] = {}
+        for match in _GUARD.finditer(text):
+            if _closes(match):
+                ends[match[1].lower()] = match.start()
+        if not any(map(hides, ends)):
+            return text
+        lower = text.lower()
+
+        def after_body(name: str, at: int) -> int:
+            """Past a body that is not markup, which opens at ``at``."""
+            spec = known(name)
+            if spec is None or spec.how not in _RAW or ends.get(name, -1) < at:
+                return at
+            return lower.index(f"{{{name}}}", at) + len(name) + 2
+
+        def closed(name: str, at: int) -> re.Match[str] | None:
+            """The end of a macro that hides: its own, when others of its name are in it."""
+            opened, last = 1, None
+            while match := _GUARD.search(text, at):
+                other, at = match[1].lower(), match.end()
+                if other != name:
+                    at = after_body(other, at)
+                elif match[2] is not None:
+                    opened += 1
+                elif _closes(match):
+                    opened, last = opened - 1, match
+                    if not opened:
+                        break
+            return last
+
+        parts: list[str] = []
+        taken = at = 0
+        while match := _GUARD.search(text, at):
+            name, params, at = match[1].lower(), match[2], match.end()
+            if not hides(name):
+                at = after_body(name, at)
+                continue
+            if ends.get(name, -1) < at:
+                continue
+            end = closed(name, at)
+            if params is None and end and {_before(match), _before(end)} <= _GLUED:
+                continue
+            parts += (text[taken : match.start()], self.hold(_macro(name, params)))
+            taken = at = end.end() if end else len(text)
+        return "".join([*parts, text[taken:]])
+
     def _holding(self, frame: _Frame) -> Node:
         text = "".join(frame.parts)
         if frame.name == "color":
@@ -236,7 +301,7 @@ class _Reader:
             ),
             text,
         )
-        return _ATOM.sub(self._atom, text)
+        return _ATOM.sub(self._atom, _DOUBLED.sub(r"[\1|\2]", text))
 
     def _atom(self, match: re.Match[str]) -> str:
         kind = match.lastgroup
@@ -248,7 +313,8 @@ class _Reader:
         if kind == "escaped":
             return self.hold(match["escaped"])
         if kind == "mono":
-            return self.hold(Node("code", {}, list(self._say(match["mono"]))))
+            words = _ESCAPED.sub(r"\1", match["mono"])
+            return self.hold(Node("code", {}, list(self._say(words))))
         if kind == "link":
             found = self._link(match["link"])
             return self.hold(found) if found is not None else self._bracketed(match["link"])
@@ -276,7 +342,8 @@ class _Reader:
     def _link(self, inner: str) -> Node | None:
         parts = [part.strip() for part in inner.split("|")]
         alias, target = (None, parts[0]) if len(parts) == 1 else (parts[0], parts[1])
-        if not target:
+        if not target or _OPEN in "".join(parts[alias is not None :]):
+            # Nothing, or no name: a macro is in it.
             return None
         label = self._label(alias) if alias else []
         if _LINK_SCHEME.match(target):
@@ -500,6 +567,15 @@ class _Reader:
                 yield self.held[int(part)]
             elif part:
                 yield unescape(_DASHES.sub(lambda match: _DASH[match[1]], part))
+
+
+def _before(match: re.Match[str]) -> str:
+    return match.string[max(match.start() - 1, 0) : match.start()]
+
+
+def _closes(match: re.Match[str]) -> bool:
+    """Whether a macro may end here: "${name}" is a variable of a script."""
+    return match[2] is None and _before(match) != "$"
 
 
 def _give_up(frames: list[_Frame]) -> None:

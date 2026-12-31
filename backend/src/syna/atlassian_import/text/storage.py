@@ -6,20 +6,23 @@ and comments that start in one element and end in another. The macros are in ``h
 """
 
 import re
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
+from unicodedata import category
 from urllib.parse import unquote, urlsplit
 
 from syna.atlassian_import.model import Text
 from syna.atlassian_import.text import Converted, File, Json, Links, Loss, Outgoing, handlers, wiki
 from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN, Marks, with_mark
+from syna.atlassian_import.text.macros import hides
 from syna.atlassian_import.text.markup import Node, clean, parse
 from syna.atlassian_import.text.sites import Address, read_address
 from syna.atlassian_import.text.tables import Cell, table_node
-from syna.atlassian_import.text.words import EMOTICONS, phrase, raised
+from syna.atlassian_import.text.words import EMOTICONS, phrase, raised, sign_of
 from syna.pages.document import anchor_key
 
 _SPACE = re.compile(r"[ \t\n\f]+")
@@ -113,8 +116,32 @@ _SECTION_WIDTHS = {
     "three_right_sidebars": (1.5, 0.75, 0.75),
 }
 _SITE_ICON = re.compile(
-    r"/images/icons/(?:emoticons/([\w-]+)\.\w+|[\w./-]+)(?:\?|$)"
-    r"|/plugins/servlet/confluence/placeholder/"
+    r"(?P<site>^|/(?:confluence|wiki|jira)|/_)?/images/icons/(?P<folder>[\w./-]*/)?"
+    r"(?P<name>[\w-]+)\.\w+(?:[?#]|$)"
+)
+# What the editor drew in the place of a macro or of a file that was not there.
+_PLACEHOLDER = "/plugins/servlet/confluence/placeholder/"
+# The folders whose icons say something the text around them does not.
+_TELLING = re.compile(r"\b(?:emoticons|priorities|statuses|issuetypes)/$")
+# The pictures of emojis are named by their characters.
+_EMOJI = re.compile(
+    r"(?i)emoji[^?#]*/(?P<codes>[0-9a-f]{4,6}(?:-[0-9a-f]{2,6})*)\.(?:png|svg|gif)(?:[?#]|$)"
+)
+# Elements that show something and hold no words.
+_DRAWN = frozenset(
+    {
+        "ac:image",
+        "area",
+        "audio",
+        "embed",
+        "hr",
+        "iframe",
+        "img",
+        "input",
+        "object",
+        "time",
+        "video",
+    }
 )
 # How deep pages may include each other, and how many a page may hold in all.
 MAX_INCLUDES = 5
@@ -177,6 +204,8 @@ class Converter:
     # The page has places where not everything may go.
     in_columns: bool = False
     in_heading: bool = False
+    # Whether what is read goes where only words can: people and pages are named, not mentioned.
+    words_only: bool = False
     _losses: dict[tuple[Any, ...], int] = field(default_factory=dict)
     _threads: dict[str, str | None] = field(default_factory=dict)
 
@@ -192,6 +221,11 @@ class Converter:
             for (code, severity, detail), count in self._losses.items()
         ]
 
+    def forget(self) -> None:
+        """Start again, after a conversion that stopped half way."""
+        for said in (self.outgoing, self.markers, self.met, self._losses):
+            said.clear()
+
     def result(self, content: Any) -> Converted:
         return Converted(content, self.losses(), self.outgoing, list(self.markers), self.met)
 
@@ -204,15 +238,21 @@ class Converter:
         """The blocks of a text of any format."""
         if text.format == "plain":
             return self.plain(text.text)
-        return self.blocks(self.tree(text).children)
+        return self.blocks(self.read(text))
 
-    def tree(self, text: Text) -> Node:
+    def tree(self, text: Text, *, confluence: bool = False) -> Node:
         if text.format == "wiki":
-            return self.wiki_tree(text.text, confluence=False)
-        return parse(clean(text.text))
+            return wiki.parse(text.text, self, confluence=confluence)
+        tree = parse(clean(text.text))
+        if "ac:adf-extension" in text.text:
+            _shut_extensions(tree)
+        return tree
 
-    def wiki_tree(self, source: str, *, confluence: bool) -> Node:
-        return wiki.parse(source, self, confluence=confluence)
+    def read(self, text: Text, *, confluence: bool = False) -> list[Node | str]:
+        """What a text holds, with what it does not show counted."""
+        children = self.tree(text, confluence=confluence).children
+        handlers.count_hidden(self, children)
+        return children
 
     def has_page(self, space_key: str | None, title: str) -> bool:
         return self.links.page(space_key or self.home.space_key, title) is not None
@@ -395,6 +435,7 @@ class Converter:
     def _pre(self, node: Node, marks: Marks, flow: Flow) -> None:
         anchors = {key: attrs for key, attrs in marks.items() if key.startswith("commentAnchor")}
         run: list[Json] = []
+        links: list[Node] = []
 
         def gather(children: list[Node | str], marks: Marks) -> None:
             for child in children:
@@ -406,10 +447,16 @@ class Converter:
                 elif child.tag == "ac:inline-comment-marker":
                     gather(child.children, self._anchored(child, marks))
                 elif child.tag not in _UNSEEN:
+                    if child.tag == "a" and child.get("href").strip():
+                        # Its words alone: a comment on them stays in the code.
+                        links.append(Node("a", {"href": child.get("href")}, [child.text()]))
                     gather(child.children, marks)
 
         # A picture or a macro inside: as text it would go, so the element is read as any other.
-        if any(node.tag.startswith("ac:") and node.tag != _MARKER for node in node.walk()):
+        if any(
+            inner.tag in _DRAWN or (inner.tag.startswith("ac:") and inner.tag != _MARKER)
+            for inner in node.walk()
+        ):
             self.flush(flow)
             for block in self.blocks(node.children, with_mark(marks, "code")):
                 flow.blocks.append(block)
@@ -425,6 +472,26 @@ class Converter:
             code = b.code_node("", "text")
             code["content"] = run
             flow.blocks.append(self.block(code))
+        if links:
+            inside = [node for link in links for node in b.as_lines(self.blocks([link])).inline()]
+            flow.blocks.extend(self._links_under(inside, b.words_of(run)))
+
+    def _links_under(self, inline: list[Json], said: str) -> list[Json]:
+        """The links among ``inline`` for the line under a place that holds words alone, such as
+        code. Those whose address is in ``said``, the words of that place, are only counted."""
+        out: list[Json] = []
+        for node in b.merged(inline):
+            marks = {mark["type"]: mark.get("attrs", {}) for mark in node.get("marks") or []}
+            if node["type"] != "pageMention":
+                if "link" not in marks:
+                    continue
+                address = re.sub(r"^(?:https?://|mailto:)", "", marks["link"]["href"])
+                if address.rstrip("/").casefold() in said.casefold():
+                    self.lose("link.no_place")
+                    continue
+            self.lose("link.no_place")
+            out.extend([b.text_node(" ", PLAIN), node] if out else [node])
+        return [self.paragraph(out)] if b.trimmed(out) else []
 
     # --- Lists ---
 
@@ -549,9 +616,9 @@ class Converter:
 
     def _details(self, node: Node, marks: Marks, flow: Flow) -> None:
         summary = node.child("summary")
-        title = b.as_lines(self.blocks(summary.children, marks)).inline() if summary else []
+        title = b.as_lines(self.blocks(summary.children, marks) if summary else [])
         rest = [child for child in node.children if child is not summary]
-        self.toggle(flow, title, self.blocks(rest, marks))
+        self.toggle(flow, title.inline(), [*title.media, *self.blocks(rest, marks)])
 
     def toggle(self, flow: Flow, title: list[Json], inside: list[Json]) -> None:
         self.add(flow, self.block(b.content_node("toggleListItem", title), inside))
@@ -560,7 +627,7 @@ class Converter:
 
     def _table(self, node: Node, marks: Marks, flow: Flow) -> None:
         self.flush(flow)
-        rows = list(_rows(node))
+        rows = list(table_rows(node))
         for caption in (child for child in node.nodes() if child.tag == "caption"):
             flow.blocks.extend(self.blocks(caption.children, with_mark(marks, "bold")))
         read = [[(cell, self._cell_blocks(cell, marks)) for cell in row] for row in rows]
@@ -684,8 +751,14 @@ class Converter:
             if isinstance(child, Node)
             for node in child.walk()
         )
-        macros = any(isinstance(child, Node) and child.tag.startswith("ac:") for child in label)
-        if href and title is not None and not (pictures or macros or self.in_heading):
+        # What a mention cannot show, beside the title of its page.
+        more = any(
+            node.tag in _DRAWN or node.tag.startswith("ac:")
+            for child in label
+            if isinstance(child, Node)
+            for node in child.walk()
+        )
+        if href and title is not None and not (more or self.in_heading or self.words_only):
             page_id = _page_id(href)
             if page_id and (not words or words.casefold() == " ".join(title.split()).casefold()):
                 # The spaces at the ends of the label are those of the sentence.
@@ -701,7 +774,11 @@ class Converter:
             # A label may hold no words and still show something, such as a status.
             self._text(fallback, inner, flow)
             return
-        if pictures and not words and href:
+        blocks = (len(flow.blocks), len(flow.icons)) != before[1:]
+        if href and not words and not blocks and not any(map(_linked, flow.run[before[0] :])):
+            # A date alone cannot be a link either.
+            self._text(f" {title or fallback or href}", inner, flow)
+        if pictures and not words and href and blocks:
             # A picture cannot be a link: the address stays under it.
             self.lose("image.link")
             self.flush(flow)
@@ -880,7 +957,7 @@ class Converter:
             self.lose("user.without_account")
         if label and "".join(_all_text(label)).strip():
             self.visit_all(label, marks, flow)
-        elif user_id:
+        elif user_id and not self.words_only:
             flow.atom({"type": "userMention", "attrs": {"userId": user_id}})
         else:
             name = found.name if found else username or self.phrase("someone")
@@ -921,7 +998,9 @@ class Converter:
     def _image(self, node: Node, marks: Marks, flow: Flow) -> None:
         target = next((child for child in node.nodes() if child.tag.startswith("ri:")), None)
         caption = node.child("ac:caption")
-        words = b.words_of(b.as_lines(self.blocks(caption.children)).inline()) if caption else ""
+        lines = b.as_lines(self._plainly(caption.children) if caption else [])
+        words = b.words_of(lines.inline())
+        under = [*lines.media, *self._links_under(lines.inline(), words)]
         words = words or node.get("ac:title")
         width = _pixels(node.get("ac:width") or node.get("ac:original-width"))
         if not node.get("ac:width") and node.get("ac:thumbnail") == "true":
@@ -935,34 +1014,72 @@ class Converter:
             url = file.url if file else ""
         elif target is not None and target.tag == "ri:url":
             if self._own_icon(target.get("ri:value"), name, marks, flow):
+                if words:
+                    self._text(f" {words}", marks, flow)
+                if under:
+                    self.add(flow, *under)
                 return
             url, name = self._image_address(target.get("ri:value"), name)
         self.picture(flow, marks, url, name, words, width, height, align)
+        if under:
+            self.add(flow, *under)
+
+    def _plainly(self, children: list[Node | str]) -> list[Json]:
+        before, self.words_only = self.words_only, True
+        blocks = self.blocks(children)
+        self.words_only = before
+        return blocks
 
     def _html_image(self, node: Node, marks: Marks, flow: Flow) -> None:
         style = b.style_of(node.get("style"))
         width = _pixels(node.get("width") or style.get("width", ""))
         height = _pixels(node.get("height") or style.get("height", ""))
-        source = node.get("src").strip()
-        if "emoticon" in node.get("class") and node.get("alt"):
-            self._text(node.get("alt"), marks, flow)
+        source, said = node.get("src").strip(), node.get("alt") or node.get("title")
+        if re.search("emotic|emoji", node.get("class")):
+            names = (
+                node.get("data-emoji-short-name"),
+                node.get("data-emoticon-name"),
+                *re.findall(r"\bemoticon-([\w-]+)", node.get("class")),
+                _file_name(source),
+                said,
+            )
+            fallback = node.get("data-emoji-fallback")
+            sign = fallback if fallback and not fallback.startswith(":") else _emoji(source)
+            sign = sign or next(filter(None, map(sign_of, names)), None) or said
+            if sign:
+                self._text(sign, marks, flow)
+                return
+        if self._own_icon(source, said, marks, flow):
             return
         if not source:
-            self._text(node.get("alt"), marks, flow)
-            return
-        if self._own_icon(source, node.get("alt"), marks, flow):
+            if said:
+                self._text(said, marks, flow)
+            else:
+                self.lose("image.address", "missing")
             return
         url, name = self._image_address(source, node.get("alt"))
         self.picture(flow, marks, url, name, node.get("title"), width, height, node.get("align"))
 
     def _own_icon(self, address: str, alt: str, marks: Marks, flow: Flow) -> bool:
-        """The icons of Confluence itself, which pasted pages carry: a face is its emoji, the
-        others only repeat what the text around them says."""
+        """The icons of Confluence and Jira themselves, which pages carry as pictures: the
+        character for what they are, or their name. False when it is a picture like any other."""
+        address = address.strip()
+        sign = _emoji(address)
         found = _SITE_ICON.search(address)
-        if found is None:
+        if found is not None and sign is None:
+            name, folder = found["name"], found["folder"] or ""
+            sign = sign_of(name)
+            if sign is None and (_TELLING.search(folder) or name.startswith("priority_")):
+                sign = alt or f":{name.removeprefix('priority_')}:"
+            own = found["site"] is not None or address.startswith(("/", f"{self.links.base_url}/"))
+        else:
+            own = _PLACEHOLDER in address
+        if sign is None and not own:
             return False
-        sign = EMOTICONS.get(found[1].replace("_", "-")) if found[1] else None
-        self._text(sign or alt, marks, flow)
+        if sign or alt:
+            self._text(sign or alt, marks, flow)
+        else:
+            self.lose("image.address", "missing")
         return True
 
     def _image_address(self, address: str, name: str) -> tuple[str, str]:
@@ -996,6 +1113,10 @@ class Converter:
         height: int | None = None,
         align: str = "",
     ) -> None:
+        small = min(size for size in (width, height, 9999) if size) <= _ICON_SIZE
+        if small and not caption and (sign := sign_of(name)):
+            self._text(sign, marks, flow)
+            return
         if not url:
             # The place of a picture that is not there, by its name.
             shown = self.phrase("image", name=name) if name else self.phrase("image_unnamed")
@@ -1008,7 +1129,6 @@ class Converter:
             return
         align = align if align in ("center", "right") else flow.align
         block = self.block(b.image_node(url, name, caption, width, align))
-        small = min(size for size in (width, height, 9999) if size) <= _ICON_SIZE
         if small and flow.run and not caption:
             b.own(block)["attrs"].setdefault("previewWidth", width or height)
             flow.icons.append(block)
@@ -1032,11 +1152,33 @@ class Converter:
 
     def _emoticon(self, node: Node, marks: Marks, flow: Flow) -> None:
         fallback = node.get("ac:emoji-fallback")
-        name = node.get("ac:name")
-        sign = EMOTICONS.get(name) if not fallback or fallback.startswith(":") else fallback
-        if sign is None:
-            sign = fallback or node.get("ac:emoji-shortname") or f":{name}:"
-        self._text(sign, marks, flow)
+        name, short = node.get("ac:name"), node.get("ac:emoji-shortname")
+        if fallback and not fallback.startswith(":"):
+            self._text(fallback, marks, flow)
+            return
+        sign = sign_of(short)
+        # Cloud calls "blue-star" every emoji the old editor had no name for.
+        if sign is None and not (short and name == "blue-star"):
+            sign = EMOTICONS.get(name) or sign_of(name)
+        sign = sign or fallback or short or (f":{name}:" if name else "")
+        if sign:
+            self._text(sign, marks, flow)
+        else:
+            self.lose("image.address", "missing")
+
+    def _area(self, node: Node, marks: Marks, flow: Flow) -> None:
+        """A part of a picture that is a link."""
+        label = node.get("alt") or node.get("title")
+        self._anchor(Node("a", node.attrs, [label] if label else []), marks, flow)
+
+    def _input(self, node: Node, marks: Marks, flow: Flow) -> None:
+        """What a field of a form shows before anybody writes in it. A button says nothing
+        here, and the note on the macro it is in says more."""
+        kind = node.get("type").lower()
+        if kind in ("checkbox", "radio"):
+            self._text("☑ " if "checked" in node.attrs else "☐ ", marks, flow)
+        elif kind in ("", "text", "number", "date", "email", "url", "tel", "search"):
+            self._text(node.get("value") or node.get("placeholder"), marks, flow)
 
     def _time(self, node: Node, marks: Marks, flow: Flow) -> None:
         day = node.get("datetime")[:10]
@@ -1170,7 +1312,10 @@ class Converter:
             if text.format == "plain":
                 return None
             found = handlers.excerpt_in(self.tree(text), excerpt)
-            return None if found is None else self.blocks(found)
+            if found is None:
+                return None
+            handlers.count_hidden(self, found)
+            return self.blocks(found)
         finally:
             self.including.pop()
             self.home, self.markers, self._threads = before, markers, threads
@@ -1193,6 +1338,7 @@ _ADF_PANELS = {
     "error": ("warning", "alert", "red"),
 }
 _MARKER = "ac:inline-comment-marker"
+_MACRO = "ac:structured-macro"
 type _Handler = Callable[[Converter, Node, Marks, Flow], None]
 _ELEMENTS: dict[str, _Handler] = {
     "p": Converter._paragraph,
@@ -1213,7 +1359,9 @@ _ELEMENTS: dict[str, _Handler] = {
     "td": Converter._loose_cell,
     "th": Converter._loose_cell,
     "a": Converter._anchor,
+    "area": Converter._area,
     "img": Converter._html_image,
+    "input": Converter._input,
     "iframe": Converter._frame,
     "embed": Converter._frame,
     "object": Converter._frame,
@@ -1247,6 +1395,34 @@ def _all_text(children: list[Node | str]) -> Iterator[str]:
             yield child
         elif child.tag not in _UNSEEN:
             yield from _all_text(child.children)
+
+
+def words_of(children: list[Node | str]) -> str:
+    """The words of a tree with a line for each block, for when nothing better can be made."""
+    parts: list[str] = []
+    pending: list[Node | str] = list(reversed(children))
+    while pending:
+        node = pending.pop()
+        if isinstance(node, str):
+            parts.append(node)
+        elif node.tag not in _UNSEEN:
+            if node.tag not in _MARKS and node.tag not in ("a", "span"):
+                parts.append("\n")
+                pending.append("\n")
+            pending.extend(reversed(node.children))
+    return re.sub(r"\n{3,}", "\n\n", "".join(parts))
+
+
+def _shut_extensions(tree: Node) -> None:
+    """The macros of the new editor that hide their body, as those of the old one: empty. They
+    hold it twice, the second time for who cannot draw the first."""
+    for node in tree.walk():
+        if node.tag != "ac:adf-extension":
+            continue
+        for part in node.walk():
+            if part.get("key") == "extension-key" and hides(name := part.text().strip()):
+                node.tag, node.attrs, node.children = _MACRO, {"ac:name": name}, []
+                break
 
 
 def _page_id(href: str) -> str | None:
@@ -1290,6 +1466,24 @@ def _pixels(value: str) -> int | None:
     return size or None
 
 
+def _linked(node: Json) -> bool:
+    return any(mark["type"] == "link" for mark in node.get("marks") or [])
+
+
+def _file_name(address: str) -> str:
+    return unquote(re.split(r"[?#]", address)[0].rstrip("/").rsplit("/", 1)[-1])
+
+
+def _emoji(address: str) -> str | None:
+    """The emoji a picture is named after, as the sites that serve them do."""
+    found = _EMOJI.search(address)
+    codes = [int(code, 16) for code in found["codes"].split("-")] if found else []
+    if not codes or max(codes) > sys.maxunicode or category(chr(codes[0])) != "So":
+        return None
+    sign = "".join(map(chr, codes))
+    return sign if not any(category(char) == "Cs" for char in sign) else None
+
+
 def _is_icon(image: Json) -> bool:
     return (image["attrs"].get("previewWidth") or 9999) <= _ICON_SIZE
 
@@ -1321,7 +1515,7 @@ def _cell_color(node: Node, style: Mapping[str, str]) -> str:
     return "default"
 
 
-def _rows(table: Node) -> Iterator[list[Node]]:
+def table_rows(table: Node) -> Iterator[list[Node]]:
     """The cells of a table row by row. Text left outside of the cells is a cell too."""
     for child in table.children:
         if isinstance(child, str):
@@ -1339,7 +1533,7 @@ def _rows(table: Node) -> Iterator[list[Node]]:
                     row.append(Node("td", {}, [cell]))
             yield row
         elif child.tag in ("thead", "tbody", "tfoot"):
-            yield from _rows(child)
+            yield from table_rows(child)
         elif child.tag in ("td", "th"):
             yield [child]
         elif child.tag != "caption" and child.tag not in _UNSEEN:
