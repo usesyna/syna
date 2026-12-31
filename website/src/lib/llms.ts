@@ -61,7 +61,7 @@ export function llms(): string {
 /** The comparison as text: one table per tool, with what each cell was checked against. */
 function comparisons(): string[] {
   const { asOf, label } = words('en');
-  const cell = (c?: { value: string; note: string; source: string }) => [c?.value ?? 'unknown', c?.note.replace(/\.$/, ''), c?.source && `Source: ${c.source}`].filter(Boolean).join('. ').replace(/\|/g, '\\|');
+  const cell = (c?: { value: string; note: string; source: string }) => [c?.value ?? 'unknown', c?.note.replace(/\.$/, ''), c?.source && `Source: ${c.source}`].filter(Boolean).join('. ').replace(/[\\|]/g, '\\$&');
   return products.map((p) => [
     `# Syna vs ${p.name}`, '', `Source: ${site}${versusPath(p.name)} (checked in ${asOf})`, '', p.fair_summary, '',
     `Pick ${p.name} if:`, '', ...picks.en[p.name].them.map((x) => `- ${x}`), '',
