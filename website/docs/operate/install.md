@@ -112,6 +112,8 @@ The stack runs two images of its own, `syna-backend` (the API, the worker and th
 
 Files and attachments live in the volume `storage`, shared by the API and the worker. The containers run as user id 10001. To keep them elsewhere, see [Files on another disk or on S3](#files-on-another-disk-or-on-s3).
 
+Two volumes are only for [imports of Confluence and Jira Data Center](../admin/atlassian-data-center.md#large-backups), and are also shared by the API and the worker: `atlassian-backups`, with the backups too large to upload, and `atlassian-work`, with the index of a backup while it is imported.
+
 > The API runs as a single process: open collaborative documents live in its memory. Do not scale the `api` service or give it several workers. The `worker` service can run several copies.
 
 The address users open is `SYNA_PUBLIC_BASE_URL`. When it is empty, the stack uses `https://<SYNA_DOMAIN>`, or `http://localhost` (with the port when `SYNA_HTTP_PORT` is not 80). Set it explicitly when Syna sits behind another proxy or on a different address.

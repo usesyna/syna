@@ -82,6 +82,8 @@ Once the text is in, the default rules may summarise the file and extract facts 
 
 ## Import from Notion or Obsidian
 
+To bring in a whole Confluence or Jira Data Center, see [Confluence and Jira Data Center](../admin/atlassian-data-center.md).
+
 Editors can import into a project:
 
 - a **Notion** export made with the "Markdown & CSV" format, as a ZIP file (an export split into several ZIP files inside one ZIP is accepted);

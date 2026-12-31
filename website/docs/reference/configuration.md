@@ -13,7 +13,7 @@ The annotated examples behind this page are in the repository:
 
 `SYNA_GOOGLE_CLIENT_ID` and `SYNA_GOOGLE_CLIENT_SECRET` are the OAuth client of your instance in the Google Cloud console, used when people connect their Google account for Google Meet calls and Google Calendar. Create a web application client with the redirect URI `<SYNA_PUBLIC_BASE_URL>/api/v1/google/callback`, and enable the Google Meet REST API in its project, plus the Google Calendar API if you use Google Calendar. The steps are in [Google Calendar](../connectors/google-calendar.md). When either value is empty, connecting a Google account and Google Meet calls are off.
 
-Two variables are set by the production stack itself and are ignored in the file: `SYNA_DATABASE_URL` (the stack builds it from `POSTGRES_PASSWORD`) and `SYNA_STORAGE_DIR` (the stack mounts the `storage` volume at `/var/lib/syna/storage`).
+Three variables are set by the production stack itself and are ignored in the file: `SYNA_DATABASE_URL` (the stack builds it from `POSTGRES_PASSWORD`), `SYNA_STORAGE_DIR` (the stack mounts the `storage` volume at `/var/lib/syna/storage`) and `SYNA_ATLASSIAN_IMPORT_DIR` (the stack mounts there the folder of `SYNA_ATLASSIAN_BACKUPS`, or the `atlassian-backups` volume). What goes in that folder is in [Large backups](../admin/atlassian-data-center.md#large-backups).
 
 Model provider keys and endpoints set here are the defaults of the instance. A workspace can choose its own provider and models in **Settings, AI and usage**, under **Advanced**.
 

@@ -4,7 +4,7 @@ nav: Jira
 description: Import issues and comments from Jira Cloud projects, and create issues, add comments and move issues through their workflow from Syna.
 ---
 
-The Jira connector imports issues and their comments from Jira Cloud projects (`https://<site>.atlassian.net`), keeps them up to date, and can create issues, add comments and move issues through their workflow from Syna. Jira Data Center and Jira Server are not supported. For the setup steps and rules shared by all connections, see the [overview](index.md).
+The Jira connector imports issues and their comments from Jira Cloud projects (`https://<site>.atlassian.net`), keeps them up to date, and can create issues, add comments and move issues through their workflow from Syna. It works with Jira Cloud only. To bring in a whole Jira Data Center or Server, once, see [Move from Confluence and Jira Data Center](../admin/atlassian-data-center.md). For the setup steps and rules shared by all connections, see the [overview](index.md).
 
 ## What it needs
 

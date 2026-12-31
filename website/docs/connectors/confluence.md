@@ -4,7 +4,7 @@ nav: Confluence
 description: Import pages, blog posts and comments from Confluence Cloud spaces, and create pages and add comments from Syna.
 ---
 
-The Confluence connector imports pages, blog posts and their comments from Confluence Cloud spaces (`https://<site>.atlassian.net`), keeps them up to date, and can create pages and add comments from Syna. Confluence Data Center and Confluence Server are not supported. For the setup steps and rules shared by all connections, see the [overview](index.md).
+The Confluence connector imports pages, blog posts and their comments from Confluence Cloud spaces (`https://<site>.atlassian.net`), keeps them up to date, and can create pages and add comments from Syna. It works with Confluence Cloud only. To bring in a whole Confluence Data Center or Server, once, see [Move from Confluence and Jira Data Center](../admin/atlassian-data-center.md). For the setup steps and rules shared by all connections, see the [overview](index.md).
 
 ## What it needs
 

@@ -62,7 +62,7 @@ A database has exactly one `title` property, which is the title of each row's pa
 | `number` | A number, shown as a plain number, with commas, as a percentage or in a currency (dollar, euro, pound, yen, franc). |
 | `select` | One option. |
 | `multi_select` | Several options. |
-| `status` | One option, each option in a group: `to_do`, `in_progress` or `complete`. |
+| `status` | One option, each option in a group: `to_do`, `in_progress` or `complete`. You can say [where it can go and who can take it there](status-moves.md). |
 | `date` | A day or a time, with an optional end. |
 | `place` | A name or an address, with its position on a map. See [Places and maps](#places-and-maps). |
 | `checkbox` | True or false. |

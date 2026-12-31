@@ -44,10 +44,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 syna \
     && useradd --system --uid 10001 --gid syna --home-dir /app --no-create-home syna \
-    && mkdir -p /var/lib/syna/storage /var/cache/syna/connectors \
+    && mkdir -p /var/lib/syna/storage /var/lib/syna/atlassian \
+        /var/cache/syna/connectors /var/cache/syna/atlassian \
     && chown syna:syna /var/lib/syna/storage \
-    && chown syna:syna /var/cache/syna/connectors \
-    && chmod 700 /var/cache/syna/connectors
+    && chown syna:syna /var/cache/syna/connectors /var/cache/syna/atlassian \
+    && chmod 700 /var/cache/syna/connectors /var/cache/syna/atlassian
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/syna-entrypoint
 COPY LICENSE /app/LICENSE
 # The environment apart from the code: a change to the code leaves this layer as it is.
@@ -58,7 +59,8 @@ COPY --from=build /app/backend /app/backend
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     SYNA_STORAGE_DIR=/var/lib/syna/storage \
-    SYNA_CONNECTOR_CACHE_DIR=/var/cache/syna/connectors
+    SYNA_CONNECTOR_CACHE_DIR=/var/cache/syna/connectors \
+    SYNA_ATLASSIAN_IMPORT_WORK_DIR=/var/cache/syna/atlassian
 WORKDIR /app/backend
 USER syna
 # The API's own check; the worker and the migrations have their own in docker-compose.prod.yml.

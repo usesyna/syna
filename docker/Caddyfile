@@ -8,12 +8,18 @@
 		request_body @bulk {
 			max_size 520MiB
 		}
+		# A backup of Confluence or Jira (SYNA_ATLASSIAN_IMPORT_MAX_MB).
+		@backup path_regexp ^/api/v1/workspaces/[^/]+/atlassian-imports$
+		request_body @backup {
+			max_size 4100MiB
+		}
 		@capture path /api/v1/capture/files
 		request_body @capture {
 			max_size 101MiB
 		}
 		@other {
 			not path_regexp ^/api/v1/(projects/[^/]+/(imports|files)|workspaces/[^/]+/slack-imports)$
+			not path_regexp ^/api/v1/workspaces/[^/]+/atlassian-imports$
 			not path /api/v1/capture/files
 		}
 		request_body @other {
