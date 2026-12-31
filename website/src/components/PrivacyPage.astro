@@ -21,7 +21,7 @@ const t = privacy[locale];
       <div class="wrap legal">
         <p class="legal-intro">{t.intro}</p>
         {t.sections.map((s) => (
-          <section>
+          <section id={'id' in s ? s.id : undefined}>
             <h2>{s.h}</h2>
             {s.p.map((p) => <p set:html={p} />)}
             {'list' in s && s.list && <ul>{s.list.map((li) => <li>{li}</li>)}</ul>}

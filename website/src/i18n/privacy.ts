@@ -10,7 +10,7 @@ const en = {
     description: 'What usesyna.com collects, why, where it is stored, for how long, and how to have it deleted.',
   },
   lines: ['Privacy notice.'],
-  updated: 'Last updated 29 December 2026.',
+  updated: 'Last updated 31 December 2026.',
   intro:
     'This page explains what this website collects about you and what happens to it. The Syna software you install on your own server is a different matter: the data in it is yours and is not sent to its makers. The app for phones is described below.',
   sections: [
@@ -58,11 +58,13 @@ const en = {
       ],
     },
     {
+      id: 'cookies',
       h: 'Cookies and statistics',
       p: [
-        'This site sets no cookies and does not track you across sites. The only stored setting is the light or dark theme of the documentation, kept in your browser and never sent anywhere.',
+        'This site sets no cookies and does not track you across sites. Two settings may be kept in your browser, and are never sent anywhere: the light or dark theme of the documentation, and your answer about recordings.',
         'Visits are counted with Umami, open source software we run on our own server at stats.claudetorino.dev. For each page it records the address, the site you came from, the language, the screen size, the kind of browser and device, and the country. It uses no cookies, it does not store your IP address and it does not follow you across sites. The legal basis is our legitimate interest in knowing which pages are read (GDPR article 6(1)(f)).',
-        'On the same server, Umami may also record how some visits go: the pages as they were shown, scrolling, clicks and mouse movements, to see where the site is unclear. What you type in a field is hidden before it leaves your browser.',
+        'If you agree, Umami also records some visits on the same server: the pages as they were shown, scrolling, clicks and mouse movements, for five minutes at most, to see where the site is unclear. What you type in a field is hidden before it leaves your browser. The legal basis is your consent (GDPR article 6(1)(a)). Without a yes the recorder is not even loaded, and a browser that asks not to be tracked is taken as a no. Recordings are deleted within 12 months.',
+        'Your answer is kept for six months, then we ask again. You can change it whenever you want: <button type="button" class="as-link" data-ask-recording>choose again</button>.',
         'Cloudflare, which serves this site, also counts visits with its Web Analytics, without cookies. It reports aggregate figures, such as page views and countries.',
       ],
     },
@@ -88,7 +90,7 @@ const it: PrivacyCopy = {
     description: 'Cosa raccoglie usesyna.com, perché, dove lo conserva, per quanto tempo e come farlo cancellare.',
   },
   lines: ['Informativa privacy.'],
-  updated: 'Ultimo aggiornamento: 29 dicembre 2026.',
+  updated: 'Ultimo aggiornamento: 31 dicembre 2026.',
   intro:
     'Questa pagina spiega cosa raccoglie questo sito su di te e cosa succede a quei dati. Il software Syna che installi sul tuo server è un’altra cosa: i dati che contiene sono tuoi e non vengono mandati a chi lo sviluppa. L’app per telefoni è descritta più sotto.',
   sections: [
@@ -136,11 +138,13 @@ const it: PrivacyCopy = {
       ],
     },
     {
+      id: 'cookies',
       h: 'Cookie e statistiche',
       p: [
-        'Questo sito non imposta cookie e non ti traccia tra un sito e l’altro. L’unica impostazione salvata è il tema chiaro o scuro della documentazione, che resta nel tuo browser e non viene inviata da nessuna parte.',
+        'Questo sito non imposta cookie e non ti traccia tra un sito e l’altro. Due impostazioni possono restare nel tuo browser, e non vengono inviate da nessuna parte: il tema chiaro o scuro della documentazione e la tua risposta sulle registrazioni.',
         'Le visite sono contate con Umami, un software open source che gestiamo su un nostro server, stats.claudetorino.dev. Per ogni pagina registra l’indirizzo, il sito da cui arrivi, la lingua, la dimensione dello schermo, il tipo di browser e di dispositivo e il paese. Non usa cookie, non salva il tuo indirizzo IP e non ti segue tra un sito e l’altro. La base giuridica è il nostro legittimo interesse a sapere quali pagine vengono lette (art. 6, par. 1, lett. f GDPR).',
-        'Sullo stesso server, Umami può anche registrare come si svolgono alcune visite: le pagine così come sono state mostrate, lo scorrimento, i clic e i movimenti del mouse, per capire dove il sito non è chiaro. Quello che scrivi in un campo viene nascosto prima di lasciare il tuo browser.',
+        'Se dici di sì, sullo stesso server Umami registra anche alcune visite: le pagine così come sono state mostrate, lo scorrimento, i clic e i movimenti del mouse, per cinque minuti al massimo, per capire dove il sito non è chiaro. Quello che scrivi in un campo viene nascosto prima di lasciare il tuo browser. La base giuridica è il tuo consenso (art. 6, par. 1, lett. a GDPR). Senza un sì il registratore non viene nemmeno caricato, e un browser che chiede di non essere tracciato vale come un no. Le registrazioni vengono cancellate entro 12 mesi.',
+        'La tua risposta vale sei mesi, poi te lo chiediamo di nuovo. Puoi cambiarla quando vuoi: <button type="button" class="as-link" data-ask-recording>scegli di nuovo</button>.',
         'Anche Cloudflare, che distribuisce questo sito, conta le visite con la sua Web Analytics, senza cookie. Fornisce dati aggregati, come pagine viste e paesi.',
       ],
     },

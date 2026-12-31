@@ -5,6 +5,7 @@ import '../styles/base.css';
 import Sprite from '../components/Sprite.astro';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
+import AskRecording from '../components/AskRecording.astro';
 import { beaconToken, site, stats } from '../config';
 import { localize, ui, type Locale } from '../i18n/ui';
 import { graph, type Thing } from '../lib/schema';
@@ -103,10 +104,10 @@ const isDocs = nav === 'docs';
 <slot />
 <Footer locale={locale} alternate={alternate} landing={nav === 'landing'}><slot name="notes" /></Footer>
 <script is:inline defer src={stats.src} data-website-id={stats.id} data-domains={new URL(site).hostname}></script>
-<script is:inline defer src={stats.recorder} data-website-id={stats.id}></script>
+<AskRecording locale={locale} />
 {beaconToken && (
   <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: beaconToken })}></script>
 )}
-<script>import '../scripts/common.js';</script>
+<script>import '../scripts/common.js';import '../scripts/recording.js';</script>
 </body>
 </html>
