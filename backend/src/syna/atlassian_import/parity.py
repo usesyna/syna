@@ -50,7 +50,7 @@ from starlette.concurrency import run_in_threadpool
 
 from syna import crypto
 from syna.atlassian_import import check_parity, recount_places, service
-from syna.atlassian_import.as_written import AsWritten, around
+from syna.atlassian_import.as_written import FILES, AsWritten, around
 from syna.atlassian_import.check_parity import FORMAT, canonical
 from syna.atlassian_import.edition import EDITION
 from syna.atlassian_import.ids import object_id
@@ -79,12 +79,13 @@ from syna.atlassian_import.recount import (
 )
 from syna.atlassian_import.recount_jira import jira
 from syna.atlassian_import.recount_jira import opened as opened_projects
-from syna.atlassian_import.recount_traits import lost_addresses, together
+from syna.atlassian_import.recount_traits import lost_addresses, together, uuids
 from syna.atlassian_import.recount_words import compare, words
 from syna.atlassian_import.report_words import left_out, not_checked, other_edition, whose_rule
 from syna.config import DEV_SECRET_KEY, get_settings
 from syna.db import SessionLocal, matches_ids
 from syna.instance import settings as instance_settings
+from syna.storage.models import Attachment
 
 KEY_SETTING = "parity_signing_key"
 DOCUMENT, LEDGER, READABLE, CHECKER = (
@@ -552,6 +553,8 @@ class _Counting:
         if kind in ("space", "project"):
             for id in await self._of_others(elements, ids):
                 found.pop(id, None)
+        if kind == "attachment":
+            await self._look_for(elements, ids, found)
         for one in elements:
             id = ids[one.id]
             now = found.get(id)
@@ -587,6 +590,8 @@ class _Counting:
             if behind:
                 facts = {}
                 differs = [name for name in differs if name in ("awaited", "level")]
+            if kind == "attachment":
+                facts = {"away": False, **facts}
             around: dict[str, int] = {}
             if (
                 self.planned
@@ -601,7 +606,10 @@ class _Counting:
             if listed:
                 differs = [*differs, "listed"]
             readers, by_office = await self._readers(one, now)
-            of_source, since = await run_in_threadpool(self._values, one, now, writer, behind)
+            absent = await self._absent(one, now, writer)
+            of_source, since = await run_in_threadpool(
+                self._values, one, now, writer, behind, absent
+            )
             if since and id in earlier and now is not None and _as_left(now, marks[id]):
                 elsewhere, since = True, 0
             line = judge(
@@ -726,6 +734,12 @@ class _Counting:
                 found.append("level")
             if not earlier and now.door.project_id != uuid.UUID(target["project_id"]):
                 found.append("parent")
+        if element.kind == "issue_comment" and "of" not in element.facts:
+            # Not for all who read the issue: it may be on a page of its own, right below it.
+            assert element.page is not None
+            issue = self._id("issue", element.page.id)
+            if issue not in (now.facts["of"], now.facts["above"]):
+                found.append("of")
         if earlier or not self.planned:
             return found
         return [*found, *self.written.differs(element, id, now)]
@@ -740,8 +754,40 @@ class _Counting:
             return False
         return account in self.signed.get(key, ()) or self.directory.key_of.get(account) == key
 
+    async def _look_for(
+        self,
+        elements: list[Element],
+        ids: Mapping[str, uuid.UUID],
+        found: Mapping[uuid.UUID, Found],
+    ) -> None:
+        """Whether each file is where the source had it, for who opens that page or issue."""
+        on = {ids[one.id]: self._id(*one.facts["of"]) for one in elements if ids[one.id] in found}
+        away, in_trash = await self.here.look_for(on)
+        for id in on:
+            found[id].facts["away"] = id in away
+            found[id].trashed |= id in in_trash
+
+    async def _absent(self, element: Element, now: Found | None, writer: _Writer) -> set[str]:
+        """Of the files that the row of an issue was to hold and does not, those that are nowhere:
+        the backup did not have them, or they are gone."""
+        if element.kind != "issue" or now is None or writer.written is None:
+            return set()
+        planned = await run_in_threadpool(writer.written.files_of, element)
+        left = set(planned).difference(now.stored.get(FILES) or ())
+        if not left:
+            return set()
+        there = await self.session.scalars(
+            select(Attachment.id).where(matches_ids(Attachment.id, uuids(left)))
+        )
+        return left.difference(map(str, there))
+
     def _values(
-        self, element: Element, now: Found | None, writer: _Writer, behind: bool
+        self,
+        element: Element,
+        now: Found | None,
+        writer: _Writer,
+        behind: bool,
+        absent: Collection[str],
     ) -> tuple[int, int]:
         """Of an issue, how many of its fields say something else here: than the source, for
         those the report says are the same, and than what the import wrote."""
@@ -755,7 +801,9 @@ class _Counting:
         if behind:
             return 0, 0
         written = writer.written
-        return other, written.values_changed(element, now.stored) if written is not None else 0
+        if written is None:
+            return other, 0
+        return other, written.values_changed(element, now.stored, absent)
 
     async def _listed(self, element: Element, now: Found) -> int:
         """How many pages the lists in a page name to somebody who could not read them there."""
@@ -818,8 +866,12 @@ def _whole(parts: list[Found | None]) -> Found:
     assert first is not None
     text = joined(part.text for part in parts if part is not None)
     there = [part for part in parts if part is not None]
+    facts = first.facts
+    if any(part.facts["of"] != facts["of"] for part in there):
+        facts = {**facts, "of": None}
     return replace(
         first,
+        facts=facts,
         text=text,
         words=words(text),
         trashed=any(part.trashed for part in there),

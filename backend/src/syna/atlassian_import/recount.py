@@ -12,6 +12,7 @@ finds them in the workspace.
 """
 
 import hashlib
+import itertools
 import uuid
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -40,11 +41,13 @@ from syna.atlassian_import.model import (
     Text,
 )
 from syna.atlassian_import.models import AtlassianObject, AtlassianReader
+from syna.atlassian_import.recount_traits import uuids
 from syna.atlassian_import.recount_words import words, words_of
 from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.comments.models import Comment, CommentThread
 from syna.databases.models import Database, DatabaseRow, DatabaseRowChange, DatabaseView
+from syna.databases.properties import PropertyType
 from syna.db import matches_ids
 from syna.grants.models import PageGrant
 from syna.imports.models import ImportAsset
@@ -355,6 +358,20 @@ def told(directory: Directory, space: Space, opened: bool) -> tuple[Who, Who]:
     return could, WORKSPACE if not directory.anybody(could) and (unsaid or shut) else could
 
 
+class Titles:
+    """What the pages of a backup are called or were, for the texts in the old markup: they name
+    a page where they go to it. Nothing is read before one asks."""
+
+    def __init__(self, backup: ConfluenceBackup) -> None:
+        self._backup = backup
+        self._all: set[str] | None = None
+
+    def __contains__(self, title: object) -> bool:
+        if self._all is None:
+            self._all = {one.casefold() for one in self._backup.titles()}
+        return isinstance(title, str) and title.casefold() in self._all
+
+
 def confluence(
     backup: ConfluenceBackup,
     directory: Directory,
@@ -365,6 +382,7 @@ def confluence(
     """The elements of these spaces: the spaces, their pages and posts with the versions,
     comments and files. ``places``: with each, whether an admin said it is for the whole
     workspace. ``files``: whether to read the bytes of the files."""
+    titles = Titles(backup)
     for space in backup.spaces():
         if space.id not in places:
             yield Element("space", space.id, space.id)
@@ -387,7 +405,7 @@ def confluence(
                     only = directory.holds(restriction.holders)
                     who, allowed = who.narrowed(only), allowed.narrowed(only)
             readers[page.id] = who, allowed
-            yield from _page(backup, page, position, who, allowed, files)
+            yield from _page(backup, page, position, who, allowed, files, titles)
 
 
 class PageReaders:
@@ -429,14 +447,20 @@ class PageReaders:
 
 
 def _page(
-    backup: ConfluenceBackup, page: Content, position: int, who: Who, allowed: Who, files: bool
+    backup: ConfluenceBackup,
+    page: Content,
+    position: int,
+    who: Who,
+    allowed: Who,
+    files: bool,
+    titles: Titles,
 ) -> Iterator[Element]:
     place = page.space_id
 
     def element(
         kind: str, id: str, by: Mapping[str, str | None], text: Text | None = None, **facts: Any
     ) -> Element:
-        said = words_of(text) if text is not None else None
+        said = words_of(text, titles) if text is not None else None
         found = Element(kind, id, place, said, facts, who=who, allowed=allowed, page=page)
         found.by = dict(by)
         found.addresses = recount_traits.addresses_of(text, backup.base_url)
@@ -486,13 +510,18 @@ def _page(
             current = one.version == file.version
             found = element(
                 "attachment", file.id if current else f"{file.id}@{one.version}",
-                {"author": one.by}, at=_moment(one.at), name=words(one.name), of=of,
+                {"author": one.by}, at=_moment(one.at), name=words(own_name(one.name)), of=of,
             )  # fmt: skip
             if files:
                 found.blob = _blob(
                     lambda id=file.id, f=one: backup.open_attachment(id, f.version), one
                 )
             yield found
+
+
+def own_name(name: str) -> str:
+    """Of a file, without the folders that some browsers of old gave with it."""
+    return name.replace("\\", "/").rpartition("/")[2]
 
 
 # --- What is in Syna --------------------------------------------------------
@@ -537,6 +566,18 @@ class Door:
     page_id: uuid.UUID | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Table:
+    """Of a database, what its rows are read with."""
+
+    # The names of the options of its properties.
+    options: dict[str, str]
+    # The properties people see: one that was deleted stays with its values.
+    seen: frozenset[str]
+    # Of those, the ones that hold files.
+    files: frozenset[str]
+
+
 class Here:
     """The workspace as it is in the transaction of ``session``."""
 
@@ -553,8 +594,7 @@ class Here:
         self._cache: dict[tuple, frozenset[uuid.UUID | None]] = {}
         # Of a project or an audience, the addresses of who will read it once they are here.
         self._awaited: dict[uuid.UUID, set[str]] = {}
-        # Of each database, the names of the options of its properties.
-        self._options: dict[uuid.UUID, dict[str, str]] = {}
+        self._tables: dict[uuid.UUID, Table] = {}
 
     async def load(self) -> None:
         for row in await self.session.execute(
@@ -815,16 +855,7 @@ class Here:
         )
         there = {}
         for row in rows:
-            if row.database_id not in self._options:
-                properties = await self.session.scalar(
-                    select(Database.properties).where(Database.id == row.database_id)
-                )
-                self._options[row.database_id] = {
-                    option["id"]: option["name"]
-                    for one in properties or ()
-                    for option in (one.get("config") or {}).get("options") or ()
-                }
-            options = self._options[row.database_id]
+            table = await self._table(row.database_id)
             one = there[row.id] = found[row.id]
             one.facts["number"] = row.number
             one.traits["position"] = row.position
@@ -832,12 +863,34 @@ class Here:
             assert one.version is not None
             one.version = (one.version[0], row.version)
             for key, value in row.values.items():
+                if key not in table.seen:
+                    continue
                 several = value if isinstance(value, list) else [value]
                 one.values[key] = shown(
-                    [options.get(item, item) if isinstance(item, str) else item for item in several]
+                    [
+                        table.options.get(item, item) if isinstance(item, str) else item
+                        for item in several
+                    ]
                 )
         # A page that is not a row any more is not the issue.
         return there
+
+    async def _table(self, id: uuid.UUID) -> Table:
+        if id not in self._tables:
+            properties = await self.session.scalar(
+                select(Database.properties).where(Database.id == id)
+            )
+            seen = [one for one in properties or () if not one.get("deleted_at")]
+            self._tables[id] = Table(
+                {
+                    option["id"]: option["name"]
+                    for one in properties or ()
+                    for option in (one.get("config") or {}).get("options") or ()
+                },
+                frozenset(one["id"] for one in seen),
+                frozenset(one["id"] for one in seen if one["type"] == PropertyType.FILES),
+            )
+        return self._tables[id]
 
     async def _changes(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Found]:
         rows = await self.session.execute(
@@ -929,6 +982,7 @@ class Here:
                 CommentThread.quote,
                 CommentThread.resolved_at,
                 Page.id.label("page_id"),
+                Page.parent_id,
                 Page.project_id,
                 Page.level_rank,
                 Page.audience_id,
@@ -953,6 +1007,7 @@ class Here:
                 {
                     "at": _moment(row.created_at),
                     "of": row.page_id,
+                    "above": row.parent_id,
                     "over": row.resolved_at is not None,
                 },
                 trashed=row.trashed_at is not None,
@@ -1005,6 +1060,62 @@ class Here:
                 traits=recount_traits.file(row._mapping, row.origin, row.page_id),
             )
         return found
+
+    async def look_for(
+        self, files: Mapping[uuid.UUID, uuid.UUID]
+    ) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+        """``files``: each with the page or the row it was on. Those that somebody who opens it
+        does not find there, be it in a field, in the text or in a comment, and those whose page
+        is in the trash. The import noted whose each file was: nobody sees that, and it is still
+        so when the file was taken off."""
+        waiting: dict[uuid.UUID, set[uuid.UUID]] = {}
+        for id, page_id in files.items():
+            waiting.setdefault(page_id, set()).add(id)
+        in_trash: set[uuid.UUID] = set()
+        trashed = select(Page.id).where(
+            Page.workspace_id == self.workspace_id,
+            matches_ids(Page.id, list(waiting)),
+            Page.trashed_at.is_not(None),
+        )
+        for page_id in await self.session.scalars(trashed):
+            in_trash |= waiting.pop(page_id)
+
+        def there(page_id: uuid.UUID, seen: Iterable[uuid.UUID]) -> None:
+            waiting[page_id].difference_update(seen)
+            if not waiting[page_id]:
+                del waiting[page_id]
+
+        # From where it costs least to look: most are found before a text has to be opened.
+        rows = await self.session.execute(
+            select(DatabaseRow.id, DatabaseRow.database_id, DatabaseRow.values).where(
+                matches_ids(DatabaseRow.id, list(waiting))
+            )
+        )
+        for row in rows.all():
+            table = await self._table(row.database_id)
+            held = (row.values.get(key) or () for key in table.files)
+            there(row.id, uuids(itertools.chain.from_iterable(held)))
+        texts = select(Page.id, Page.state).where(
+            Page.workspace_id == self.workspace_id, matches_ids(Page.id, list(waiting))
+        )
+        for row in await self.session.execute(texts):
+            there(row.id, recount_traits.files_in(recount_traits.read(row.state)[1]))
+        said: dict[uuid.UUID, set[uuid.UUID]] = {}
+        comments = (
+            select(CommentThread.target_id, Comment.body)
+            .join(Comment, Comment.thread_id == CommentThread.id)
+            .where(
+                CommentThread.workspace_id == self.workspace_id,
+                CommentThread.target_type == "page",
+                matches_ids(CommentThread.target_id, list(waiting)),
+                Comment.deleted_at.is_(None),
+            )
+        )
+        for row in await self.session.execute(comments):
+            said.setdefault(row.target_id, set()).update(recount_traits.files_in(row.body))
+        for page_id, seen in said.items():
+            there(page_id, seen)
+        return set(itertools.chain.from_iterable(waiting.values())), in_trash
 
 
 async def _stored(key: str) -> str | None:

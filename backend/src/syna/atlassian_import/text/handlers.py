@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from syna.atlassian_import.model import Text
-from syna.atlassian_import.text import Json, Outgoing
+from syna.atlassian_import.text import Json, Outgoing, Unsaid
 from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN, Marks, with_mark
 from syna.atlassian_import.text.macros import MACROS, Macro, Outcome, guards, hides, known
@@ -1102,7 +1102,12 @@ def _markdown(c: "Converter", call: Call, marks: Marks, flow: "Flow") -> Outcome
         c.add(flow, *c.plain(text))
         return "changed"
     c.room -= places
-    found = markdown_blocks(text, link=lambda target, wiki: c.resolve(target), image=picture)
+
+    def address(target: str, wiki: bool) -> str | None:
+        found = c.resolve(target)
+        return found.worded if isinstance(found, Unsaid) and not wiki else found
+
+    found = markdown_blocks(text, link=address, image=picture)
     for block in b.walk(found):
         block["attrs"]["id"] = c.ids()
         own = b.own(block)

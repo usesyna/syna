@@ -17,7 +17,7 @@ gone through is not given back (``*+``).
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Iterator, Sequence
 from difflib import SequenceMatcher
 from html import unescape
 
@@ -110,7 +110,7 @@ def pieces(source: str) -> Iterator[str | tuple[str, str] | re.Match[str]]:
                 at = tag.end()
 
 
-def _storage(source: str) -> str:
+def _storage(source: str, titles: Container[str]) -> str:
     said: list[str] = []
     # Of the tags that are open: the name, whether what is inside is seen, the macro, and how
     # many times something was said before.
@@ -125,7 +125,7 @@ def _storage(source: str) -> str:
                 if isinstance(piece, str):
                     text = unescaped(piece)
                 else:
-                    text = _wiki(piece[1]) if macro in _OLD_MARKUP else piece[1]
+                    text = _wiki(piece[1], titles) if macro in _OLD_MARKUP else piece[1]
                 said.append(text)
                 spoken += bool(text) and not text.isspace()
         else:
@@ -185,14 +185,22 @@ def _titled(options: str | None) -> str:
     return f" {title[1]} " if title else " "
 
 
-def _wiki_words(source: str) -> str:
+def _names_a_page(target: str, titles: Container[str]) -> bool:
+    """Whether a link without words, "Title", "KEY:Title" or "Title#anchor", goes to a page."""
+    title = target.partition("#")[0]
+    return any(one and one in titles for one in (title.strip(), title.partition(":")[2].strip()))
+
+
+def _wiki_words(source: str, titles: Container[str]) -> str:
     def link(found: re.Match[str]) -> str:
         words, bar, _ = found[1].partition("|")
         if bar:
             return f" {words} "
         target = found[1].strip()
-        # A person or a file: Syna writes their name, which the text does not hold.
-        return _NAME_HERE if target.startswith(("~", "^")) else f" {target} "
+        # A person, a file or a page: Syna writes their name, which it takes from them. Not when
+        # some of who reads this may not know it.
+        named = target.startswith(("~", "^")) or _names_a_page(target, titles)
+        return _NAME_HERE if named else f" {target} "
 
     text = _IN_WORDS.sub("", _FACE.sub(" ", source))
     text = _MACRO.sub(lambda found: _titled(found[2]) if found[2] else " ", text)
@@ -202,7 +210,7 @@ def _wiki_words(source: str) -> str:
     return unescaped(_MARK.sub(" ", text))
 
 
-def _wiki(source: str) -> str:
+def _wiki(source: str, titles: Container[str]) -> str:
     said, end, at = [], 0, 0
     gone: set[str] = set()
     while len(gone) < 2 and (found := _BLOCK.search(source, at)):
@@ -218,10 +226,10 @@ def _wiki(source: str) -> str:
             gone.add(closing)
             continue
         options = source[at + 1 : start] if start > at else None
-        said += [_wiki_words(source[end : found.start()]), _titled(options)]
+        said += [_wiki_words(source[end : found.start()], titles), _titled(options)]
         said += [source[start + 1 : stop], " "]
         end = at = stop + len(closing)
-    said.append(_wiki_words(source[end:]))
+    said.append(_wiki_words(source[end:], titles))
     return "".join(said)
 
 
@@ -233,13 +241,13 @@ def words(text: str) -> list[str]:
     return _WORD.findall(unicodedata.normalize("NFKC", text))
 
 
-def words_of(text: Text | None) -> list[str]:
-    """The words a reader of the source saw, in order."""
+def words_of(text: Text | None, titles: Container[str] = ()) -> list[str]:
+    """The words a reader of the source saw, in order. ``titles``: those of the pages there."""
     if text is None or not text.text:
         return []
     if text.format in ("storage", "html"):
-        return words(_storage(text.text))
-    return words(_wiki(text.text) if text.format == "wiki" else text.text)
+        return words(_storage(text.text, titles))
+    return words(_wiki(text.text, titles) if text.format == "wiki" else text.text)
 
 
 # More words than these are not a matter of where one ends.

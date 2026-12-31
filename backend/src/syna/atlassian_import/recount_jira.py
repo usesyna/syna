@@ -31,6 +31,7 @@ from syna.atlassian_import.recount import (
     _blob,
     _moment,
     _title,
+    own_name,
 )
 from syna.atlassian_import.recount_traits import addresses_of, shows_others
 from syna.atlassian_import.recount_words import words, words_of
@@ -213,7 +214,12 @@ def _issue(
         yield element("change", id, first.by, said_of, at=_moment(first.at), of=of)
     for file in backup.attachments(issue.id):
         found = element(
-            "attachment", file.id, file.by, at=_moment(file.at), name=words(file.name), of=of
+            "attachment",
+            file.id,
+            file.by,
+            at=_moment(file.at),
+            name=words(own_name(file.name)),
+            of=of,
         )
         if files:
             found.blob = _file(backup, file)

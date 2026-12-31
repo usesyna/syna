@@ -11,12 +11,13 @@ links, macros and restrictions.
 import functools
 import uuid
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from syna.atlassian_import import access
 from syna.atlassian_import.access import EVERYONE, VIEW_SPACE, Kept, PlaceAccess, Readers
+from syna.atlassian_import.confluence.backup import Aside
 from syna.atlassian_import.confluence.reports import (
     Labelled,
     ReportPlan,
@@ -56,6 +57,7 @@ from syna.atlassian_import.text import (
     File,
     Json,
     Person,
+    Unsaid,
     comment_parts,
     to_comment,
     to_page,
@@ -162,6 +164,7 @@ class Wiki:
         self._readers: dict[str, Readers] = {}
         self._titles: dict[str, dict[str, str]] = {}
         self._former: dict[str, dict[str, list[str]]] = {}
+        self._asides: dict[tuple[str, str], list[str]] | None = None
         self._labelled: Labelled | None = None
 
     def access(self, space_id: str) -> PlaceAccess:
@@ -224,18 +227,27 @@ class Wiki:
 
     def readers(self, content: Content) -> Readers:
         """Who reads a page: the readers of its space, narrowed by each restriction from the
-        top of the tree down to it."""
+        top of the tree down to it. A draft was for who wrote it alone; what is in the trash is
+        for who could open it if it were not."""
         found = self._readers.get(content.id)
         if found is not None:
             return found
+        if isinstance(content, Aside):
+            if content.draft:
+                return Readers(frozenset([content.by] if content.by else ()))
+            if content.space_id not in self.spaces:
+                return access.NOBODY
         chain, seen = [content], {content.id}
         above = None
         while (parent_id := chain[-1].parent_id) is not None and parent_id not in seen:
             above = self._readers.get(parent_id)
             if above is not None:
                 break
-            parent = self.backup.content(parent_id)
+            parent = self.anything(parent_id)
             if parent is None:
+                if isinstance(content, Aside):
+                    # It may have been for some, and nothing says for whom.
+                    above = access.NOBODY
                 break
             chain.append(parent)
             seen.add(parent_id)
@@ -262,6 +274,7 @@ class Wiki:
         """Whether this page is brought in by this run."""
         return (
             content is not None
+            and not isinstance(content, Aside)
             and content.space_id in self.context.levels
             and self.anybody(self.readers(content), content.space_id)
         )
@@ -353,8 +366,27 @@ class Wiki:
             if content is not None:
                 yield content
 
+    def anything(self, content_id: str) -> Content | None:
+        """A page, be it a draft or in the trash (:class:`Aside`)."""
+        return self.backup.content(content_id) or self.backup.aside(content_id)
+
+    def aside(self, space: Space | None, title: str) -> Iterator[Aside]:
+        """What does not come and has this title, or had it: of this space, or of one the backup
+        does not have."""
+        if self._asides is None:
+            self._asides = {}
+            for space_id, named, content_id in self.backup.asides():
+                found = self._asides.setdefault((space_id, named.casefold()), [])
+                if content_id not in found:
+                    found.append(content_id)
+        for space_id in ("",) if space is None else (space.id, ""):
+            for content_id in self._asides.get((space_id, title.casefold()), ()):
+                content = self.backup.aside(content_id)
+                if content is not None:
+                    yield content
+
     def href(self, content: Content | None) -> str | None:
-        if content is None:
+        if content is None or isinstance(content, Aside):
             return None
         if self.comes(content) or content.space_id in self.context.earlier:
             return f"/pages/{self.context.id_of('page', content.id)}"
@@ -390,7 +422,13 @@ class Links:
         # An address also when it does not come, or the text would show how it names it.
         href = f"/pages/{self._wiki.context.id_of('page', other.id)}"
         self._hide(href, self._wiki.href(other) is not None, other.title, *asked)
-        return href
+        return self._unsaid(href) if isinstance(other, Aside) else href
+
+    def _unsaid(self, address: str) -> Unsaid:
+        """Words of its own that went to what is :attr:`absent` stay as they are."""
+        worded = f"{address}?worded"
+        self._hide(worded, False)
+        return Unsaid(address, worded)
 
     def _may_be_named(self, other: Content) -> bool:
         """Whether everybody who reads this page may know the title of that one, and its files:
@@ -426,20 +464,24 @@ class Links:
     def _named(self, space_key: str | None, title: str) -> Content | None:
         """The page a text names. An earlier version may name one by a title it had then, which
         goes nowhere, as there; unless the page is closed, since that title is told no more than
-        the one it has."""
+        the one it has. So is one of what does not come, unless who reads this page could open
+        another of the same title."""
         found = self._titled(space_key, title)
         if found is not None or not title:
             return found
         wiki = self._wiki
         space = wiki.space_of(space_key) if space_key else wiki.spaces.get(self._content.space_id)
-        before = wiki.once_titled(space, title) if space is not None else ()
-        return next((one for one in before if not self._may_be_named(one)), None)
+        before = list(wiki.once_titled(space, title)) if space is not None else []
+        if before:
+            return next((one for one in before if not self._may_be_named(one)), None)
+        aside = list(wiki.aside(space, title))
+        return aside[0] if aside and not any(map(self._may_be_named, aside)) else None
 
     def page(self, space_key: str | None, title: str) -> str | None:
         return self._href(self._named(space_key, title), title)
 
     def content(self, content_id: str) -> str | None:
-        return self._href(self._wiki.backup.content(content_id))
+        return self._href(self._wiki.anything(content_id))
 
     def _files_of(self, content: Content | None) -> Mapping[str, File]:
         if content is None or not self._wiki.comes(content):
@@ -468,7 +510,7 @@ class Links:
     ) -> File | None:
         content: Content | None = self._content
         if content_id is not None:
-            content = self._wiki.backup.content(content_id)
+            content = self._wiki.anything(content_id)
         elif page_title is not None:
             content = self._named(space_key, page_title)
         found = self._files_of(content).get(name.casefold())
@@ -481,7 +523,7 @@ class Links:
         url = attachment_url(context.id_of("attachment", f"{content.id}/{_plain(name)}"))
         shown = File(found.url if found else url, name, found.media_type if found else None)
         self._hide(shown.url, found is not None, name)
-        return shown
+        return replace(shown, url=self._unsaid(url)) if isinstance(content, Aside) else shown
 
     def files(
         self, *, space_key: str | None = None, page_title: str | None = None

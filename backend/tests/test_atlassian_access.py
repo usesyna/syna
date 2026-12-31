@@ -65,6 +65,13 @@ class Where:
     edit: list[str] | None = None
     files: list[str] = field(default_factory=list)
     comments: list[str] = field(default_factory=list)
+    # Of what does not come: "draft", "deleted" or a status nobody knows; and who wrote it.
+    status: str = "current"
+    by: str | None = None
+
+
+# In each space, what does not come and the others name.
+APART = ("draft", "deleted", "deleted", "embargoed")
 
 
 class Invented:
@@ -72,12 +79,15 @@ class Invented:
 
     def __init__(self, seed: int, people: dict[str, dict]) -> None:
         self.random = random.Random(seed)
+        # By itself, so that the wikis are those they were before it was there.
+        self.chance = random.Random(seed + 1000)
         self.people = people
         self.members: dict[str, set[str]] = {}
         self.inner: dict[str, set[str]] = {}
         self.view: dict[str, list[str]] = {}
         self.edit: dict[str, list[str]] = {}
         self.pages: dict[str, Where] = {}
+        self.apart: dict[str, Where] = {}
         self.keys: dict[str, str] = {}
         # The spaces the admin opens to the whole workspace: of those not everybody read, it
         # opens nothing.
@@ -110,6 +120,8 @@ class Invented:
         for number in range(3):
             self._space(f"S{number}")
         self.opened = {space for space in self.view if self.random.random() < 0.4}
+        for space in self.view:
+            self._set_apart(space)
 
     def _some(self, those: list[str], most: int) -> list[str]:
         return self.random.sample(those, min(self.random.randint(0, most), len(those)))
@@ -139,6 +151,34 @@ class Invented:
         self._page(space, f"{key} list", self.random.choice(pages), shows=LISTED.format(listed))
         self.wiki.template(f"{key} form", "<p>form</p>", space=space)
 
+    def _set_apart(self, space: str) -> None:
+        chance = self.chance
+        above = [None, *(id for id, one in self.pages.items() if one.space == space)]
+        for number, status in enumerate(APART):
+            title, by = f"{self.keys[space]} apart {number}", chance.choice(list(self.people))
+            parent = chance.choice(above)
+            page = self.wiki.page(space, title, by=by, status=status, parent=parent)
+            here = self.apart[page] = Where(space, parent, title, status=status, by=by)
+            if chance.random() < 0.4:
+                here.view = [f"user:{by}", f"group:{chance.choice(GROUPS)}"]
+                self.wiki.restrict(page, "view", *here.view)
+
+    def _names_one_apart(self) -> str:
+        if self.chance.random() < 0.3:
+            return ""
+        title = f"{{}} apart {self.chance.randrange(len(APART))}"
+        key = f"S{self.chance.randrange(3)}"
+        page = f'<ri:page ri:space-key="{key}" ri:content-title="{title.format(key)}" />'
+        link = f"<ac:link>{page}</ac:link>"
+        return self.chance.choice(
+            (
+                f"<p>as in {link}</p>",
+                f"<h2>{link}</h2>",
+                '<ac:structured-macro ac:name="include"><ac:parameter ac:name="">'
+                f"{link}</ac:parameter></ac:structured-macro>",
+            )
+        )
+
     def _page(
         self,
         space: str,
@@ -149,7 +189,7 @@ class Invented:
         shows: str | None = None,
     ) -> str:
         wiki, by = self.wiki, self.random.choice(list(self.people))
-        words = f"<p>words of {title}</p>"
+        words = f"<p>words of {title}</p>{self._names_one_apart()}"
         body = f"{words}{FACTS.format(words)}{shows or self._shows()}"
         # One in two had another title before, with its own in it.
         once = len(self.pages) % 2 == 0
@@ -165,6 +205,7 @@ class Invented:
             wiki.label(page, "decision")
         for number in range(self.random.randint(0, 2)):
             more = f"<p>more of {title} {number}</p>{shows or self._shows()}"
+            more += self._names_one_apart()
             wiki.edit(page, more, by=by)
         for mode, share in (("view", 0.4), ("edit", 0.2)):
             if self.random.random() < share:
@@ -175,7 +216,7 @@ class Invented:
             name = f"{title}, {number}.txt"
             here.files.append(wiki.attach(page, name, f"inside {title}".encode()))
         if self.random.random() < 0.6:
-            said = f"<p>said of {title}</p>{self._shows()}"
+            said = f"<p>said of {title}</p>{self._shows()}{self._names_one_apart()}"
             here.comments.append(wiki.comment(page, said, by=by))
         return page
 
@@ -233,9 +274,14 @@ class Invented:
     def path(self, page: str) -> list[Where]:
         found, at = [], page
         while at is not None:
-            found.append(self.pages[at])
-            at = self.pages[at].parent
+            found.append(self.pages.get(at) or self.apart[at])
+            at = found[-1].parent
         return found
+
+    def may_name(self, name: str | None, page: str) -> bool:
+        """Of what does not come, whether somebody saw its title."""
+        here = self.apart[page]
+        return name == here.by if here.status == "draft" else self.may_read(name, page)
 
     def may_read(self, name: str | None, page: str) -> bool:
         """``name``: somebody of the source, or None for a member who was never there, or was
@@ -429,6 +475,10 @@ async def test_no_answer_holds_what_is_closed(api, world, db, seed):
     for actor in actors:
         reads = expected(invented, levels, ids, actor)
         closed = {invented.pages[page].title for page, id in ids.items() if id not in reads}
+        name = known_as(invented.people, actor.email)
+        closed |= {
+            one.title for page, one in invented.apart.items() if not invented.may_name(name, page)
+        }
         answers: list[tuple[str, int, str]] = []
 
         async def ask(url: str, actor=actor, answers=answers, **params) -> int:

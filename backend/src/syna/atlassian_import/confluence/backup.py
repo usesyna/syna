@@ -40,6 +40,7 @@ import re
 import zlib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, fields
 from datetime import UTC, datetime, timedelta, tzinfo
 from datetime import timezone as fixed_zone
 from typing import IO, Any
@@ -76,7 +77,7 @@ from syna.atlassian_import.model import (
     Version,
 )
 
-__all__ = ["ConfluenceBackup", "open_backup"]
+__all__ = ["Aside", "ConfluenceBackup", "open_backup"]
 
 # Columns without a type keep what they are given: an id is a number when it looks like one.
 _SCHEMA = """
@@ -1874,9 +1875,27 @@ _CONTENT = (
     "SELECT id, space, class, title, under, position, version, at, by, changed_at, changed_by,"
     " note FROM content WHERE place IS NOT NULL AND"
 )
+# What is not carried, with its space when that is here. A version of a page that is not in the
+# backup is of nobody knows what: as one of no space.
+_ASIDE = (
+    "class IN ('Page', 'BlogPost', 'Draft') AND place IS NULL"
+    " AND (state NOT IN ('version', 'deleted_version') OR original NOT IN (SELECT id FROM content))"
+)
+_SPACE_OF_ASIDE = (
+    "coalesce((SELECT space.id FROM space WHERE space.id = one.space"
+    " AND one.state NOT IN ('version', 'deleted_version')), '')"
+)
 _ATTACHMENT = (
     "SELECT id, name, version, media_type, size, at, by, note, path, apart FROM attachment WHERE"
 )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Aside(Content):
+    """What is not carried: a draft, in the trash, of a status not known, or of a space that is
+    not in the backup, whose ``space_id`` is empty. A text may still name it."""
+
+    draft: bool
 
 
 class ConfluenceBackup:
@@ -1976,6 +1995,44 @@ class ConfluenceBackup:
     def content(self, content_id: str) -> Content | None:
         row = self._index.one(f"{_CONTENT} id = ?", (_id(content_id),))
         return None if row is None else self._content(row)
+
+    def aside(self, content_id: str) -> Aside | None:
+        """A page or a post that is not carried, for who may know its title."""
+        row = self._index.one(
+            f"SELECT id, {_SPACE_OF_ASIDE}, class, title,"
+            # The page, where what is above is a version of it.
+            " coalesce((SELECT above.original FROM content AS above WHERE above.id = one.parent"
+            " AND above.state IN ('version', 'deleted_version')), parent),"
+            " position, version, at, by, changed_at, changed_by, note, state = 'draft'"
+            f" FROM content AS one WHERE id = ? AND {_ASIDE}",
+            (_id(content_id),),
+        )
+        if row is None:
+            return None
+        found = self._content(row[:-1])
+        said = {one.name: getattr(found, one.name) for one in fields(found)}
+        return Aside(**said, draft=bool(row[-1]))
+
+    def asides(self) -> Iterator[tuple[str, str, str]]:
+        """Of each of them the space, a title it has or had before, and its id."""
+        for space, title, page in self._index.rows(
+            f"SELECT {_SPACE_OF_ASIDE}, title, id FROM content AS one WHERE {_ASIDE} UNION ALL"
+            f" SELECT {_SPACE_OF_ASIDE}, before.title, one.id FROM content AS before"
+            " JOIN content AS one ON one.id = before.original"
+            " WHERE before.state IN ('version', 'deleted_version')"
+            " AND one.class IN ('Page', 'BlogPost', 'Draft') AND one.place IS NULL ORDER BY id"
+        ):
+            yield str(space), title or "", str(page)
+
+    def titles(self) -> Iterator[str]:
+        """Of every page and post, carried or not, the titles it has and had."""
+        return (
+            title
+            for (title,) in self._index.rows(
+                "SELECT DISTINCT title FROM content"
+                " WHERE class IN ('Page', 'BlogPost', 'Draft') AND title != ''"
+            )
+        )
 
     def _content(self, row: tuple) -> Content:
         page, space, cls, title, under, position, version, *dates, note = row

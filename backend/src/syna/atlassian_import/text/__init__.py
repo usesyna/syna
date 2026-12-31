@@ -37,6 +37,22 @@ class Person:
     name: str
 
 
+class Unsaid(str):
+    """An address :class:`Links` gives for something whose name was never shown to who reads the
+    text, such as a draft: a link without words of its own is not to say it. One that has some is
+    to go to ``worded``, for those they did read."""
+
+    worded: str
+
+    def __new__(cls, address: str, worded: str) -> "Unsaid":
+        found = super().__new__(cls, address)
+        found.worded = worded
+        return found
+
+    def __getnewargs__(self) -> tuple[str, str]:
+        return str(self), self.worded
+
+
 class Links(Protocol):
     """What a text points to. The writer implements it; None always means "not found"."""
 

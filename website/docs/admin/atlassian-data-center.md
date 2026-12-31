@@ -43,7 +43,7 @@ Only the person who started an import sees this page, the report and the documen
 
 Nobody reads in Syna what they could not read in the source. This includes the admins of the workspace and whoever runs the import. They see the project, because they manage every project, but not the pages or issues they could not open before.
 
-Who runs the import does read the names of the spaces, projects and groups of the backup, and of the workflows of Jira: they are needed to choose what comes in and to match the people, and the report uses them.
+Who runs the import does read the names of the spaces, projects and groups of the backup, and of the workflows and custom fields of Jira, also of those they could not open there: they are needed to choose what comes in and to match the people, and the report uses them.
 
 - A person is let in by the address of their account, which must be the one the source has for them. Someone who was no longer active there reads nothing. Guests are not let in.
 - Who has no account yet gets in on the day they join with that address. Nobody is invited. An admin who invites an address is given the link of the invitation, and whoever uses that link has the account: invite people only at an address of theirs, or let them in with [single sign-on](../operate/single-sign-on.md), where their company says who they are.

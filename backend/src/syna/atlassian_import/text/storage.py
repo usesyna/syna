@@ -15,7 +15,17 @@ from unicodedata import category
 from urllib.parse import unquote, urlsplit
 
 from syna.atlassian_import.model import Text
-from syna.atlassian_import.text import Converted, File, Json, Links, Loss, Outgoing, handlers, wiki
+from syna.atlassian_import.text import (
+    Converted,
+    File,
+    Json,
+    Links,
+    Loss,
+    Outgoing,
+    Unsaid,
+    handlers,
+    wiki,
+)
 from syna.atlassian_import.text import blocks as b
 from syna.atlassian_import.text.blocks import PLAIN, Marks, with_mark
 from syna.atlassian_import.text.macros import hides
@@ -778,9 +788,12 @@ class Converter:
         """A link with its label, or its words alone when there is nowhere to go. ``title``: that
         of the page it goes to. A link that reads as it becomes a mention, which follows the page
         when it is renamed."""
-        inner = with_mark(marks, "link", {"href": href}) if href else marks
         written = "".join(_all_text(label))
         words = " ".join(written.split())
+        if words and isinstance(href, Unsaid):
+            self.lose("link.missing", "missing", to="page")
+            href, title = href.worded, None
+        inner = with_mark(marks, "link", {"href": href}) if href else marks
         pictures = any(
             node.tag in ("ac:image", "img")
             for child in label

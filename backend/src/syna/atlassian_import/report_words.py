@@ -1179,6 +1179,9 @@ _CODES: dict[str, _Words] = {
     "now.at": ("Its date is another", "La data è un'altra"),
     "now.parent": ("It is in another place of the tree", "È in un altro punto dell'albero"),
     "now.of": ("It is on another page", "È su un'altra pagina"),
+    "now.away": ("Who opens its page or its issue does not find it there: it was taken off, or "
+                 "moved elsewhere",
+                 "Chi apre la sua pagina o la sua issue non ce lo trova: è stato tolto o spostato"),
     "now.file": ("The file is not that of the backup, or cannot be read",
                  "Il file non è quello del backup, o non si legge"),
     "now.values": ("Values are not those the import wrote",

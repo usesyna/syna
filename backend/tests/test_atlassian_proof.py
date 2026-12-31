@@ -72,8 +72,9 @@ from syna.databases.models import Database, DatabaseRow, DatabaseRowChange, Data
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.imports.models import ImportAsset
-from syna.pages.document import FRAGMENT, derive, load, replace_content
+from syna.pages.document import FRAGMENT, derive, from_text, load, replace_content
 from syna.pages.models import Page, PageRevision
+from syna.storage.backend import get_storage
 from syna.storage.models import Attachment
 from syna.templates.models import PageTemplate
 from syna.workspaces.models import Invite, Project, ProjectVisibility, Workspace, WorkspaceMember
@@ -1892,7 +1893,7 @@ async def test_another_edition_says_nothing_of_the_values_of_an_issue(
 ):
     """Its plan made now gives them other values: that is not somebody who changed them."""
     _, path, files, ended = tracker
-    monkeypatch.setattr(AsWritten, "values_changed", lambda self, element, stored: 1)
+    monkeypatch.setattr(AsWritten, "values_changed", lambda self, *_: 1)
     _, lines = await document(ended, path, tmp_path / "same", apart=files)
     assert ("issue", "now.values") in altered(lines)
     async with SessionLocal() as session:
@@ -2088,6 +2089,15 @@ async def test_a_forger_is_told_on_in_jira(world, tmp_path, tracker):
             select(AtlassianOutcome).where(AtlassianOutcome.kind == "change")
         )
     }
+    # The issues of the project that are here.
+    here_ = {
+        one.source_id
+        for (one,) in await rows_of(
+            select(AtlassianObject)
+            .join(DatabaseRow, DatabaseRow.id == AtlassianObject.target_id)
+            .where(AtlassianObject.kind == "issue", DatabaseRow.database_id == database["id"])
+        )
+    }
     file = (
         await rows_of(
             select(Attachment.id)
@@ -2095,6 +2105,19 @@ async def test_a_forger_is_told_on_in_jira(world, tmp_path, tracker):
             .where(ImportAsset.page_id == bug["id"])
         )
     )[0].id
+    # The comments that not all who read the issue may read are on a page below it.
+    below = await rows_of(select(Page.id).where(Page.parent_id == bug["id"]).order_by(Page.title))
+    apart = await one_of(Page, Page.id == below[0].id)
+    on_apart = {
+        one.source_id
+        for one in await rows_of(
+            select(AtlassianOutcome.source_id)
+            .join(Comment, Comment.id == AtlassianOutcome.target_id)
+            .join(CommentThread, CommentThread.id == Comment.thread_id)
+            .where(CommentThread.target_id == apart["id"])
+        )
+    }
+    assert on_apart
     seen_, worked_ = site_.ids["comment"], site_.ids["worklog"]
     file_, change_ = site_.ids["attachment"], outcomes[change.id]
     values = row["values"]
@@ -2209,6 +2232,27 @@ async def test_a_forger_is_told_on_in_jira(world, tmp_path, tracker):
                 ),
             },
         ),
+        "a field is deleted": (
+            [
+                (
+                    Database,
+                    database["id"],
+                    {
+                        "properties": [
+                            {**one, "deleted_at": "2026-01-01T00:00:00+00:00"}
+                            if one["id"] == status
+                            else one
+                            for one in database["properties"]
+                        ]
+                    },
+                )
+            ],
+            {
+                (*of_project, "now.fields"),
+                # Its values are kept, and nobody sees them.
+                *(("issue", id, "recount.values") for id in here_),
+            },
+        ),
         "a status that is done": (
             [
                 (
@@ -2245,6 +2289,10 @@ async def test_a_forger_is_told_on_in_jira(world, tmp_path, tracker):
             ],
             {(*of_project, "now.sprints")},
         ),
+        "a comment for some, below another issue": (
+            [(Page, apart["id"], {"parent_id": epic["id"]})],
+            {("issue_comment", one, "now.of") for one in on_apart},
+        ),
         "a project of another name": (
             [(Project, bug["project_id"], {"name": "Something else"})],
             {(*of_project, "now.title")},
@@ -2253,6 +2301,336 @@ async def test_a_forger_is_told_on_in_jira(world, tmp_path, tracker):
     if view["config"].get("sorts") == []:
         del cases["what a board shows"]
     await forged(lambda folder: jira_document(tracker, folder), tmp_path, cases)
+
+
+# --- Where a file is found --------------------------------------------------
+
+
+def address(id: uuid.UUID) -> str:
+    return f"/api/v1/attachments/{id}/content"
+
+
+def blocks_of(content: Any) -> list[Any]:
+    """The blocks of a page, to be changed in place."""
+    return content["content"][0]["content"]
+
+
+def without(id: uuid.UUID) -> Callable[[Any], Any]:
+    def change(content: Any) -> Any:
+        blocks = blocks_of(content)
+        blocks[:] = [one for one in blocks if address(id) not in json.dumps(one)]
+        return content
+
+    return change
+
+
+def linking(id: uuid.UUID, words: str = "here it is") -> Callable[[Any], Any]:
+    """With a line that opens a file."""
+
+    def change(content: Any) -> Any:
+        (line,) = blocks_of(from_text(words))
+        line["content"][0]["content"][0]["marks"] = [
+            {"type": "link", "attrs": {"href": address(id)}}
+        ]
+        content = content or {"type": "doc", "content": [{"type": "blockGroup", "content": []}]}
+        blocks_of(content).append(line)
+        return content
+
+    return change
+
+
+async def one_page(world, title: str) -> dict[str, Any]:
+    return await one_of(Page, Page.workspace_id == uuid.UUID(world.acme), Page.title == title)
+
+
+async def one_file(name: str) -> dict[str, Any]:
+    return await one_of(Attachment, Attachment.file_name == name)
+
+
+async def stored_as(data: bytes) -> dict[str, Any]:
+    """The columns of a file with these bytes, once they are kept."""
+
+    async def chunks():
+        yield data
+
+    key = f"files/{uuid.uuid4().hex}"
+    await get_storage().write(key, chunks())
+    return {
+        "storage_key": key,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "size_bytes": len(data),
+    }
+
+
+async def uploaded(like: dict[str, Any], data: bytes) -> uuid.UUID:
+    """A file somebody adds by hand, with the name of another and beside it."""
+    id = uuid.uuid4()
+    same = ("workspace_id", "project_id", "level_rank", "file_name", "content_type", "purpose")
+    row = {"id": id, **{name: like[name] for name in same}, **await stored_as(data)}
+    async with SessionLocal() as session:
+        await session.execute(insert(Attachment.__table__), [row])
+        await session.commit()
+    return id
+
+
+def saying(id: uuid.UUID) -> list[Any]:
+    """The body of a comment with a link that opens a file."""
+    href = get_settings().public_base_url + address(id)
+    return [{"type": "text", "text": "I say", "marks": [{"type": "link", "attrs": {"href": href}}]}]
+
+
+async def files_told(
+    make: Callable[[Path], Awaitable[tuple[dict, dict]]],
+    folder: Path,
+    file: str,
+    cases: dict[str, tuple[list[Forged], str | None, set[tuple[str, str]]]],
+) -> None:
+    """``cases``: what is changed, what is said of the file, and what else is not the same."""
+    wrong = {}
+    for number, (name, (changes, code, others)) in enumerate(cases.items()):
+        before = await put(changes)
+        try:
+            _, lines = await make(folder / str(number))
+        finally:
+            await put(before)
+        told = {key: line["code"] for key, line in lines.items() if line["state"] == "altered"}
+        said = told.pop(("attachment", file), None)
+        if (said, set(told)) != (code, others):
+            wrong[name] = {"file": said, "others": told}
+    assert wrong == {}
+
+
+async def test_a_file_of_an_issue_is_there_where_people_find_it(world, tmp_path):
+    """The import noted whose it was: who opens the issue does not see that, but its files."""
+    there = Jira()
+    anna = there.user("anna", "Anna", "owner@example.com")
+    there.group("staff", [anna])
+    there.application("jira-software", "staff")
+    project = there.project("APP", "App", lead=anna)
+    there.permit(project, "BROWSE_PROJECTS", "group", "staff")
+    one, two = (there.issue(project, name, by=anna, description="Text") for name in ("A", "B"))
+    said = there.comment(one, "I say", by=anna)
+    plan_ = there.attach(one, "plan.txt", b"the plan", by=anna)
+    other_ = there.attach(two, "other.txt", b"another", by=anna)
+    # A browser of old gave the folder too, which is no part of the name here.
+    list_ = there.attach(two, "C:\\papers\\list.txt", b"a list", by=anna)
+    path, files = there.write(tmp_path / "jira")
+    ended = await batch.bring_in(job(world, path, attachments=files))
+
+    a, b = await one_page(world, "A"), await one_page(world, "B")
+    row_a, row_b = [await one_of(DatabaseRow, DatabaseRow.id == page["id"]) for page in (a, b)]
+    database = await one_of(Database, Database.id == row_a["database_id"])
+    plan, other = await one_file("plan.txt"), await one_file("other.txt")
+    comment = await one_of(Comment, Comment.author_id == world.owner.id)
+    again = await uploaded(plan, b"the plan")
+    changed = await uploaded(plan, b"another plan")
+    other_bytes = await stored_as(b"another plan")
+    key = property_id("attachments")
+
+    def holds(row: dict[str, Any], *ids: uuid.UUID) -> Forged:
+        values = {name: value for name, value in row["values"].items() if name != key}
+        return (
+            DatabaseRow,
+            row["id"],
+            {"values": {**values, **({key: [*map(str, ids)]} if ids else {})}},
+        )
+
+    def without_field() -> Forged:
+        properties = [
+            {**one, "deleted_at": "2026-01-01T00:00:00+00:00"} if one["id"] == key else one
+            for one in database["properties"]
+        ]
+        return Database, database["id"], {"properties": properties}
+
+    assert row_a["values"][key] == [str(plan["id"])]
+    files_of_b = [uuid.UUID(id) for id in row_b["values"][key]]
+    assert other["id"] in files_of_b
+    issue, next_, comment_ = ("issue", str(one)), ("issue", str(two)), ("issue_comment", str(said))
+    in_text = [(Page, a["id"], rewritten(a["state"], linking(plan["id"])))]
+    spoken = saying(plan["id"])
+    cases = {
+        "nothing": ([], None, set()),
+        "taken off": ([holds(row_a)], "now.away", {issue}),
+        "moved to another issue": (
+            [holds(row_a), holds(row_b, *files_of_b, plan["id"])],
+            "now.away",
+            {issue, next_},
+        ),
+        "moved to the text of another issue": (
+            [holds(row_a), (Page, b["id"], rewritten(b["state"], linking(plan["id"])))],
+            "now.away",
+            {issue, next_},
+        ),
+        "moved to the text of its issue": ([holds(row_a), *in_text], None, {issue}),
+        "in the text too": (in_text, None, {issue}),
+        "moved to a comment of its issue": (
+            [holds(row_a), (Comment, comment["id"], {"body": spoken})],
+            None,
+            {issue, comment_},
+        ),
+        # The same bytes, and another file: by somebody else, on another day.
+        "uploaded again by hand": ([holds(row_a, again)], "now.away", {issue}),
+        "another content under its name": ([holds(row_a, changed)], "now.away", {issue}),
+        "its bytes changed": ([(Attachment, plan["id"], other_bytes)], "now.file", set()),
+        "in the trash": (
+            [(Attachment, plan["id"], {"trashed_at": a["created_at"]})],
+            "now.trashed",
+            set(),
+        ),
+        "its issue is in the trash": (
+            [(Page, a["id"], {"trashed_at": a["created_at"]})],
+            "now.trashed",
+            {issue, comment_},
+        ),
+        "a link to a file of the same name elsewhere": (
+            [
+                holds(row_a),
+                (
+                    Page,
+                    a["id"],
+                    rewritten(
+                        a["state"],
+                        lambda one: swapped(
+                            linking(plan["id"])(one), "/api/v1/", "https://example.net/api/v1/"
+                        ),
+                    ),
+                ),
+            ],
+            "now.away",
+            {issue},
+        ),
+        "the field of the files is deleted": (
+            [without_field()],
+            "now.away",
+            {("project", str(project)), *(("attachment", str(id)) for id in (other_, list_))},
+        ),
+        "a file more": ([holds(row_a, plan["id"], changed)], None, {issue}),
+        "the file of another issue too": ([holds(row_a, plan["id"], other["id"])], None, {issue}),
+    }
+
+    async def make(folder: Path) -> tuple[dict, dict]:
+        return await document(ended, path, folder, apart=files)
+
+    await files_told(make, tmp_path, str(plan_), cases)
+
+
+async def test_the_rest_of_a_long_comment_is_looked_for_where_it_was(world, tmp_path):
+    """It is in several here. Those of an earlier import are not put beside a plan: where each
+    part is has to be seen all the same."""
+    wiki = FakeConfluence()
+    wiki.user("anna", email="owner@example.com")
+    dev, ops = (wiki.space(key, view=["user:anna"]) for key in ("DEV", "OPS"))
+    page, _ = (wiki.page(dev, name, "<p>text</p>", by="anna") for name in ("A", "B"))
+    wiki.page(ops, "C", "<p>text</p>", by="anna")
+    long = wiki.comment(page, "<p>" + "many words " * 1500 + "</p>", by="anna")
+    path = wiki.write(tmp_path / "wiki.zip")
+    first = await batch.bring_in(job(world, path, places=("DEV",)))
+    last = await batch.bring_in(job(world, path, places=("OPS", "DEV")))
+    parts = await rows_of(select(Comment.id, Comment.thread_id).order_by(Comment.created_at))
+    assert len(parts) == 2
+    b, thread = await one_page(world, "B"), uuid.uuid4()
+    like = await one_of(CommentThread, CommentThread.id == parts[0].thread_id)
+    async with SessionLocal() as session:
+        row = {**like, "id": thread, "target_id": b["id"]}
+        await session.execute(insert(CommentThread.__table__), [row])
+        await session.commit()
+    for ended in (first, last):
+        _, lines = await document(ended, path, tmp_path / f"before-{ended.import_id}")
+        assert altered(lines) == []
+    source = object_id(uuid.UUID(world.acme), await site_of(last), "comment", str(long))
+    (rest,) = {one.id for one in parts} - {source}
+    await put([(Comment, rest, {"thread_id": thread})])
+    for ended in (first, last):
+        _, lines = await document(ended, path, tmp_path / f"after-{ended.import_id}")
+        assert altered(lines) == [("comment", "now.of")]
+
+
+async def site_of(ended: batch.Ended) -> str:
+    row = await one_of(AtlassianImport, AtlassianImport.id == ended.import_id)
+    return row["site"] or ""
+
+
+async def test_a_file_of_a_page_is_there_where_people_find_it(world, tmp_path):
+    wiki = FakeConfluence()
+    wiki.user("anna", email="owner@example.com")
+    space = wiki.space("DEV", view=["user:anna"])
+    one, two = (wiki.page(space, name, "<p>text</p>", by="anna") for name in ("A", "B"))
+    said = wiki.comment(one, "<p>I say</p>", by="anna")
+    plan_ = wiki.attach(one, "plan.txt", b"the first plan", by="anna")
+    wiki.attach(one, "plan.txt", b"the plan", by="anna")
+    wiki.attach(two, "papers/list.txt", b"a list", by="anna")
+    path = wiki.write(tmp_path / "wiki.zip")
+    ended = await batch.bring_in(job(world, path))
+
+    a, b = await one_page(world, "A"), await one_page(world, "B")
+    now, before = [
+        await one_of(Attachment, Attachment.sha256 == hashlib.sha256(data).hexdigest())
+        for data in (b"the plan", b"the first plan")
+    ]
+    comment = await one_of(Comment, Comment.author_id == world.owner.id)
+    again = await uploaded(now, b"the plan")
+    changed = await uploaded(now, b"another plan")
+    other_bytes = await stored_as(b"another plan")
+
+    def rewrite(page: dict[str, Any], *changes: Callable[[Any], Any]) -> Forged:
+        def every(content: Any) -> Any:
+            for change in changes:
+                content = change(content)
+            return content
+
+        return Page, page["id"], rewritten(page["state"], every)
+
+    page, next_, comment_ = ("page", str(one)), ("page", str(two)), ("comment", str(said))
+    old = ("attachment", f"{plan_}@1")
+    off, back = without(now["id"]), linking(before["id"])
+    spoken = saying(now["id"])
+    cases = {
+        "nothing": ([], None, set()),
+        "both taken off": ([rewrite(a, off)], "now.away", {page, old}),
+        "taken off": ([rewrite(a, off, back)], "now.away", {page}),
+        "its earlier version taken off": (
+            [rewrite(a, off, linking(now["id"]))],
+            None,
+            {page, old},
+        ),
+        "moved to another page": (
+            [rewrite(a, off, back), rewrite(b, linking(now["id"]))],
+            "now.away",
+            {page, next_},
+        ),
+        "in another place of its page": ([rewrite(a, off, back, linking(now["id"]))], None, {page}),
+        "moved to a comment of its page": (
+            [rewrite(a, off, back), (Comment, comment["id"], {"body": spoken})],
+            None,
+            {page, comment_},
+        ),
+        "uploaded again by hand": (
+            [rewrite(a, off, back, linking(again))],
+            "now.away",
+            {page},
+        ),
+        "another content under its name": (
+            [rewrite(a, off, back, linking(changed))],
+            "now.away",
+            {page},
+        ),
+        "its bytes changed": ([(Attachment, now["id"], other_bytes)], "now.file", set()),
+        "in the trash": (
+            [(Attachment, now["id"], {"trashed_at": a["created_at"]})],
+            "now.trashed",
+            set(),
+        ),
+        "its page is in the trash": (
+            [(Page, a["id"], {"trashed_at": a["created_at"]})],
+            "now.trashed",
+            {page, ("version", f"{one}@current"), comment_, old},
+        ),
+    }
+
+    async def make(folder: Path) -> tuple[dict, dict]:
+        return await document(ended, path, folder)
+
+    await files_told(make, tmp_path, str(plan_), cases)
 
 
 async def rows_of(query: Any) -> list[Any]:
@@ -2465,7 +2843,7 @@ PIECES = {
         "transition.condition_left_out", "transition.validator_left_out",
         "transition.function_left_out",
     ),
-    "now.*": ("now.title", "now.at", "now.parent", "now.of", "now.number"),
+    "now.*": ("now.title", "now.at", "now.parent", "now.of", "now.number", "now.away"),
     "macro.*": ("macro.changed", "macro.missing", "macro.unknown"),
     "*.unknown_holder": ("comment.unknown_holder", "worklog.unknown_holder"),
 }  # fmt: skip
@@ -2490,3 +2868,35 @@ def test_every_code_has_words_in_both_languages():
             assert not re.search("[\u2013\u2014]", english + italian), name
             fields = [set(re.findall(r"{(\w+)}", text)) for text in (english, italian)]
             assert fields[0] == fields[1], name
+
+
+@pytest.mark.parametrize("state", ["open", "closed", "draft", "deleted", "deleted, closed"])
+async def test_a_title_kept_from_some_is_no_lost_word_and_is_not_told(world, tmp_path, state):
+    """Of a page that a text names, be it there or not: neither format of Confluence has the
+    title among the words of who wrote it."""
+    wiki = FakeConfluence()
+    wiki.user("anna", name="Anna Rossi", email="owner@example.com")
+    wiki.user("bruno", name="Bruno Blu", email="editor@example.com")
+    dev = wiki.space("DEV", "Development", view=["user:anna", "user:bruno"])
+    status = state.partition(",")[0]
+    status = status if status in ("draft", "deleted") else "current"
+    named = wiki.page(dev, "Quiet Takeover", "<p>hush</p>", by="anna", status=status)
+    if "closed" in state:
+        wiki.restrict(named, "view", "user:anna")
+    link = '<ac:link><ri:page ri:content-title="Quiet Takeover" /></ac:link>'
+    said = f"<h2>{link}</h2><p>see {link} there</p>"
+    said += '<ac:structured-macro ac:name="include"><ac:parameter ac:name="">Quiet Takeover'
+    said += "</ac:parameter></ac:structured-macro>"
+    for title, body in (("New", said), ("Typed", "<p>as we say</p>")):
+        page = wiki.page(dev, title, body, by="anna")
+        wiki.comment(page, f"<p>of {link}</p>", by="anna")
+        wiki.edit(page, f"<p>again</p>{body}", by="anna")
+    old = "see [Quiet Takeover] and [DEV:Quiet Takeover#part] or [TODO] and [us|Quiet Takeover]"
+    wiki.page(dev, "Old", old, by="anna", wiki=True)
+    path = wiki.write(tmp_path / "wiki.zip")
+    ended = await batch.bring_in(job(world, path))
+    said, lines = await document(ended, path, tmp_path / "doc")
+    assert altered(lines) == []
+    assert said["words"]["lost"] == 0
+    assert "takeover" not in all_of(tmp_path / "doc").casefold()
+    assert (await verified(tmp_path / "doc")).returncode == 0

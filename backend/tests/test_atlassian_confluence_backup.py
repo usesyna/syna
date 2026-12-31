@@ -918,6 +918,44 @@ def test_drafts_are_told_and_not_carried(opened) -> None:
     assert entry(backup, "page.unknown_status").subject == f"page:{odd}"
 
 
+def test_what_is_not_carried_can_still_be_asked_for(opened) -> None:
+    """A text may name it: whoever writes that text here asks who may know what it is called."""
+    wiki = FakeConfluence()
+    space = wiki.space("DEV")
+    page = wiki.page(space, "Plans")
+    changes = wiki.page(space, "Plans to be", draft_of=page, by="anna")
+    draft = wiki.page(space, "Not yet", status="draft", by="anna")
+    post = wiki.blog(space, "News to be", status="draft")
+    gone = wiki.page(space, "Was", parent=page)
+    before = wiki.edit(gone, title="Gone", by="anna")
+    wiki.find(gone).fields["contentStatus"] = "deleted"
+    wiki.restrict(gone, "view", "user:anna")
+    lost = wiki.page(space, "Lost")
+    wiki.find(lost).fields["space"] = Ref("Space", "777")
+    backup = opened(wiki)
+    assert set(backup.asides()) == {
+        (space, "Plans to be", changes),
+        (space, "Not yet", draft),
+        (space, "News to be", post),
+        (space, "Gone", gone),
+        (space, "Was", gone),
+        ("", "Lost", lost),
+    }
+    asked = {id: backup.aside(id) for id in (changes, draft, post, gone, lost)}
+    assert {id: one.draft for id, one in asked.items()} == {
+        changes: True, draft: True, post: True, gone: False, lost: False,
+    }  # fmt: skip
+    assert asked[post].kind == "blog"
+    assert asked[draft].by == wiki.key("anna")
+    assert asked[gone].parent_id == page
+    assert holders(asked[gone]) == [{f"user:{wiki.key('anna')}"}]
+    assert [backup.content(id) for id in asked] == [None] * 5
+    assert [backup.aside(id) for id in (page, before, "404")] == [None] * 3
+    assert set(backup.titles()) == {
+        "Plans", "Plans to be", "Not yet", "News to be", "Gone", "Was", "Lost",
+    }  # fmt: skip
+
+
 def test_archived_pages_and_spaces_and_personal_ones(opened) -> None:
     wiki = FakeConfluence()
     old = wiki.space("OLD", archived=True)

@@ -37,6 +37,8 @@ from syna.storage.service import safe_content_type, shown_file_name
 
 # The language of the few words an import adds is that of who ran it, on that day.
 LANGUAGES = ("en", "it")
+# The property of an issue that holds its files.
+FILES = property_id("attachments")
 # Pages or issues kept at hand: one, and all that is on it, are asked one after the other.
 _KEPT = 300
 
@@ -167,14 +169,23 @@ class AsWritten:
             return []
         return self._texts(element.page, LANGUAGES[0]).parts.get(id, [])
 
-    def values_changed(self, element: Element, stored: Mapping[str, Any]) -> int:
-        """Of how many properties a row has another value than the import gave it."""
+    def files_of(self, element: Element) -> list[str]:
+        """The files that the row of an issue was to hold, by their ids here."""
+        assert element.page is not None
+        return self._texts(element.page, LANGUAGES[0]).values.get(FILES, [])
+
+    def values_changed(
+        self, element: Element, stored: Mapping[str, Any], absent: Collection[str] = ()
+    ) -> int:
+        """Of how many properties a row has another value than the import gave it. ``absent``:
+        the files that are not here, as those the backup names and does not have. Each says it
+        by itself."""
         assert element.page is not None
         written = self._texts(element.page, LANGUAGES[0]).values
-        # The files of an issue are elements by themselves: one the backup did not have is in
-        # what was planned, and not here.
-        keys = (written.keys() | stored.keys()) - {property_id("attachments")}
-        return sum(written.get(key) != stored.get(key) for key in keys)
+        if absent:
+            left = [id for id in written[FILES] if id not in absent]
+            written = {**written, FILES: left or None}
+        return sum(written.get(key) != stored.get(key) for key in written.keys() | stored.keys())
 
     def around(self, place: str) -> list[recount_places.Made]:
         """What it makes in a space or a project besides its elements, in each language."""
@@ -327,4 +338,4 @@ _CONFLUENCE = (_wiki, _page, recount_places.of_space)
 _JIRA = (_jira, _issue, recount_places.of_project)
 
 
-__all__ = ["Around", "AsWritten", "around", "authors_of"]
+__all__ = ["FILES", "Around", "AsWritten", "around", "authors_of"]

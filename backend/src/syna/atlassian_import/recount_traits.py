@@ -10,12 +10,14 @@ import hashlib
 import itertools
 import json
 import re
+import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 from syna.atlassian_import.model import Text
 from syna.atlassian_import.recount_words import CDATA, COMMENT, pieces, unescaped
+from syna.config import get_settings
 from syna.pages import document
 
 type Traits = dict[str, Any]
@@ -206,6 +208,24 @@ def addresses_in(content: Any) -> Iterator[str]:
             waiting += reversed(node.get("content") or ())
 
 
+def files_in(content: Any) -> set[uuid.UUID]:
+    """The files of the workspace that a text or a comment shows or opens. One of a server
+    elsewhere is not, whatever its address looks like."""
+    own = get_settings().public_base_url.rstrip("/")
+    found = (document.ATTACHMENT_URL.match(one.removeprefix(own)) for one in addresses_in(content))
+    return uuids(one[1] for one in found if one)
+
+
+def uuids(values: Iterable[Any]) -> set[uuid.UUID]:
+    found = set()
+    for value in values:
+        try:
+            found.add(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    return found
+
+
 def lost_addresses(source: Iterable[str], now: Iterable[str]) -> int:
     """How many links of the source go nowhere to be found here. An address is the same with
     or without what a browser puts in by itself."""
@@ -225,9 +245,11 @@ __all__ = [
     "comment",
     "digest",
     "file",
+    "files_in",
     "lost_addresses",
     "page",
     "read",
     "together",
+    "uuids",
     "version",
 ]
