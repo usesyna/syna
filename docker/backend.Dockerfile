@@ -67,4 +67,6 @@ USER syna
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"]
 ENTRYPOINT ["syna-entrypoint"]
-CMD ["uvicorn", "syna.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# idle connections stay open for longer than caddy keeps them (two minutes): closed here first, a
+# request sent in that moment is lost and who saved something gets a 502.
+CMD ["uvicorn", "syna.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-keep-alive", "130", "--proxy-headers", "--forwarded-allow-ips", "*"]
