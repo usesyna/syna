@@ -10,12 +10,13 @@ a page of it changes: each row points to its page.
 import base64
 import hashlib
 import re
+import unicodedata
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, quote_plus
+from urllib.parse import unquote
 
 from syna.atlassian_import.model import Content
 from syna.atlassian_import.rows import MAX_TITLE
@@ -164,21 +165,71 @@ def plan_report(
     return plan
 
 
+# One letter as an address writes it, in the bytes of UTF-8.
+_IN_AN_ADDRESS = re.compile(
+    r"%[0-7][0-9a-f]|%[cd][0-9a-f]%[89ab][0-9a-f]"
+    r"|%e[0-9a-f](?:%[89ab][0-9a-f]){2}|%f[0-7](?:%[89ab][0-9a-f]){3}",
+    re.IGNORECASE,
+)
+# More marks than these on one letter are no word.
+_MARKS = 8
+
+
+def _folded(text: str) -> tuple[str, Sequence[int], Sequence[int]]:
+    """A text as names are compared, and where what each character of it stands for begins and
+    ends. "ß" is two letters there, and "é" one however it is written."""
+    if text.isascii() and "%" not in text:
+        return text.lower(), range(len(text)), range(1, len(text) + 1)
+    letters: list[tuple[str, int, int]] = []
+    at, marks = 0, 0
+    while at < len(text):
+        one, end = text[at], at + 1
+        if one == "%" and (found := _IN_AN_ADDRESS.match(text, at)):
+            one, end = unquote(found[0]), found.end()
+        # A mark goes with its letter, and so do the parts of a Korean one.
+        if (
+            letters
+            and marks < _MARKS
+            and (unicodedata.category(one[0])[0] == "M" or "\u1160" <= one <= "\u11ff")
+        ):
+            letters[-1] = (letters[-1][0] + one, letters[-1][1], end)
+            marks += 1
+        else:
+            letters.append((one, at, end))
+            marks = 0
+        at = end
+    said: list[str] = []
+    starts: list[int] = []
+    ends: list[int] = []
+    for letter, start, end in letters:
+        for _ in range(2):
+            letter = unicodedata.normalize("NFKC", letter.casefold())
+        # The two letters i of Turkish, which are the same one in capitals elsewhere.
+        letter = letter.replace("\u0131", "i").replace("i\u0307", "i")
+        said.append(letter)
+        starts += [start] * len(letter)
+        ends += [end] * len(letter)
+    return "".join(said), starts, ends
+
+
 def without_names(text: str, names: Iterable[str], words: str) -> tuple[str, int]:
     """A text with other words for these names, also as an address has them, and how many times
     one was there."""
-    either = {r"(?:\s|\+|%20)+".join(map(re.escape, name.split())) for name in names}
-    either |= {re.escape(quote_plus(name)) for name in names} | {
-        re.escape(quote(name)) for name in names
-    }
+    either = {r"(?:\s|\+)+".join(map(re.escape, _folded(name)[0].split())) for name in names}
     either.discard("")
     if not either:
         return text, 0
     longest = "|".join(sorted(either, key=len, reverse=True))
+    folded, starts, ends = _folded(text)
     # One right after another, as two links side by side: no edge of a word between them.
-    if re.fullmatch(rf"(?:\s*(?:{longest}))+\s*", text, re.IGNORECASE):
+    if re.fullmatch(rf"(?:\s*(?:{longest}))+\s*", folded):
         return words, 1
-    return re.subn(rf"(?<!\w)(?:{longest})(?!\w)", lambda _: words, text, flags=re.IGNORECASE)
+    said, at, count = [], 0, 0
+    for found in re.finditer(rf"(?<!\w)(?:{longest})(?!\w)", folded):
+        said += [text[at : starts[found.start()]], words]
+        at = ends[found.end() - 1]
+        count += 1
+    return "".join([*said, text[at:]]), count
 
 
 def _without(row: dict[str, str], names: list[str], words: str) -> tuple[dict[str, str], int]:

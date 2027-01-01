@@ -12,13 +12,17 @@ of one in the trash.
 
 import io
 import itertools
+import unicodedata
 import uuid
+import zipfile
 from dataclasses import dataclass, replace
+from urllib.parse import quote
 
 import pytest
 
 from syna.atlassian_import.confluence.backup import open_backup
 from syna.atlassian_import.confluence.plan import Context, PagePlan, Wiki, plan, plan_template
+from syna.atlassian_import.confluence.reports import without_names
 from syna.atlassian_import.text.macros import MACROS
 from syna.config import get_settings
 from syna.pages import document
@@ -163,10 +167,14 @@ def tried(page_id: str, apart: Apart | None) -> dict[str, str]:
 
 
 def wiki_of(
-    tmp_path, reader: str, bodies: dict[str, str], apart: Apart | None = None
+    tmp_path,
+    reader: str,
+    bodies: dict[str, str],
+    apart: Apart | None = None,
+    word: str | None = None,
 ) -> tuple[Wiki, dict[str, str]]:
     """``reader``: the only one who reads the page the others name; or how that page is written
-    when it does not come."""
+    when it does not come. ``word``: what stands for "Takeover" in every name."""
     fake = FakeConfluence()
     fake.user("anna", email="owner@example.com")
     fake.user("vera", email="viewer@example.com")
@@ -214,7 +222,8 @@ def wiki_of(
     ids["a list"] = fake.page(
         dev, "List", macro("detailssummary", cql="label = &quot;decision&quot;"), by="anna"
     )
-    backup = open_backup(io.BytesIO(fake.zip()), tmp_path / "index")
+    site = fake.zip() if word is None else spelled(fake.zip(), word)
+    backup = open_backup(io.BytesIO(site), tmp_path / "index")
     context = Context(
         uuid.uuid4(),
         "wiki.example.com",
@@ -222,6 +231,21 @@ def wiki_of(
         by_address={f"{name}@example.com": uuid.uuid4() for name in ("owner", "viewer")},
     )
     return Wiki(backup, context), ids
+
+
+def spelled(site: bytes, word: str) -> bytes:
+    """The same backup with another word in every name, also where an address has it."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(site)) as one, zipfile.ZipFile(out, "w") as other:
+        for entry in one.namelist():
+            text = one.read(entry)
+            if entry.endswith(".xml"):
+                for space in ("+", "%20"):
+                    text = text.replace(f"{space}Takeover".encode(), (space + quote(word)).encode())
+                text = text.replace(b"Takeover", word.encode())
+                text = text.replace(b"takeover", word.lower().encode())
+            other.writestr(entry, text)
+    return out.getvalue()
 
 
 def put_apart(fake: FakeConfluence, page: str, space: str, apart: Apart) -> None:
@@ -267,6 +291,49 @@ def test_no_text_says_the_name_of_what_not_everybody_may_open(tmp_path, reader, 
     # What it points to is said to be there, without which.
     hidden = [one for id in ids.values() for one in plan(wiki, id).outcomes if one.kind == "link"]
     assert any(one.code == "link.hidden_from_some" for one in hidden)
+
+
+# Letters that are two, or others, once capitals and small ones are made alike; an accent that is a
+# character of its own; the i of Turkish.
+WORDS = ["Größe", "Stra\u00dfenplan", "O\ufb03ce", "Caffe\u0301", "\u0130zin", "\u0149ame", "È ora"]
+
+
+@pytest.mark.parametrize("word", WORDS)
+def test_nor_when_its_letters_are_not_those_of_english(tmp_path, word):
+    (tmp_path / "all").mkdir()
+    (tmp_path / "one").mkdir()
+
+    def said(one: object) -> bool:
+        text = repr(one).casefold()
+        return any(name.casefold() in text for name in (word, quote(word)))
+
+    everybody, ids = wiki_of(tmp_path / "all", "logged_in", {}, word=word)
+    assert sum(said(plan(everybody, id)) for id in ids.values()) > 10
+    wiki, ids = wiki_of(tmp_path / "one", "user:anna", {}, word=word)
+    wrong = [name for name, id in ids.items() if said(plan(wiki, id))]
+    assert not wrong, wrong
+
+
+def test_a_name_is_found_however_it_is_written():
+    """Of every letter there is: small, capital, with its accent apart, as an address has it."""
+    wrong = []
+    for number in range(0x21, 0x30000):
+        letter = chr(number)
+        if unicodedata.category(letter)[0] not in "LN":
+            continue
+        ways = {letter, letter.lower(), letter.upper(), letter.casefold(), quote(letter, safe="")}
+        ways |= {unicodedata.normalize(form, letter) for form in ("NFC", "NFD", "NFKC", "NFKD")}
+        # Those with one way alone, as most of Chinese, are many: some of them.
+        if len(ways) == 2 and number % 50:
+            continue
+        text = " ".join(f"(ab{way}cd)" for way in ways)
+        left, count = without_names(text, [f"ab{letter}cd"], "*")
+        if count != len(ways) or left != " ".join(["(*)"] * count):
+            wrong.append((hex(number), left))
+    assert wrong == []
+    for text, name in (("Größen", "größe"), ("naïve", "naive"), ("cafés", "café"), ("a%2", "b")):
+        assert without_names(text, [name], "*") == (text, 0)
+    assert without_names("of Größe, ok", ["größe"], "*") == ("of *, ok", 1)
 
 
 def goes_to(content: object) -> set[str]:
