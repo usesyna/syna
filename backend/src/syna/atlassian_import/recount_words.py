@@ -176,7 +176,7 @@ _TITLE = re.compile(r"(?:^|\|)title=([^|]*)")
 _IN_WORDS = re.compile(r"\{color(?::[^{}\n]*+)?+\}|\{[*_+^~-]\}|(?<!\\)\{\{(?!color\}(?!\}))|\}\}")
 _RAISED = re.compile(r"(?<!\\)(?:\^([^\s^][^\n^]*+)(?<=\S)\^|~([^\s~][^\n~]*+)(?<=\S)~)")
 # Drawn as a face or a sign, where the letter was.
-_FACE = re.compile(r"(?<![\w)]):-?[DP](?!\w)|\((?:[yni]|on|off|flag|flagoff|\*[rgby])\)(?!\w)")
+_FACE = re.compile(r"(?<![\w)]):-?[DP](?!\w)|\((?:[ynix]|on|off|flag|flagoff|\*[rgby])\)(?!\w)")
 _ESCAPED = re.compile(r"\\([\\{}\[\]*_!|~^+?-])")
 
 
@@ -193,10 +193,11 @@ def _names_a_page(target: str, titles: Container[str]) -> bool:
 
 def _wiki_words(source: str, titles: Container[str]) -> str:
     def link(found: re.Match[str]) -> str:
-        words, bar, _ = found[1].partition("|")
-        if bar:
+        words, _, rest = found[1].partition("|")
+        if rest and words.strip():
             return f" {words} "
-        target = found[1].strip()
+        # With nothing before the bar, the address is what is read.
+        target = (rest.partition("|")[0] or words).strip().removeprefix("mailto:")
         # A person, a file or a page: Syna writes their name, which it takes from them. Not when
         # some of who reads this may not know it.
         named = target.startswith(("~", "^")) or _names_a_page(target, titles)

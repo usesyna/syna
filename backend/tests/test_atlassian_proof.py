@@ -65,6 +65,7 @@ from syna.atlassian_import.recount_traits import addresses_of, shows_others
 from syna.atlassian_import.recount_words import compare, words_of
 from syna.atlassian_import.recount_words import words as split
 from syna.atlassian_import.text import to_comment, to_page
+from syna.atlassian_import.text.wiki import _FACES
 from syna.audiences.models import AudienceMember
 from syna.comments.models import Comment, CommentThread
 from syna.config import get_settings
@@ -1131,6 +1132,18 @@ IN_STORAGE = [
     "<ul><li>{}</li><li>x{}</li></ul>", "<h2>{}</h2>", "<p>a<br/>{}<br/>b</p>", "{} loose",
     "<table><tbody><tr><th>{}</th><td>{}</td></tr></tbody></table>",
 ]  # fmt: skip
+# What the source draws or reads from the address: no word of it is between the marks.
+ALONE = list(_FACES) + [
+    f"[{before}{target}{after}]"
+    for before in ("", "|", " |")
+    for target in (
+        "https://example.com/a-b", "mailto:anna@example.com", "anna@example.com", "~anna",
+        "^plan.pdf", "#there", "Another page",
+    )
+    for after in ("", "|a tip")
+    if before or not after
+]  # fmt: skip
+NEXT_TO = ["{}", "say {} end", "a {}", "{}, and", "{}end", "a{}", "* {}", "|{}|b|", "{} {}"]
 SAID = ["one", "two words", "a b c d", "2", "x_y z", "perché no", "1.5 and 2"]
 
 
@@ -1142,6 +1155,7 @@ def test_no_mark_makes_the_recount_see_a_word_that_is_not_lost():
         for around in IN_WIKI
         for words in SAID
     ]
+    texts += [("wiki", around.format(*[sign] * 2)) for sign in ALONE for around in NEXT_TO]
     texts += [
         ("storage", around.format(*[f"<{tag}>{words}</{tag.split()[0]}>"] * 2))
         for tag in TAGS
